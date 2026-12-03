@@ -23,6 +23,10 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("audio/mp4", ".m4a")
 mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("video/mp4", ".mp4")
+mimetypes.add_type("video/webm", ".webm")
+mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("audio/wav", ".wav")
 
 
 class Server:
@@ -101,12 +105,19 @@ def _make_handler(server):
                     return self._events()
                 m = re.fullmatch(r"media/(\w+)", rest)
                 if m:
-                    return self._file(app.library.path(m.group(1)), "video/mp4")
+                    return self._file(app.library.path(m.group(1)))
+                m = re.fullmatch(r"asset/(originals|sounds|images)/([^/\\]+)", rest)
+                if m:
+                    return self._file(app.assets.path(f"{m.group(1)}/{m.group(2)}"), cache=True)
+                m = re.fullmatch(r"sound/([\w-]+)/([\w.]+\.wav)", rest)
+                if m:
+                    from .util import data_dir
+                    return self._file(data_dir() / "sounds" / m.group(1) / m.group(2))
                 m = re.fullmatch(r"thumb/(\w+)\.jpg", rest)
                 if m:
                     p = app.library.thumbnail(m.group(1))
                     return self._file(p, cache=True) if p else self._send(404, b"No thumbnail")
-                m = re.fullmatch(r"cache/(\w+)/([\w.]+)", rest)
+                m = re.fullmatch(r"cache/(\w+)/(\w[\w.]*)", rest)
                 if m:
                     return self._file(app.library.cache_dir(m.group(1)) / m.group(2), cache=True)
                 m = re.fullmatch(r"live/(screen|window)/(\d+)\.jpg", rest)

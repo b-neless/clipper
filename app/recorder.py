@@ -1,11 +1,16 @@
-"""The replay buffer: records every chosen screen/window non-stop and saves the last N seconds.
+"""The capture engine: replay buffer, recordings, bookmarks and screenshots.
 
 One FFmpeg process per video source (so a closed game window can't stop screen recording).
 Each process gets every audio track as a separate input, timed against the same wall clock,
-and writes 1-second .ts pieces in a rolling buffer. Saving glues the newest pieces into an MP4
-with one audio track per source (Game & PC, Discord, Mic, ...).
+and writes 1-second .ts pieces into a rolling buffer.
+
+* Clips glue the newest pieces into an MP4 (one audio track per source).
+* Recordings append every new piece to an open .ts file (crash-safe: a .ts that was cut off
+  is still playable, and is recovered on the next start), then become an MP4 when stopped.
+* Nothing is announced as saved until the output file has been probed and verified.
 """
 
+import json
 import logging
 import math
 import shutil
@@ -24,28 +29,6 @@ from .util import IS_WIN, no_window, run, safe_name, unique_path
 log = logging.getLogger("recorder")
 
 SEGMENT_SECONDS = 1
-BROWSERS = {"chrome.exe": "Chrome", "msedge.exe": "Edge", "firefox.exe": "Firefox", "opera.exe": "Opera",
-            "opera_gx.exe": "Opera GX", "brave.exe": "Brave"}
-KNOWN_GAMES = {"robloxplayerbeta.exe": "Roblox", "robloxstudiobeta.exe": "Roblox Studio",
-               "javaw.exe": "Minecraft", "minecraft.windows.exe": "Minecraft",
-               "fortniteclient-win64-shipping.exe": "Fortnite", "valorant-win64-shipping.exe": "Valorant",
-               "cs2.exe": "Counter-Strike 2", "r5apex.exe": "Apex Legends", "r5apex_dx12.exe": "Apex Legends",
-               "rocketleague.exe": "Rocket League", "overwatch.exe": "Overwatch", "gta5.exe": "GTA V",
-               "gta5_enhanced.exe": "GTA V", "league of legends.exe": "League of Legends"}
-
-
-def app_label(title, exe):
-    """A nice folder/clip name for whatever was on screen."""
-    e = (exe or "").lower()
-    if e in KNOWN_GAMES:
-        return KNOWN_GAMES[e]
-    if e in BROWSERS:
-        return BROWSERS[e]
-    if e == "explorer.exe" or not title:
-        return "Desktop"
-    if title.lower().startswith("lunar client"):
-        return "Minecraft"
-    return safe_name(title, "Desktop", 40)
 
 
 class VideoSpec:
@@ -62,7 +45,9 @@ class SourceRunner:
         self.dir = rec.buffer_dir / spec.id
         self.state, self.detail = "starting", ""
         self.started_at = None
+        self.generation = 0
         self.proc = None
+        self.health = {}
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True, name=f"rec-{spec.id}")
 
@@ -104,9 +89,11 @@ class SourceRunner:
 
     def _command(self, source, hw, cpu_scale_h, sinks, t0):
         s, ff = self.rec.settings, self.rec.ff
-        fps = s["fps"]
-        enc, mode = ff.pick_encoder(s["encoder"])
-        mbps = max(2, round(QUALITY_MBPS[s["quality"]] * (fps / 60) ** 0.6))
+        fps, codec = s["fps"], s["codec"]
+        enc, mode = ff.pick_encoder(s["encoder"], codec)
+        mbps = s["bitrate"] or max(2, round(QUALITY_MBPS[s["quality"]] * (fps / 60) ** 0.6))
+        if codec != "h264" and not s["bitrate"]:
+            mbps = max(2, round(mbps * 0.7))  # HEVC/AV1 look the same at lower bitrates
         filters = []
         if hw and (mode != "direct" or cpu_scale_h):
             filters.append("hwdownload,format=bgra")
@@ -115,6 +102,7 @@ class SourceRunner:
         if filters or not hw:
             filters.append("format=nv12")
         cmd = [ff.path, "-hide_banner", "-loglevel", "warning", "-nostdin", "-copyts",
+               "-stats_period", "1", "-progress", "pipe:1",
                # video and audio both measured from the same moment t0, so they line up
                "-use_wallclock_as_timestamps", "1", "-itsoffset", f"{-t0:.6f}", "-f", "lavfi", "-i", source]
         for sink in sinks:
@@ -124,18 +112,52 @@ class SourceRunner:
             cmd += ["-map", f"{i + 1}:a"]
         if filters:
             cmd += ["-vf", ",".join(filters)]
-        cmd += ffmpeg_tools.ENCODERS[enc]["codec"]
+        cmd += ffmpeg_tools.codec_args(enc, codec)
         cmd += ["-b:v", f"{mbps}M", "-maxrate", f"{mbps * 3 // 2}M", "-bufsize", f"{mbps * 2}M",
                 "-fps_mode", "cfr", "-r", str(fps),
                 "-g", str(fps * SEGMENT_SECONDS),
                 "-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_SECONDS})"]
         if sinks:
             cmd += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
-        wrap = math.ceil(s["clip_seconds"] / SEGMENT_SECONDS) + 12
+        longest = max(s["clip_seconds"], s["clip_long_seconds"]) + s["post_roll"]
+        wrap = math.ceil(longest / SEGMENT_SECONDS) + 20
         cmd += ["-f", "segment", "-segment_time", str(SEGMENT_SECONDS), "-segment_format", "mpegts",
                 "-segment_wrap", str(wrap), "-segment_list", str(self.seg_list),
-                "-segment_list_type", "csv", str(self.dir / "seg%03d.ts")]
+                "-segment_list_type", "csv", str(self.dir / "seg%04d.ts")]
+        self.health = {"encoder": ffmpeg_tools.VENDORS[enc]["label"], "codec": codec, "bitrate_target": mbps,
+                       "fps_target": fps, "fps": 0.0, "speed": 0.0, "drop": 0, "dup": 0, "kbps": 0.0, "warnings": []}
         return cmd
+
+    def _read_progress(self, proc):
+        """FFmpeg's own -progress numbers: real FPS, encoder speed, dropped frames."""
+        last_drop, slow = 0, 0
+        for raw in proc.stdout:
+            line = raw.decode(errors="ignore").strip()
+            key, _, val = line.partition("=")
+            h = self.health
+            try:
+                if key == "fps":
+                    h["fps"] = float(val)
+                elif key == "speed" and val.endswith("x"):
+                    h["speed"] = float(val[:-1] or 0)
+                elif key == "drop_frames":
+                    h["drop"] = int(val)
+                elif key == "dup_frames":
+                    h["dup"] = int(val)
+                elif key == "bitrate" and val.endswith("kbits/s"):
+                    h["kbps"] = float(val[:-7])
+                elif key == "progress":
+                    warnings = []
+                    if self.started_at and time.time() - self.started_at > 8:
+                        slow = slow + 1 if h["speed"] and h["speed"] < 0.92 else 0
+                        if slow >= 4:
+                            warnings.append("The encoder can't keep up. Lower the resolution or FPS, or pick a GPU encoder.")
+                        if h["drop"] > last_drop + 5:
+                            warnings.append("Frames are being dropped. Lower the resolution or FPS, or pick a GPU encoder.")
+                    last_drop = h["drop"]
+                    h["warnings"] = warnings
+            except ValueError:
+                pass
 
     def _loop(self):
         backoff = 2
@@ -154,14 +176,16 @@ class SourceRunner:
             source, hw, scale_h = found
             shutil.rmtree(self.dir, ignore_errors=True)
             self.dir.mkdir(parents=True, exist_ok=True)
+            self.generation += 1
             t0, p0 = time.time(), time.perf_counter()
             sinks = [audio.TrackSink(a, p0) for a in self.rec.audio_sources]
             cmd = self._command(source, hw, scale_h, sinks, t0)
             log.info("starting %s: %s", self.spec.id, " ".join(cmd))
             logf = open(self.dir / "ffmpeg.log", "wb")
             try:
-                self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                              stderr=logf, **no_window())
+                threading.Thread(target=self._read_progress, args=(self.proc,), daemon=True).start()
                 self.started_at = time.time()
                 self.state, self.detail = "recording", ""
                 while self.proc.poll() is None and not self._stop.wait(0.5):
@@ -180,35 +204,55 @@ class SourceRunner:
             self.detail = tail[-1] if tail else "FFmpeg stopped"
             if self.spec.kind == "window":
                 self.detail = f"{self.spec.label} closed - waiting for it"
+            self.rec.app.emit("health", {"source": self.spec.label, "text": f"Recording of {self.spec.label} stopped: "
+                                         f"{self.detail}. Restarting it."})
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30)
 
     def buffered_seconds(self):
         if self.state != "recording" or not self.started_at:
             return 0
-        return min(time.time() - self.started_at, self.rec.settings["clip_seconds"])
+        longest = max(self.rec.settings["clip_seconds"], self.rec.settings["clip_long_seconds"])
+        return min(time.time() - self.started_at, longest)
 
-    def _read_list(self):
+    def measured_kbps(self):
+        """Real bitrate from the newest finished pieces on disk (the segment muxer reports none)."""
         try:
             with open(self.seg_list, "rb") as f:
                 size = f.seek(0, 2)
-                f.seek(max(0, size - 32768))
+                f.seek(max(0, size - 4096))
+                rows = [ln.split(",") for ln in f.read().decode("utf-8", "ignore").splitlines() if ln.count(",") == 2]
+            rows = rows[-6:]
+            if len(rows) < 2:
+                return None
+            span = float(rows[-1][2]) - float(rows[0][1])
+            total = sum((self.seg_list.parent / r[0]).stat().st_size for r in rows)
+            return round(total * 8 / 1000 / span) if span > 0.5 else None
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def read_list(self):
+        """(file size, [finished pieces oldest→newest]) - FFmpeg appends a line per finished piece."""
+        try:
+            with open(self.seg_list, "rb") as f:
+                size = f.seek(0, 2)
+                f.seek(max(0, size - 65536))
                 lines = f.read().decode("utf-8", "ignore").splitlines()
         except FileNotFoundError:
             return 0, []
-        if size > 32768:
+        if size > 65536:
             lines = lines[1:]
-        return size, [ln.split(",")[0] for ln in lines if ln.count(",") == 2 and ln.endswith(tuple("0123456789"))]
+        return size, [ln.split(",")[0] for ln in lines if ln.count(",") == 2 and ln[-1:].isdigit()]
 
     def snapshot(self, seconds, out_ts):
         """Copy the newest `seconds` of recording into one .ts file. False if nothing to save."""
         if self.state != "recording":
             return False
-        size, names = self._read_list()
+        size, names = self.read_list()
         deadline = time.time() + SEGMENT_SECONDS * 2.5 + 1
         while time.time() < deadline:  # include the piece being recorded right now
             time.sleep(0.05)
-            new_size, new_names = self._read_list()
+            new_size, new_names = self.read_list()
             if new_size > size:
                 names = new_names
                 break
@@ -225,17 +269,126 @@ class SourceRunner:
         return out_ts.stat().st_size > 0
 
 
+class Recording:
+    """A manual or automatic session recording of every source, written piece by piece."""
+
+    def __init__(self, rec, reason, game, include_seconds):
+        self.rec = rec
+        self.id = uuid.uuid4().hex[:10]
+        self.reason, self.game = reason, game
+        self.started = time.time()
+        self.preroll = include_seconds
+        self.markers = []
+        self.parts = {}     # runner -> {"path", "fh", "gen", "offset", "part"}
+        self.dir = rec.app.library.meta / "recording"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self._stop = threading.Event()
+        self.tracks = [a.name for a in rec.audio_sources]
+        for runner in list(rec.runners):
+            self._open(runner, include=True)
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="recording")
+        self._thread.start()
+
+    def elapsed(self):
+        return time.time() - self.started + self.preroll
+
+    def _meta(self, runner, part):
+        return {"id": self.id, "game": self.game, "source": runner.spec.label, "started": self.started,
+                "preroll": self.preroll, "markers": self.markers, "tracks": self.tracks, "part": part,
+                "reason": self.reason, "multi": len(self.rec.runners) > 1}
+
+    @staticmethod
+    def _new_lines(runner, offset):
+        """Finished pieces listed after byte `offset` in FFmpeg's append-only list → (names, new offset)."""
+        try:
+            with open(runner.seg_list, "rb") as f:
+                f.seek(offset)
+                data = f.read()
+        except FileNotFoundError:
+            return [], offset
+        end = data.rfind(b"\n") + 1  # only whole lines
+        names = [ln.split(",")[0] for ln in data[:end].decode("utf-8", "ignore").splitlines() if ln.count(",") == 2]
+        return names, offset + end
+
+    def _copy(self, runner, st, names):
+        for name in names:
+            try:
+                with open(runner.dir / name, "rb") as src:
+                    shutil.copyfileobj(src, st["fh"])
+            except FileNotFoundError:
+                pass
+        if names:
+            st["fh"].flush()
+
+    def _open(self, runner, include):
+        old = self.parts.get(runner)
+        part = old["part"] + 1 if old else 1
+        path = self.dir / f"{self.id}-{safe_name(runner.spec.id)}-{part}.ts"
+        names, offset = self._new_lines(runner, 0)
+        st = {"path": path, "fh": open(path, "ab"), "gen": runner.generation, "offset": offset, "part": part}
+        path.with_suffix(".json").write_text(json.dumps(self._meta(runner, part)))
+        self.parts[runner] = st
+        if include and self.preroll > 0:  # start with what's already in the replay buffer
+            self._copy(runner, st, names[-math.ceil(self.preroll / SEGMENT_SECONDS):])
+        elif old is not None:  # a new part after FFmpeg restarted: keep everything it has recorded so far
+            self._copy(runner, st, names)
+
+    def _pump(self, runner):
+        st = self.parts.get(runner)
+        if st is None:
+            self._open(runner, include=False)
+            st = self.parts[runner]
+        if runner.generation != st["gen"]:  # FFmpeg restarted: timestamps restart too, so start a new part
+            st["fh"].close()
+            self._open(runner, include=False)
+            return
+        names, st["offset"] = self._new_lines(runner, st["offset"])
+        self._copy(runner, st, names)
+
+    def _loop(self):
+        while not self._stop.wait(0.4):
+            for runner in list(self.rec.runners):
+                try:
+                    if runner.state == "recording":
+                        self._pump(runner)
+                except Exception:
+                    log.exception("recording pump")
+
+    def add_marker(self, label="Bookmark"):
+        t = round(self.elapsed(), 2)
+        self.markers.append({"t": t, "label": label})
+        for runner, st in self.parts.items():
+            st["path"].with_suffix(".json").write_text(json.dumps(self._meta(runner, st["part"])))
+        return t
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(3)
+        for runner in list(self.rec.runners):
+            try:
+                if runner.state == "recording":
+                    self._pump(runner)
+            except Exception:
+                log.exception("final pump")
+        files = []
+        for runner, st in self.parts.items():
+            st["fh"].close()
+            files.append(st["path"])
+        return files
+
+
 class Recorder:
     def __init__(self, app):
         self.app = app
         self.settings = app.settings
         self.ff = app.ff
-        self.buffer_dir = Path(tempfile.gettempdir()) / "clipper_buffer"
+        self.buffer_dir = Path(tempfile.gettempdir()) / "waver_buffer"
         self.runners = []
         self.audio_sources = []
+        self.recording = None
         self._lock = threading.Lock()
         self._saving = threading.Lock()
-        self._again = False
+        self._queue = []
 
     @property
     def running(self):
@@ -246,7 +399,9 @@ class Recorder:
         for i in self.settings["screens"]:
             specs.append(VideoSpec("screen", f"Screen {i + 1}", index=i))
         for w in self.settings["windows"]:
-            specs.append(VideoSpec("window", app_label(w["title"], w["exe"]), exe=w["exe"], title=w["title"]))
+            from .games import GameDetector
+            name = GameDetector(self.settings, None).classify({"exe": w["exe"], "title": w["title"]})[0]
+            specs.append(VideoSpec("window", name or w["exe"], exe=w["exe"], title=w["title"]))
         return specs
 
     def start(self):
@@ -267,6 +422,8 @@ class Recorder:
         self.app.emit("status", self.status())
 
     def stop(self):
+        if self.recording:
+            self.stop_recording()
         with self._lock:
             runners, self.runners = self.runners, []
             sources, self.audio_sources = self.audio_sources, []
@@ -286,82 +443,227 @@ class Recorder:
             self.start()
 
     def status(self):
+        rec = self.recording
         return {
             "recording": self.running,
             "saving": self._saving.locked(),
             "clip_seconds": self.settings["clip_seconds"],
+            "clip_long_seconds": self.settings["clip_long_seconds"],
+            "session": {"id": rec.id, "elapsed": round(rec.elapsed(), 1), "game": rec.game, "reason": rec.reason,
+                        "markers": len(rec.markers)} if rec else None,
             "sources": [{"id": r.spec.id, "kind": r.spec.kind, "label": r.spec.label, "state": r.state,
-                         "detail": r.detail, "buffered": round(r.buffered_seconds(), 1)} for r in self.runners],
+                         "detail": r.detail, "buffered": round(r.buffered_seconds(), 1),
+                         "health": {**r.health, "kbps": r.health.get("kbps") or (r.measured_kbps() if r.state == "recording" else None)}}
+                        for r in self.runners],
             "tracks": [a.info() for a in self.audio_sources],
         }
 
-    def save_clip(self):
+    # ------------------------------------------------------------------ remux helpers
+    def _finish(self, ts, out, title, tracks):
+        """TS → MP4 (copy), with a re-encode fallback, then verify. Returns True only if the file is good."""
+        base = [self.ff.path, "-hide_banner", "-loglevel", "error", "-y",
+                "-analyzeduration", "60M", "-probesize", "400M", "-i", str(ts)]
+        tail = ["-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "-metadata", f"title={title}"]
+        for i, t in enumerate(tracks):
+            tail += [f"-metadata:s:a:{i}", f"title={t}", f"-metadata:s:a:{i}", f"handler_name={t}"]
+        r = run(base + ["-map", "0"] + tail + [str(out)], timeout=3600)
+        if r.returncode != 0 or not self.ff.verify(out):
+            log.warning("remux failed (%s); re-encoding audio", r.stderr.decode(errors="ignore").strip()[-400:])
+            r = run(base + ["-map", "0:v", "-map", "0:a?", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"]
+                    + tail[2:] + [str(out)], timeout=7200)
+        if r.returncode != 0 or not self.ff.verify(out):
+            log.error("saving %s failed: %s", out.name, r.stderr.decode(errors="ignore")[-600:])
+            out.unlink(missing_ok=True)
+            return False
+        return True
+
+    def _out_path(self, game, stamp, suffix):
+        folder = Path(self.settings["clips_dir"]) / safe_name(game, "Clips")
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{safe_name(game)} {stamp:%Y-%m-%d %H-%M-%S}" + (f" - {safe_name(suffix)}" if suffix else "")
+        return unique_path(folder / f"{name}.mp4")
+
+    # ------------------------------------------------------------------------- clips
+    def save_clip(self, kind="clip"):
         """Save the last N seconds of every source. Returns the new library entries."""
         if not self.running:
+            self.app.notify("error", "Recording is paused", "Start recording to save clips.")
             return []
         if not self._saving.acquire(blocking=False):
-            self._again = True  # pressed again while saving: save another clip right after
+            self._queue.append(kind)  # pressed again while saving: save another clip right after
             return []
         try:
-            return self._save()
+            return self._save(kind)
         finally:
             self._saving.release()
-            if self._again:
-                self._again = False
-                threading.Thread(target=self.save_clip, daemon=True).start()
+            if self._queue:
+                threading.Thread(target=self.save_clip, args=(self._queue.pop(0),), daemon=True).start()
 
-    def _save(self):
-        title, exe = win32.foreground_app() if IS_WIN else ("Demo Game", "demo.exe")
-        game = app_label(title, exe)
-        seconds = self.settings["clip_seconds"]
-        group = uuid.uuid4().hex[:10] if len(self.runners) > 1 else None
+    def _save(self, kind):
+        game = self.app.games.label_for_clip()
+        seconds = self.settings["clip_long_seconds"] if kind == "clip_long" else self.settings["clip_seconds"]
+        post = self.settings["post_roll"]
         stamp = datetime.now()
-        self.app.emit("saving", {"game": game})
-
+        self.app.emit("saving", {"game": game, "post_roll": post, "seconds": seconds})
+        if post:
+            time.sleep(post)
+        group = uuid.uuid4().hex[:10] if len(self.runners) > 1 else None
         snaps = {}
 
         def take(runner):
             ts = self.buffer_dir / f"snap-{runner.spec.id}-{uuid.uuid4().hex[:6]}.ts"
-            if runner.snapshot(seconds, ts):
+            if runner.snapshot(seconds + post, ts):
                 snaps[runner] = ts
 
         threads = [threading.Thread(target=take, args=(r,)) for r in list(self.runners)]
         for t in threads:
             t.start()
         for t in threads:
-            t.join(10)
-
+            t.join(15)
         tracks = [a.name for a in self.audio_sources]
-        entries = []
+        entries, failed = [], []
         for runner, ts in snaps.items():
-            folder = Path(self.settings["clips_dir"]) / safe_name(game, "Clips")
-            folder.mkdir(parents=True, exist_ok=True)
-            name = f"{safe_name(game)} {stamp:%Y-%m-%d %H-%M-%S}"
-            if len(self.runners) > 1:
-                name += f" - {safe_name(runner.spec.label)}"
-            out = unique_path(folder / f"{name}.mp4")
-            # Look through the whole buffer for stream details (a quiet track can start late).
-            base = [self.ff.path, "-hide_banner", "-loglevel", "error", "-y",
-                    "-analyzeduration", "60M", "-probesize", "400M", "-i", str(ts)]
-            tail = ["-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
-                    "-metadata", f"title={game}"]
-            for i, t in enumerate(tracks):
-                tail += [f"-metadata:s:a:{i}", f"title={t}", f"-metadata:s:a:{i}", f"handler_name={t}"]
-            r = run(base + ["-map", "0"] + tail + [str(out)], timeout=90)
-            if r.returncode != 0:
-                # Never lose the clip: fall back to re-encoding the sound if copying it failed.
-                log.warning("remux failed (%s); re-encoding audio", r.stderr.decode(errors="ignore").strip())
-                r = run(base + ["-map", "0:v", "-map", "0:a?", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
-                                "-ar", "48000"] + tail[2:] + [str(out)], timeout=180)
+            out = self._out_path(game, stamp, runner.spec.label if len(self.runners) > 1 else "")
+            ok = self._finish(ts, out, game, tracks)
             ts.unlink(missing_ok=True)
-            if r.returncode != 0:
-                log.error("saving clip failed: %s", r.stderr.decode(errors="ignore"))
-                out.unlink(missing_ok=True)
+            if not ok:
+                failed.append(runner.spec.label)
                 continue
             entries.append(self.app.library.add(out, title=f"{game} {stamp:%H:%M}", game=game,
-                                                source=runner.spec.label, tracks=tracks, group=group))
-        if entries and self.settings["clip_sound"]:
-            win32.beep()
-        log.info("saved %d clip(s) for %s", len(entries), game)
-        self.app.emit("clip_saved", {"entries": entries, "game": game})
+                                                source=runner.spec.label, tracks=tracks, group=group, kind="clip"))
+        if self.recording:
+            self.recording.add_marker("Clip saved")
+        if entries:
+            self.app.sounds.play("clip")
+            self.app.emit("clip_saved", {"entries": entries, "game": game, "failed": failed})
+        if failed or not entries:
+            self.app.sounds.play("error")
+            self.app.notify("error", "Couldn't save the clip" if not entries else "Part of the clip failed",
+                            "The recording just started - try again in a second." if not snaps
+                            else f"Problem with: {', '.join(failed) or 'every source'}. Details are in the log.")
+        log.info("saved %d clip(s) for %s (%d failed)", len(entries), game, len(failed))
+        return entries
+
+    # -------------------------------------------------------------------- recordings
+    def start_recording(self, reason="manual", game=None):
+        if self.recording or not self.running:
+            return None
+        game = game or self.app.games.label_for_clip()
+        include = max(self.settings["clip_seconds"], self.settings["clip_long_seconds"]) \
+            if self.settings["record_include_buffer"] else 0
+        include = min(include, max((r.buffered_seconds() for r in self.runners), default=0))
+        self.recording = Recording(self, reason, game, include)
+        self.app.sounds.play("record_start")
+        self.app.emit("status", self.status())
+        log.info("recording started (%s, %s)", reason, game)
+        return self.recording.id
+
+    def stop_recording(self):
+        rec, self.recording = self.recording, None
+        if not rec:
+            return None
+        files = rec.stop()
+        self.app.sounds.play("record_stop")
+        self.app.emit("status", self.status())
+        threading.Thread(target=self._finish_recording, args=(rec, files), daemon=True).start()
+        return rec.id
+
+    def _finish_recording(self, rec, files):
+        self.app.emit("recording_saving", {"game": rec.game})
+        entries = []
+        for ts in files:
+            entry = self._finish_ts(ts, rec.game, datetime.fromtimestamp(rec.started), rec.markers, rec.tracks,
+                                    title=f"{rec.game} {'session' if rec.reason == 'session' else 'recording'}")
+            if entry:
+                entries.append(entry)
+        if entries:
+            self.app.emit("recording_saved", {"entries": entries, "game": rec.game})
+        else:
+            self.app.notify("error", "Recording couldn't be saved", "Its pieces are kept for recovery. See the log.")
+
+    def _finish_ts(self, ts, game, stamp, markers, tracks, title):
+        if not ts.exists() or ts.stat().st_size < 1000:
+            ts.unlink(missing_ok=True)
+            ts.with_suffix(".json").unlink(missing_ok=True)
+            return None
+        meta = {}
+        try:
+            meta = json.loads(ts.with_suffix(".json").read_text())
+        except (OSError, ValueError):
+            pass
+        suffix = "Recording" + (f" - {meta['source']}" if meta.get("multi") else "")
+        out = self._out_path(game, stamp, suffix)
+        if not self._finish(ts, out, game, tracks):
+            return None
+        ts.unlink(missing_ok=True)
+        ts.with_suffix(".json").unlink(missing_ok=True)
+        return self.app.library.add(out, title=f"{title} {stamp:%H:%M}", game=game, source=meta.get("source", ""),
+                                    tracks=tracks, kind="recording", markers=markers)
+
+    def recover(self):
+        """Turn recordings left behind by a crash or power cut back into videos."""
+        folder = self.app.library.meta / "recording"
+        if not folder.exists():
+            return []
+        out = []
+        for ts in sorted(folder.glob("*.ts")):
+            try:
+                meta = json.loads(ts.with_suffix(".json").read_text())
+            except (OSError, ValueError):
+                meta = {}
+            game = meta.get("game") or "Recovered"
+            stamp = datetime.fromtimestamp(meta.get("started") or ts.stat().st_mtime)
+            entry = self._finish_ts(ts, game, stamp, meta.get("markers", []), meta.get("tracks", []),
+                                    title=f"Recovered {game} recording")
+            if entry:
+                out.append(entry)
+        if out:
+            log.info("recovered %d recording(s)", len(out))
+            self.app.notify("info", f"Recovered {len(out)} recording{'s' if len(out) > 1 else ''}",
+                            "Waver closed while recording last time. The footage is in your library.")
+        return out
+
+    def add_bookmark(self):
+        if not self.recording:
+            self.app.notify("info", "Bookmarks mark moments in a recording",
+                            "Start a recording (or turn on automatic session recording) to drop bookmarks.")
+            self.app.sounds.play("error")
+            return None
+        t = self.recording.add_marker("Bookmark")
+        self.app.sounds.play("bookmark")
+        self.app.emit("bookmark", {"t": t, "count": len(self.recording.markers)})
+        return t
+
+    # ------------------------------------------------------------------- screenshots
+    def screenshot(self):
+        game = self.app.games.label_for_clip()
+        stamp = datetime.now()
+        fmt = self.settings["screenshot_format"]
+        folder = Path(self.settings["clips_dir"]) / "Screenshots" / safe_name(game, "Desktop")
+        folder.mkdir(parents=True, exist_ok=True)
+        specs = [r.spec for r in self.runners] or [VideoSpec("screen", "Screen 1", index=0)]
+        entries = []
+        for spec in specs:
+            if IS_WIN and spec.kind == "window":
+                win = win32.find_window(spec.exe, spec.title)
+                if not win or not self.ff.has_gfxcapture:
+                    continue
+                src = f"gfxcapture=hwnd={win['hwnd']}:max_framerate=10:width=-2:height=-2"
+            elif IS_WIN:
+                src = ffmpeg_tools.screen_source(spec.index, 10)
+            else:
+                src = "testsrc2=size=1920x1080:rate=10"
+            name = f"{safe_name(game)} {stamp:%Y-%m-%d %H-%M-%S}" + (f" - {spec.label}" if len(specs) > 1 else "")
+            out = unique_path(folder / f"{name}.{fmt}")
+            if self.ff.grab_frame(src, out, height=0, hw=IS_WIN) and out.stat().st_size > 0:
+                entries.append(self.app.library.add(out, title=f"{game} {stamp:%H:%M:%S}", game=game,
+                                                    source=spec.label, kind="screenshot"))
+        if entries:
+            self.app.sounds.play("screenshot")
+            if self.recording:
+                self.recording.add_marker("Screenshot")
+            self.app.emit("screenshot", {"entries": entries})
+        else:
+            self.app.sounds.play("error")
+            self.app.notify("error", "Screenshot failed", "Couldn't capture the screen. Details are in the log.")
         return entries

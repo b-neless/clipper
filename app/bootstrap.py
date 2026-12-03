@@ -13,11 +13,12 @@ from .util import APP_DIR, IS_WIN, data_dir, no_window
 log = logging.getLogger("bootstrap")
 
 REQUIREMENTS = APP_DIR / "requirements.txt"
-MODULES = {"pywebview": "webview", "pyaudiowpatch": "pyaudiowpatch"}
+MODULES = {"pywebview": "webview", "pyaudiowpatch": "pyaudiowpatch", "pystray": "pystray", "Pillow": "PIL",
+           "psutil": "psutil"}
 
 
 def _missing():
-    names = ["pywebview"] + (["pyaudiowpatch"] if IS_WIN else [])
+    names = ["pywebview", "psutil"] + (["pyaudiowpatch", "pystray", "Pillow"] if IS_WIN else [])
     return [n for n in names if importlib.util.find_spec(MODULES[n]) is None]
 
 
@@ -33,7 +34,7 @@ def ensure_packages(say=print):
     missing = _missing()
     if stamp.get("hash") == digest and (not missing or time.time() - stamp.get("time", 0) < 86400):
         return  # up to date (or we tried less than a day ago)
-    say("Installing/updating Clipper's Python packages (first run can take a minute)...")
+    say("Installing/updating Waver's Python packages (first run can take a minute)...")
     all_ok = True
     for line in REQUIREMENTS.read_text().splitlines():
         req = line.split("#", 1)[0].strip()

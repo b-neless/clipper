@@ -12,13 +12,20 @@ from .util import APP_DIR, IS_WIN, run
 
 log = logging.getLogger("ffmpeg")
 
-ENCODERS = {
-    "nvenc": {"label": "NVIDIA (NVENC)", "codec": ["-c:v", "h264_nvenc", "-preset", "p4", "-forced-idr", "1"]},
-    "amf": {"label": "AMD (AMF)", "codec": ["-c:v", "h264_amf"]},
-    "qsv": {"label": "Intel (Quick Sync)", "codec": ["-c:v", "h264_qsv"]},
-    "x264": {"label": "CPU (x264)", "codec": ["-c:v", "libx264", "-preset", "veryfast"]},
+VENDORS = {
+    "nvenc": {"label": "NVIDIA (NVENC)", "h264": "h264_nvenc", "hevc": "hevc_nvenc", "av1": "av1_nvenc",
+              "args": ["-preset", "p4", "-forced-idr", "1"]},
+    "amf": {"label": "AMD (AMF)", "h264": "h264_amf", "hevc": "hevc_amf", "av1": "av1_amf", "args": []},
+    "qsv": {"label": "Intel (Quick Sync)", "h264": "h264_qsv", "hevc": "hevc_qsv", "av1": "av1_qsv", "args": []},
+    "x264": {"label": "CPU (software)", "h264": "libx264", "hevc": "libx265", "av1": "libsvtav1",
+             "args_h264": ["-preset", "veryfast"], "args_hevc": ["-preset", "veryfast"], "args_av1": ["-preset", "10"]},
 }
-_ENCODER_NAMES = {"nvenc": "h264_nvenc", "amf": "h264_amf", "qsv": "h264_qsv", "x264": "libx264"}
+ORDER = ["nvenc", "amf", "qsv", "x264"]
+
+
+def codec_args(vendor, codec="h264"):
+    v = VENDORS[vendor]
+    return ["-c:v", v[codec], *v.get(f"args_{codec}", v.get("args", []))]
 
 
 def find_ffmpeg():
@@ -46,8 +53,8 @@ class FFmpeg:
         self.probe_path = None
         self.version = ""
         self.has_ddagrab = self.has_gfxcapture = False
-        self.encoders_built = set()
-        self.working = {}       # encoder id -> "direct" (GPU frames) / "download" (via CPU)
+        self.built = set()          # encoder names compiled into this FFmpeg
+        self.working = {}           # codec -> {vendor: "direct" | "download"}
         if not self.path:
             return
         probe = Path(self.path).with_name("ffprobe.exe" if IS_WIN else "ffprobe")
@@ -60,7 +67,7 @@ class FFmpeg:
             self.has_ddagrab = " ddagrab " in filters
             self.has_gfxcapture = " gfxcapture " in filters
             enc = run([self.path, "-hide_banner", "-encoders"], timeout=10).stdout.decode(errors="ignore")
-            self.encoders_built = {k for k, name in _ENCODER_NAMES.items() if f" {name} " in enc}
+            self.built = {name for name in re.findall(r"^\s*[VAS][\w.]{5}\s+(\S+)", enc, re.M)}
         except Exception:
             log.exception("couldn't query FFmpeg")
 
@@ -68,54 +75,69 @@ class FFmpeg:
     def ok(self):
         return bool(self.path)
 
+    def has_encoder(self, name):
+        return name in self.built
+
     def info(self):
         return {"found": self.ok, "path": self.path, "version": self.version,
                 "screens": self.has_ddagrab or not IS_WIN, "windows": self.has_gfxcapture or not IS_WIN,
-                "encoders": [{"id": k, "label": ENCODERS[k]["label"], "mode": v} for k, v in self.working.items()]}
+                "encoders": {codec: [{"id": k, "label": VENDORS[k]["label"], "mode": v} for k, v in vendors.items()]
+                             for codec, vendors in self.working.items()},
+                "formats": {"webm": self.has_encoder("libvpx-vp9"), "mp3": self.has_encoder("libmp3lame"),
+                            "gif": self.has_encoder("gif")}}
 
     # ------------------------------------------------------------ encoders
-    def detect_encoders(self, cache: dict = None):
+    def detect_encoders(self, codec="h264", cache=None):
         """Try each encoder with a real screen capture to see which ones work on this PC."""
-        if cache and cache.get("ffmpeg") == self.path and cache.get("version") == self.version:
-            self.working = cache["working"]
-            return self.working
-        working = {}
+        if cache and cache.get("ffmpeg") == self.path and cache.get("version") == self.version \
+                and codec in cache.get("working", {}):
+            self.working[codec] = cache["working"][codec]
+            return self.working[codec]
+        found = {}
         if not IS_WIN:
-            working["x264"] = "download"
+            if self.has_encoder(VENDORS["x264"][codec]):
+                found["x264"] = "download"
         else:
             src = ["-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=30"]
-            for key in ["nvenc", "amf", "qsv", "x264"]:
-                if key not in self.encoders_built:
+            for key in ORDER:
+                if not self.has_encoder(VENDORS[key][codec]):
                     continue
-                modes = ["direct", "download"] if key == "nvenc" else ["download"]
-                for mode in modes:
+                for mode in (["direct", "download"] if key == "nvenc" else ["download"]):
                     vf = [] if mode == "direct" else ["-vf", "hwdownload,format=bgra,format=nv12"]
-                    cmd = [self.path, "-hide_banner", "-loglevel", "error", *src, *vf,
-                           *ENCODERS[key]["codec"], "-b:v", "10M", "-frames:v", "20", "-f", "null", "-"]
+                    cmd = [self.path, "-hide_banner", "-loglevel", "error", *src, *vf, *codec_args(key, codec),
+                           "-b:v", "10M", "-frames:v", "20", "-f", "null", "-"]
                     try:
-                        if run(cmd, timeout=25).returncode == 0:
-                            working[key] = mode
+                        if run(cmd, timeout=30).returncode == 0:
+                            found[key] = mode
                             break
                     except subprocess.TimeoutExpired:
                         pass
-        self.working = working
-        log.info("working encoders: %s", working)
-        return working
+        self.working[codec] = found
+        log.info("working %s encoders: %s", codec, found)
+        return found
 
-    def pick_encoder(self, preference="auto"):
-        if preference in self.working:
-            return preference, self.working[preference]
-        for key in ["nvenc", "amf", "qsv", "x264"]:
-            if key in self.working:
-                return key, self.working[key]
+    def pick_encoder(self, preference="auto", codec="h264"):
+        working = self.working.get(codec) or {}
+        if preference in working:
+            return preference, working[preference]
+        for key in ORDER:
+            if key in working:
+                return key, working[key]
         return "x264", "download"
+
+    def file_encoder(self, preference="auto", codec="h264"):
+        """An encoder for exports (frames come from a file, so 'download' mode always applies)."""
+        key, _ = self.pick_encoder(preference, codec)
+        if not self.has_encoder(VENDORS[key][codec]):
+            key = "x264"
+        return key
 
     # ------------------------------------------------------------- helpers
     def grab_frame(self, lavfi_source, out_path, height=270, hw=True, timeout=12):
-        """Save one frame of a capture source as a JPEG. Returns the source's (width, height) or None."""
-        vf = ("hwdownload,format=bgra," if hw else "") + f"scale=-2:{height}"
+        """Save one frame of a capture source as an image. Returns the source's (width, height) or None."""
+        vf = ("hwdownload,format=bgra," if hw else "") + (f"scale=-2:{height}" if height else "format=rgb24")
         cmd = [self.path, "-hide_banner", "-loglevel", "info", "-y", "-f", "lavfi", "-i", lavfi_source,
-               "-frames:v", "1", "-vf", vf, "-q:v", "4", str(out_path)]
+               "-frames:v", "1", "-vf", vf, "-q:v", "3", str(out_path)]
         try:
             r = run(cmd, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -128,17 +150,26 @@ class FFmpeg:
         return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
     def probe(self, path):
-        """Duration, size, fps and audio tracks of a video file."""
+        """Duration, size, fps, codec and audio tracks of a media file."""
         tool = self.probe_path
         if not tool:
             return {}
         r = run([tool, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
                 timeout=20)
         data = json.loads(r.stdout or b"{}")
-        out = {"duration": float(data.get("format", {}).get("duration") or 0), "audio": []}
+        fmt = data.get("format", {})
+        out = {"duration": float(fmt.get("duration") or 0), "audio": [], "size": int(fmt.get("size") or 0),
+               "bitrate": int(fmt.get("bit_rate") or 0), "video": False}
         for s in data.get("streams", []):
-            if s.get("codec_type") == "video" and "width" not in out:
+            if s.get("codec_type") == "video" and not out["video"]:
+                out["video"] = True
                 out["width"], out["height"] = s.get("width"), s.get("height")
+                out["codec"] = s.get("codec_name")
+                try:
+                    out["start"] = float(s.get("start_time") or 0)
+                    out["video_end"] = out["start"] + float(s["duration"]) if s.get("duration") else None
+                except (TypeError, ValueError):
+                    out["start"], out["video_end"] = 0.0, None
                 num, _, den = (s.get("avg_frame_rate") or "0/1").partition("/")
                 try:
                     out["fps"] = round(float(num) / float(den or 1), 2)
@@ -146,9 +177,23 @@ class FFmpeg:
                     out["fps"] = 0
             elif s.get("codec_type") == "audio":
                 tags = s.get("tags", {})
-                out["audio"].append({"index": len(out["audio"]),
+                try:
+                    start = float(s.get("start_time") or 0)
+                except (TypeError, ValueError):
+                    start = 0.0
+                out["audio"].append({"index": len(out["audio"]), "start": start,
                                      "title": tags.get("title") or tags.get("handler_name") or ""})
         return out
+
+    def verify(self, path, min_duration=0.2, need_video=True):
+        """True only if the file is a readable video with real length - used before saying 'saved'."""
+        try:
+            info = self.probe(path)
+        except Exception:
+            return False
+        if need_video and not info.get("video"):
+            return False
+        return info.get("duration", 0) >= min_duration or not need_video
 
 
 def screen_source(index, fps):

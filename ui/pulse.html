@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Waver Pulse</title>
+<style>
+  html,body{margin:0;background:transparent;overflow:hidden;font:13px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#f3f5fa}
+  .p{position:absolute;inset:8px;display:flex;align-items:center;gap:12px;padding:10px 14px;background:rgba(16,18,24,.94);border:1px solid #292e3b;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.5);opacity:0;transform:translateY(-6px);transition:opacity .2s,transform .25s cubic-bezier(.34,1.56,.64,1)}
+  .p.show{opacity:1;transform:none}
+  .ic{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#818cf8,#67e8f9);display:grid;place-items:center;flex:none;position:relative;overflow:hidden}
+  .ic::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.6) 50%,transparent 80%);transform:translateX(-100%)}
+  .p.show .ic::after{animation:w .8s ease .1s}
+  @keyframes w{to{transform:translateX(100%)}}
+  b{display:block;font-weight:650} span{color:#929aaa;font-size:12px}
+</style></head>
+<body><div class="p" id="p"><div class="ic"><svg width="22" height="22" viewBox="0 0 32 32"><path d="M6.5 12.5c2.2 0 2.8 9 5 9s2.7-9 4.5-9 2.3 9 4.5 9 2.8-9 5-9" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg></div><div><b id="t1">Waver</b><span id="t2"></span></div></div>
+<script>
+const base = location.pathname.replace(/ui\/pulse\.html$/, "");
+const p = document.getElementById("p"); let timer;
+function show(a, b) { document.getElementById("t1").textContent = a; document.getElementById("t2").textContent = b || ""; p.classList.add("show"); clearTimeout(timer); timer = setTimeout(() => p.classList.remove("show"), 2800); }
+new EventSource(base + "events").onmessage = (e) => {
+  const { event, data } = JSON.parse(e.data);
+  if (event === "clip_saved") show(`Saved ${data.game}`, `${data.entries.length} video${data.entries.length > 1 ? "s" : ""} ready to edit`);
+  else if (event === "screenshot") show("Screenshot saved");
+  else if (event === "bookmark") show("Bookmark added", `${data.count} in this recording`);
+  else if (event === "notify") show(data.title, data.text);
+};
+</script></body></html>

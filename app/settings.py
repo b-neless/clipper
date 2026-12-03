@@ -1,4 +1,8 @@
-"""User settings, saved to %APPDATA%\\Clipper\\settings.json."""
+"""User settings, saved to %APPDATA%\\Waver\\settings.json.
+
+Flat keys for capture/app settings, plus a few nested groups (hotkeys, sounds, ui, cleanup).
+Every value is cleaned on load and on save, so a bad file can never crash the app.
+"""
 
 import copy
 import json
@@ -12,57 +16,139 @@ from .util import data_dir
 log = logging.getLogger("settings")
 
 QUALITY_MBPS = {"low": 8, "medium": 15, "high": 25, "ultra": 45}
-CLIP_LENGTHS = [15, 30, 60, 120, 300]
-FPS_CHOICES = [30, 60, 120, 144]
-RESOLUTIONS = ["native", "1440", "1080", "720"]
+CLIP_LENGTHS = [5, 10, 15, 30, 45, 60, 120, 180, 300, 600]
+FPS_CHOICES = [24, 30, 48, 60, 90, 120, 144]
+RESOLUTIONS = ["native", "2160", "1440", "1080", "720", "480", "360"]
 ENCODER_CHOICES = ["auto", "nvenc", "amf", "qsv", "x264"]
+CODECS = ["h264", "hevc", "av1"]
+THEMES = ["obsidian", "midnight", "amoled", "nebula", "ocean", "rose", "emerald", "mono", "crt", "glacier", "arctic"]
+SOUND_PACKS = ["waver", "soft", "retro", "minimal"]
+HOTKEY_ACTIONS = {
+    "clip": "Save clip",
+    "clip_long": "Save long clip",
+    "screenshot": "Screenshot",
+    "bookmark": "Bookmark",
+    "record": "Start / stop recording",
+}
 
 DEFAULTS = {
-    "hotkey": "F9",
+    "hotkeys": {"clip": "F8", "clip_long": "shift+F8", "screenshot": "F7", "bookmark": "ctrl+F8", "record": "ctrl+shift+F8"},
     "clip_seconds": 30,
+    "clip_long_seconds": 120,
+    "post_roll": 0,             # seconds kept recording after the hotkey before saving
     "fps": 60,
     "quality": "high",
+    "bitrate": 0,               # Mbps; 0 = use the quality preset
     "resolution": "native",
     "encoder": "auto",
+    "codec": "h264",
     "screens": [0],
-    "windows": [],             # [{"exe": "RobloxPlayerBeta.exe", "title": "Roblox"}]
-    "audio_game": True,        # everything you hear except Discord
+    "windows": [],              # [{"exe": "RobloxPlayerBeta.exe", "title": "Roblox"}]
+    "audio_game": True,         # everything you hear except Discord
     "audio_discord": True,
     "audio_mic": True,
-    "mic_device": "",          # "" = Windows default mic
-    "audio_apps": [],          # extra per-app tracks [{"exe": "Spotify.exe", "name": "Spotify"}]
-    "clips_dir": str(Path.home() / "Videos" / "Clipper"),
-    "clip_sound": True,
+    "mic_device": "",           # "" = Windows default mic
+    "audio_apps": [],           # extra per-app tracks [{"exe": "Spotify.exe", "name": "Spotify"}]
+    "buffer_mode": "always",    # "always" or "games" (replay buffer only while a game runs)
+    "record_mode": "manual",    # "manual" or "sessions" (record whole game sessions automatically)
+    "record_include_buffer": True,
+    "games": [],                # extra games [{"exe": "...", "name": "..."}]
+    "ignored_exes": [],         # never treat these as games
+    "clips_dir": str(Path.home() / "Videos" / "Waver"),
+    "screenshot_format": "png",
+    "cleanup": {"enabled": False, "max_gb": 100, "max_age_days": 0},
+    "trash_days": 30,
+    "discord_limit_mb": 10,
     "record_on_start": True,
     "start_with_windows": False,
+    "close_to_tray": True,
     "auto_update": True,
+    "sounds": {"enabled": True, "pack": "waver", "volume": 0.6,
+               "events": {"clip": True, "screenshot": True, "bookmark": True, "record": True, "export": True, "error": True}},
+    "pulse": {"enabled": False, "position": "top-right"},
+    "ui": {"theme": "obsidian", "accent": "", "density": "comfortable", "radius": 8, "motion": "full",
+           "font_scale": 100, "card_size": "m", "page_size": 48, "library_view": "grid", "sort": "newest",
+           "group_by_date": True, "onboarded": False, "sidebar_collapsed": False},
 }
 
 # Changing any of these restarts the recorder.
-CAPTURE_KEYS = {"clip_seconds", "fps", "quality", "resolution", "encoder", "screens", "windows",
-                "audio_game", "audio_discord", "audio_mic", "mic_device", "audio_apps"}
+CAPTURE_KEYS = {"clip_seconds", "clip_long_seconds", "fps", "quality", "bitrate", "resolution", "encoder", "codec",
+                "screens", "windows", "audio_game", "audio_discord", "audio_mic", "mic_device", "audio_apps"}
+
+
+def _merge(default, value):
+    """Merge a nested dict from disk/UI into its default, keeping only known keys and matching types."""
+    out = copy.deepcopy(default)
+    if not isinstance(value, dict):
+        return out
+    for k, v in value.items():
+        if k not in default:
+            continue
+        d = default[k]
+        if isinstance(d, dict):
+            out[k] = _merge(d, v)
+        elif isinstance(d, bool):
+            out[k] = bool(v)
+        elif isinstance(d, (int, float)) and not isinstance(d, bool):
+            try:
+                out[k] = type(d)(v)
+            except (TypeError, ValueError):
+                pass
+        elif isinstance(d, str):
+            out[k] = str(v)
+        elif isinstance(d, list) and isinstance(v, list):
+            out[k] = v
+    return out
 
 
 def _clean(key, value):
     default = DEFAULTS[key]
-    if key == "clip_seconds":
-        return min(max(int(value), 5), 600)
+    if key in ("clip_seconds", "clip_long_seconds"):
+        return min(max(int(value), 5), 1800)
+    if key == "post_roll":
+        return min(max(int(value), 0), 30)
     if key == "fps":
         return int(value) if int(value) in FPS_CHOICES else 60
     if key == "quality":
         return value if value in QUALITY_MBPS else "high"
+    if key == "bitrate":
+        return min(max(int(value), 0), 200)
     if key == "resolution":
         return str(value) if str(value) in RESOLUTIONS else "native"
     if key == "encoder":
         return value if value in ENCODER_CHOICES else "auto"
+    if key == "codec":
+        return value if value in CODECS else "h264"
     if key == "screens":
         return sorted({int(x) for x in value})[:8]
     if key == "windows":
         return [{"exe": str(w["exe"]), "title": str(w.get("title", ""))} for w in value][:6]
-    if key == "audio_apps":
-        return [{"exe": str(a["exe"]), "name": str(a.get("name") or a["exe"])} for a in value][:6]
-    if key == "hotkey":
-        return str(value).strip() or default
+    if key in ("audio_apps", "games"):
+        return [{"exe": str(a["exe"]), "name": str(a.get("name") or a["exe"])} for a in value][:50]
+    if key == "ignored_exes":
+        return [str(x) for x in value][:200]
+    if key == "buffer_mode":
+        return value if value in ("always", "games") else "always"
+    if key == "record_mode":
+        return value if value in ("manual", "sessions") else "manual"
+    if key == "screenshot_format":
+        return value if value in ("png", "jpg") else "png"
+    if key in ("trash_days", "discord_limit_mb"):
+        return min(max(int(value), 1), 10000)
+    if key == "hotkeys":
+        merged = _merge(default, value)
+        return {k: v.strip() for k, v in merged.items()}
+    if isinstance(default, dict):
+        merged = _merge(default, value)
+        if key == "ui":
+            merged["theme"] = merged["theme"] if merged["theme"] in THEMES else "obsidian"
+            merged["radius"] = min(max(int(merged["radius"]), 0), 16)
+            merged["font_scale"] = min(max(int(merged["font_scale"]), 85), 130)
+            merged["page_size"] = min(max(int(merged["page_size"]), 12), 200)
+        if key == "sounds":
+            merged["pack"] = merged["pack"] if merged["pack"] in SOUND_PACKS else "waver"
+            merged["volume"] = min(max(float(merged["volume"]), 0.0), 1.0)
+        return merged
     if isinstance(default, bool):
         return bool(value)
     if isinstance(default, str):
@@ -77,6 +163,10 @@ class Settings:
         self._data = copy.deepcopy(DEFAULTS)
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
+            if "hotkey" in saved and "hotkeys" not in saved:  # Clipper 1.x had a single hotkey
+                saved["hotkeys"] = dict(DEFAULTS["hotkeys"], clip=saved["hotkey"])
+            if str(saved.get("clips_dir", "")).endswith(("Videos/Clipper", "Videos\\Clipper")):
+                pass  # keep an existing Clipper library where it is
             for key, value in saved.items():
                 if key in DEFAULTS:
                     try:
@@ -97,12 +187,17 @@ class Settings:
             return copy.deepcopy(self._data)
 
     def update(self, patch: dict) -> set:
-        """Apply a partial update. Returns the keys whose value changed."""
+        """Apply a partial update (nested groups merge). Returns the keys whose value changed."""
         changed = set()
         with self._lock:
             for key, value in patch.items():
                 if key not in DEFAULTS:
                     continue
+                if isinstance(DEFAULTS[key], dict) and isinstance(value, dict):
+                    value = {**self._data[key], **value}
+                    for sub, sv in list(value.items()):
+                        if isinstance(DEFAULTS[key].get(sub), dict) and isinstance(sv, dict):
+                            value[sub] = {**self._data[key].get(sub, {}), **sv}
                 value = _clean(key, value)
                 if self._data[key] != value:
                     self._data[key] = value
@@ -110,6 +205,13 @@ class Settings:
             if changed:
                 self._save()
         return changed
+
+    def reset(self, keys):
+        with self._lock:
+            for key in keys:
+                if key in DEFAULTS:
+                    self._data[key] = copy.deepcopy(DEFAULTS[key])
+            self._save()
 
     def _save(self):
         tmp = self.path.with_suffix(".tmp")

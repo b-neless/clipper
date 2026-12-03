@@ -1,98 +1,60 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="obsidian">
 <head>
   <meta charset="utf-8">
-  <title>Clipper</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ff4f64'/><circle cx='16' cy='16' r='5' fill='white'/></svg>">
+  <title>Waver</title>
+  <link rel="icon" href="ui/logo.svg">
   <link rel="stylesheet" href="ui/style.css">
 </head>
 <body>
+<div class="splash" id="splash" aria-hidden="true">
+  <div>
+    <svg viewBox="0 0 32 32"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#67e8f9"/></linearGradient></defs>
+      <rect width="32" height="32" rx="9" fill="url(#sg)"/>
+      <path class="wave-path" d="M6.5 12.5c2.2 0 2.8 9 5 9s2.7-9 4.5-9 2.3 9 4.5 9 2.8-9 5-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="name">Waver</div>
+  </div>
+</div>
+
 <div class="app">
-  <aside class="side">
-    <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="9" fill="#ff4f64"/>
-        <path d="M22.5 11.2A8 8 0 1 0 24 16" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
-        <path d="M24.6 7.6l-.3 4.9-4.9-.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="16" cy="16" r="3.2" fill="#fff"/>
-      </svg>
-      <span>Clipper</span>
-    </div>
-    <nav>
-      <button class="nav on" data-nav="library"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>Library<span class="count num" id="nav-count"></span></button>
-      <button class="nav" data-nav="capture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="15" height="11" rx="2"/><path d="M6 19h7M9.5 15v4"/><path d="M19 8.5v6M22 10v3"/></svg>Capture</button>
-      <button class="nav" data-nav="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</button>
-    </nav>
+  <nav class="rail" aria-label="Main">
+    <button class="logo" data-nav="home" data-tip="Home" aria-label="Home"><svg viewBox="0 0 32 32"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#67e8f9"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M6.5 12.5c2.2 0 2.8 9 5 9s2.7-9 4.5-9 2.3 9 4.5 9 2.8-9 5-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="rb" data-nav="home" data-tip="Home" aria-label="Home"></button>
+    <button class="rb" data-nav="library" data-tip="Clips" aria-label="Clips"></button>
+    <button class="rb" data-nav="recordings" data-tip="Recordings" aria-label="Recordings"></button>
+    <button class="rb" data-nav="screenshots" data-tip="Screenshots" aria-label="Screenshots"></button>
+    <button class="rb" data-nav="favorites" data-tip="Favorites" aria-label="Favorites"></button>
+    <button class="rb" data-nav="trash" data-tip="Recently deleted" aria-label="Recently deleted"></button>
+    <span class="sep"></span>
+    <button class="rb" data-nav="exports" data-tip="Exports" aria-label="Exports"><span class="badge" id="exports-badge" hidden></span></button>
+    <span class="grow"></span>
+    <button class="rb" data-nav="capture" data-tip="Capture setup" aria-label="Capture setup"></button>
+    <button class="rb" data-nav="storage" data-tip="Storage" aria-label="Storage"></button>
+    <button class="rb" data-nav="performance" data-tip="Performance" aria-label="Performance"></button>
+    <button class="rb" id="bell" data-tip="Notifications" aria-label="Notifications"><span class="badge" id="bell-badge" hidden></span></button>
+    <button class="rb" data-nav="settings" data-tip="Settings" aria-label="Settings"></button>
+    <button class="rec-pill" id="rec-pill" data-tip="Replay buffer" aria-label="Recording status"><span class="dot"></span><b id="rec-pill-text">-</b><span class="meter"><i id="rec-pill-meter"></i></span></button>
+  </nav>
 
-    <div class="live" id="live">
-      <div class="live-head">
-        <span class="dot"></span><span class="label" id="live-label">Starting up</span>
-        <button id="rec-toggle" hidden>Pause</button>
-      </div>
-      <div class="ribbon" id="ribbon"></div>
-      <div class="ribbon-cap"><span id="ribbon-left"></span><span>now</span></div>
-      <div class="live-tracks" id="live-tracks"></div>
-      <button class="clip-btn" id="clip-btn" disabled><span id="clip-text">Save last 30s</span></button>
-      <div class="clip-hint">or press <kbd id="clip-key">F9</kbd> in game</div>
-    </div>
-    <div class="update-box" id="update-box" hidden>
-      <div><b>Update ready.</b> <span id="update-msg"></span></div>
-      <button class="btn primary" id="update-restart">Restart to update</button>
-    </div>
-  </aside>
+  <main id="main">
+    <section class="page" data-page="home" hidden></section>
+    <section class="page" data-page="library" hidden></section>
+    <section class="page" data-page="trash" hidden></section>
+    <section class="page" data-page="capture" hidden></section>
+    <section class="page" data-page="exports" hidden></section>
+    <section class="page" data-page="storage" hidden></section>
+    <section class="page" data-page="performance" hidden></section>
+    <section class="page" data-page="settings" hidden></section>
 
-  <main>
-    <!-- LIBRARY -->
-    <section class="page" data-page="library">
-      <header class="page-head">
-        <h1>Library</h1>
-        <div class="head-tools">
-          <input type="search" id="lib-search" placeholder="Search clips" aria-label="Search clips">
-          <button class="btn ghost" id="lib-folder">Open folder</button>
-        </div>
-      </header>
-      <div class="chips" id="lib-chips"></div>
-      <div class="grid" id="lib-grid"></div>
-      <div class="empty" id="lib-empty" hidden></div>
-    </section>
-
-    <!-- CAPTURE -->
-    <section class="page" data-page="capture" hidden>
-      <header class="page-head">
-        <h1>Capture</h1>
-        <p class="lede">Choose what Clipper records. One hotkey press saves a clip for every screen and window you pick, with each sound source on its own track.</p>
-      </header>
-      <div id="cap-notes"></div>
-      <div class="cap-section">
-        <header><h2>Screens</h2><button class="btn ghost" id="screens-refresh">Refresh</button></header>
-        <p class="hint">Pick one or more. Each screen becomes its own video.</p>
-        <div class="screens" id="cap-screens"></div>
-      </div>
-      <div class="cap-section">
-        <header><h2>App windows</h2><button class="btn" id="add-window">Add a window</button></header>
-        <p class="hint">Records just that window, even when other windows are on top of it. If the app closes, Clipper waits and picks it up again when it reopens.</p>
-        <div class="rows" id="cap-windows"></div>
-      </div>
-      <div class="cap-section">
-        <header><h2>Audio tracks</h2><button class="btn" id="add-app-track">Add an app</button></header>
-        <p class="hint">Every track is saved separately, so in the editor you can turn Discord down, mute your mic for a few seconds, or drop a track completely.</p>
-        <div class="rows" id="cap-tracks"></div>
-      </div>
-    </section>
-
-    <!-- SETTINGS -->
-    <section class="page" data-page="settings" hidden>
-      <header class="page-head"><h1>Settings</h1></header>
-      <div class="settings" id="settings"></div>
-    </section>
-
-    <!-- EDITOR -->
     <section class="editor" data-page="editor" hidden>
       <header class="ed-top">
-        <button class="btn ghost" id="ed-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Library</button>
-        <input class="title-input" id="ed-title" aria-label="Clip name">
+        <button class="btn ghost" id="ed-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+        <input type="text" class="title-input" id="ed-title" aria-label="Clip name">
+        <span class="saved" id="ed-saved"></span>
         <div class="spacer"></div>
         <span class="final">Final length <b id="ed-final">0:00.0</b></span>
+        <button class="btn" id="ed-quick" title="Save the start/end trim instantly, without re-encoding">Quick trim</button>
+        <button class="btn" id="ed-discord" title="Export small enough to post on Discord">For Discord</button>
         <button class="btn primary" id="ed-export">Export</button>
       </header>
       <div class="ed-body">
@@ -100,41 +62,49 @@
           <div class="screen-wrap" id="ed-screen">
             <div class="video-box" id="ed-box">
               <video id="ed-video" muted playsinline preload="auto"></video>
+              <div class="ov-layer" id="ed-ov-layer"></div>
               <div class="text-layer" id="ed-text-layer"></div>
               <div class="crop-box" id="ed-crop" hidden></div>
             </div>
             <div class="removed-veil" id="ed-veil" hidden>This part is cut</div>
           </div>
           <div class="transport">
-            <button class="tbtn" id="tp-start" title="Go to start (Home)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
-            <button class="tbtn" id="tp-back" title="Back one frame (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 6l-6 6 6 6"/></svg></button>
-            <button class="tbtn play" id="tp-play" title="Play / pause (Space)"><svg viewBox="0 0 24 24" fill="currentColor" id="tp-play-icon"><path d="M8 5v14l11-7z"/></svg></button>
-            <button class="tbtn" id="tp-fwd" title="Forward one frame (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 6l6 6-6 6"/></svg></button>
-            <button class="tbtn" id="tp-end" title="Go to end (End)"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+            <button class="tbtn" id="tp-start" data-tip="Start" data-key="Home"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+            <button class="tbtn" id="tp-back" data-tip="Back one frame" data-key="←"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M14 6l-6 6 6 6"/></svg></button>
+            <button class="tbtn play" id="tp-play" data-tip="Play / pause" data-key="Space"><svg viewBox="0 0 24 24" fill="currentColor" id="tp-play-icon"><path d="M8 5v14l11-7z"/></svg></button>
+            <button class="tbtn" id="tp-fwd" data-tip="Forward one frame" data-key="→"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 6l6 6-6 6"/></svg></button>
+            <button class="tbtn" id="tp-end" data-tip="End" data-key="End"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
             <span class="tc"><b id="tp-time">0:00.0</b> <span>/ <span id="tp-dur">0:00.0</span></span></span>
             <span class="grow"></span>
-            <button class="tbtn" id="tp-loop" title="Loop playback"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg></button>
+            <select id="tp-rate" aria-label="Preview speed" data-tip="Preview speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+            <button class="tbtn" id="tp-mute" data-tip="Mute preview" data-key="M"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg></button>
+            <button class="tbtn" id="tp-loop" data-tip="Loop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg></button>
+            <button class="tbtn" id="tp-full" data-tip="Fullscreen preview" data-key="F"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
           </div>
         </div>
         <aside class="inspector">
-          <div class="tabs"><button class="on" data-tab="export">Export</button><button data-tab="text">Text</button><button data-tab="help">Shortcuts</button></div>
+          <div class="tabs" role="tablist">
+            <button class="on" data-tab="export">Export</button><button data-tab="part">Edit</button><button data-tab="media">Media</button><button data-tab="text">Text</button><button data-tab="look">Look</button><button data-tab="info">Info</button>
+          </div>
           <div class="insp-body" id="insp"></div>
+          <div class="insp-foot" id="insp-foot"></div>
         </aside>
       </div>
-      <div class="timeline">
+      <div class="timeline" id="timeline">
         <div class="tl-tools">
-          <button class="tool" id="t-split" title="Split at the playhead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg>Split<kbd>S</kbd></button>
-          <button class="tool" id="t-delete" title="Cut the selected part (or restore it)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span id="t-delete-label">Cut part</span><kbd>Del</kbd></button>
+          <button class="tool" id="t-split" data-tip="Split at the playhead" data-key="S"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg>Split</button>
+          <button class="tool" id="t-delete" data-tip="Cut / restore the selected part, or delete the selected item" data-key="Del"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span id="t-delete-label">Cut part</span></button>
           <span class="sep"></span>
-          <button class="tool" id="t-in" title="Start the clip here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 4v16M11 12h9M16 8l4 4-4 4"/></svg>Start here<kbd>I</kbd></button>
-          <button class="tool" id="t-out" title="End the clip here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 4v16M4 12h9M8 8l-4 4 4 4"/></svg>End here<kbd>O</kbd></button>
+          <button class="tool" id="t-in" data-tip="Start the clip here" data-key="I"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 4v16M11 12h9M16 8l4 4-4 4"/></svg>Start</button>
+          <button class="tool" id="t-out" data-tip="End the clip here" data-key="O"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 4v16M4 12h9M8 8l-4 4 4 4"/></svg>End</button>
           <span class="sep"></span>
-          <button class="tool" id="t-text" title="Add text at the playhead"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Text<kbd>T</kbd></button>
-          <button class="tool" id="t-mute" title="Mute the selected track between the start and end markers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>Mute range</button>
+          <button class="tool" id="t-text" data-tip="Add text at the playhead" data-key="T"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Text</button>
+          <button class="tool" id="t-media" data-tip="Sound effects, images, GIFs and memes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Media</button>
+          <button class="tool" id="t-mute" data-tip="Mute 2 seconds of the selected track" data-key="M"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>Mute range</button>
           <span class="sep"></span>
-          <button class="tool" id="t-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-          <button class="tool" id="t-redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
-          <div class="zoom"><span>Zoom</span><input type="range" id="t-zoom" min="1" max="12" step="0.25" value="1" aria-label="Timeline zoom"></div>
+          <button class="tool" id="t-undo" data-tip="Undo" data-key="Ctrl+Z"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+          <button class="tool" id="t-redo" data-tip="Redo" data-key="Ctrl+Y"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+          <div class="zoom"><button class="tool" id="t-keys" data-tip="Keyboard shortcuts" data-key="?" aria-label="Keyboard shortcuts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button><span>Zoom</span><input type="range" id="t-zoom" min="1" max="16" step="0.25" value="1" aria-label="Timeline zoom"></div>
         </div>
         <div class="tl-body" id="tl-body">
           <div class="tl-heads" id="tl-heads"></div>
@@ -144,8 +114,12 @@
     </section>
   </main>
 </div>
-<div id="toasts"></div>
+<div id="toasts" aria-live="polite"></div>
 <div id="layer"></div>
-<script src="ui/app.js"></script>
+<script src="ui/js/core.js"></script>
+<script src="ui/js/shell.js"></script>
+<script src="ui/js/library.js"></script>
+<script src="ui/js/pages.js"></script>
+<script src="ui/js/editor.js"></script>
 </body>
 </html>

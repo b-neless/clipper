@@ -1,0 +1,178 @@
+"""End-to-end UI walk-through in preview mode with Playwright. Screenshots land in tests/shots/.
+Needs: pip install playwright, and a Chrome/Chromium (set WAVER_CHROME to its path).
+Run from the repo root: python tests/ui_test.py"""
+import json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+CHROME = os.environ.get("WAVER_CHROME", "/usr/bin/google-chrome")
+
+tmp = Path(tempfile.mkdtemp())
+env = dict(os.environ, XDG_CONFIG_HOME=str(tmp), CLIPPER_NO_BROWSER="1")
+(tmp / "Waver").mkdir()
+(tmp / "Waver" / "settings.json").write_text(json.dumps({
+    "clips_dir": str(tmp / "clips"), "clip_seconds": 10, "fps": 30, "screens": [0, 1],
+    "windows": [{"exe": "RobloxPlayerBeta.exe", "title": "Roblox"}]}))
+app = subprocess.Popen([sys.executable, str(ROOT / "clipper.py"), "--app"], env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+url = None
+for _ in range(150):
+    time.sleep(0.2)
+    f = tmp / "Waver" / "instance.json"
+    if f.exists():
+        url = json.loads(f.read_text())["url"]; break
+print("url", url)
+shots = ROOT / "tests" / "shots"; shots.mkdir(exist_ok=True)
+for old in shots.glob("*.png"): old.unlink()
+errors = []
+STEP = [0]
+
+
+def shot(pg, name, full=False):
+    STEP[0] += 1
+    pg.screenshot(path=str(shots / f"{STEP[0]:02d}_{name}.png"), full_page=full)
+
+
+def wait_js(pg, expr, timeout=60):
+    pg.wait_for_function(expr, timeout=timeout * 1000)
+
+
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=CHROME, args=["--autoplay-policy=no-user-gesture-required"])
+        pg = b.new_page(viewport={"width": 1440, "height": 900})
+        pg.on("console", lambda m: errors.append(f"{m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        pg.goto(url)
+        wait_js(pg, "document.querySelector('.onb')", 20)
+        time.sleep(0.8)
+        shot(pg, "onboarding_1")
+        for i in range(2, 7):
+            pg.click(".onb .foot .btn.primary"); time.sleep(0.4)
+            if pg.query_selector(".onb .preset"): pg.click(".onb .preset:has-text('Low-end PC')"); time.sleep(0.2)
+            shot(pg, f"onboarding_{i}")
+            if not pg.query_selector(".onb"): break
+        if pg.query_selector(".onb"):
+            pg.click(".onb .foot .btn.primary"); time.sleep(0.6)
+        print("onboarded:", pg.evaluate("S.state.settings.ui.onbed"))
+        time.sleep(1)
+        shot(pg, "home_empty")
+        wait_js(pg, "S.status && S.status.recording && S.status.sources.every(s => s.state === 'recording')", 30)
+        print("buffer warming up...")
+        time.sleep(12)
+        pg.evaluate("api('clip_now', {kind: 'clip'})"); time.sleep(5)
+        shot(pg, "home_after_clip")
+        pg.evaluate("api('screenshot')"); time.sleep(2)
+        pg.evaluate("api('record', {on: true})"); time.sleep(3)
+        pg.evaluate("api('bookmark')"); time.sleep(3)
+        shot(pg, "recording_pill")
+        pg.evaluate("api('record', {on: false})"); time.sleep(6)
+        pg.evaluate("api('clip_now', {kind: 'clip'})"); time.sleep(5)
+        print("library size:", pg.evaluate("S.lib.items.length"))
+
+        pg.click("[data-nav=library]"); time.sleep(1.5)
+        shot(pg, "library")
+        cards = pg.query_selector_all("[data-page=library] .card")
+        print("cards:", len(cards))
+        cards[0].hover(); time.sleep(1.2)
+        shot(pg, "library_hover")
+        # select two cards
+        pg.click("[data-page=library] .card >> nth=0 >> .sel", force=True) if pg.query_selector(".card .sel") else None
+        pg.keyboard.down("Control"); pg.click("[data-page=library] .card >> nth=1"); pg.keyboard.up("Control")
+        time.sleep(0.5)
+        shot(pg, "library_selection")
+        pg.keyboard.press("Escape"); time.sleep(0.3)
+        print("selection after Esc:", pg.evaluate("LV.sel.size"))
+        pg.fill(".lib-bar input[type=search]", "longer than 15s"); time.sleep(0.6)
+        print("smart search 'longer than 15s':", pg.evaluate("visibleItems().map(e => Math.round(e.duration))"))
+        pg.fill(".lib-bar input[type=search]", ""); time.sleep(0.4)
+        pg.click("[data-page=library] .card >> nth=0", button="right"); time.sleep(0.4)
+        shot(pg, "library_context_menu")
+        pg.keyboard.press("Escape"); pg.mouse.click(700, 20); time.sleep(0.3)
+
+        for nav in ("recordings", "screenshots", "favorites", "trash", "capture", "exports", "storage", "performance", "settings"):
+            pg.click(f"[data-nav={nav}]"); time.sleep(2.2 if nav == "performance" else 1.2)
+            shot(pg, nav, full=nav in ("settings", "capture"))
+
+        pg.keyboard.press("Control+k"); time.sleep(0.5)
+        pg.keyboard.type("theme"); time.sleep(0.4)
+        shot(pg, "palette")
+        pg.keyboard.press("Escape"); time.sleep(0.3)
+
+        # Editor
+        pg.click("[data-nav=library]"); time.sleep(1)
+        clip_id = pg.evaluate("S.lib.items.find(e => e.kind === 'clip').id")
+        pg.evaluate(f"openEditor('{clip_id}')")
+        wait_js(pg, "document.querySelectorAll('.lane.audio').length > 0", 60)
+        time.sleep(2)
+        shot(pg, "editor_open")
+        canvas = pg.query_selector("#tl-canvas").bounding_box()
+        W = canvas["width"]; D = pg.evaluate("Ed.D")
+        x = lambda t: canvas["x"] + t / D * W
+        ry = canvas["y"] + 12
+        vy = canvas["y"] + 26 + 30
+        pg.mouse.click(x(2), ry); pg.keyboard.press("s")
+        pg.mouse.click(x(4), ry); pg.keyboard.press("s")
+        pg.mouse.click(x(3), vy); pg.keyboard.press("Delete")
+        pg.mouse.click(x(6), ry); pg.keyboard.press("s")
+        pg.mouse.click(x(7), vy)
+        pg.click(".tabs [data-tab=part]"); time.sleep(0.3)
+        pg.click("#insp .seg button:has-text('0.5×')"); time.sleep(0.3)
+        shot(pg, "editor_speed")
+        pg.mouse.click(x(1), ry); pg.keyboard.press("t"); time.sleep(0.3)
+        pg.fill("#insp textarea", "CLUTCH"); pg.locator("#insp textarea").dispatch_event("change"); time.sleep(0.3)
+        shot(pg, "editor_text")
+        pg.click(".tabs [data-tab=media]"); time.sleep(1)
+        shot(pg, "editor_media")
+        pg.click("#insp .asset >> nth=0"); time.sleep(0.5)
+        pg.click(".tabs [data-tab=look]"); time.sleep(0.3)
+        pg.click("#insp .seg button:has-text('Cinematic')"); time.sleep(0.3)
+        shot(pg, "editor_look")
+        # mute a range on the first audio track by dragging
+        lane = pg.query_selector(".lane.audio").bounding_box()
+        pg.mouse.move(x(5), lane["y"] + 20); pg.mouse.down(); pg.mouse.move(x(6.5), lane["y"] + 20, steps=6); pg.mouse.up()
+        time.sleep(0.3)
+        pg.click(".tabs [data-tab=export]"); time.sleep(0.3)
+        pg.click("#insp .seg button:has-text('9:16')"); time.sleep(0.4)
+        shot(pg, "editor_vertical")
+        print("segments:", pg.evaluate("JSON.stringify(keptSegs())"), "final:", pg.inner_text("#ed-final"))
+        pg.click("#ed-export"); time.sleep(1)
+        wait_js(pg, "Ed.job && ['done','error'].includes(Ed.job.state)", 180)
+        print("export:", pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, size: Ed.job.size, path: Ed.job.path})"))
+        out_path = pg.evaluate("Ed.job.path")
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", out_path], capture_output=True, text=True)
+        print("ffprobe:", r.stdout.replace("\n", " "))
+        shot(pg, "editor_exported")
+        pg.keyboard.press("Shift+Slash"); time.sleep(0.4)
+        shot(pg, "editor_shortcuts")
+        pg.keyboard.press("Escape"); time.sleep(0.2)
+        pg.click("[data-tab=info]"); time.sleep(0.4)
+        shot(pg, "editor_info")
+        pg.click("#ed-back"); time.sleep(1)
+        print("saved project:", pg.evaluate(f"api('projects').then(r => r.length)"))
+        pg.click("[data-nav=home]"); time.sleep(1.2)
+        shot(pg, "home_full")
+        pg.click("[data-nav=exports]"); time.sleep(1)
+        shot(pg, "exports_done")
+
+        # Themes + light mode spot check
+        for th in ("midnight", "glacier"):
+            pg.evaluate(f"saveSettings({{ui: {{theme: '{th}'}}}}, true)"); time.sleep(0.6)
+            pg.click("[data-nav=library]"); time.sleep(0.8)
+            shot(pg, f"theme_{th}")
+        pg.evaluate("saveSettings({ui: {theme: 'obsidian'}}, true)")
+        # Narrow window
+        pg.set_viewport_size({"width": 1000, "height": 700}); time.sleep(0.8)
+        shot(pg, "narrow_library")
+        b.close()
+finally:
+    app.terminate()
+    try:
+        out = app.communicate(timeout=15)[0]
+    except subprocess.TimeoutExpired:
+        app.kill(); out = app.communicate()[0]
+    print("---- console errors ----")
+    for e in errors: print(e)
+    print("---- app log tail ----")
+    print("\n".join(out.splitlines()[-25:]))

@@ -1,14 +1,19 @@
-"""Exporting an edit: cut/trim pieces, per-track volume and muted ranges, text, vertical crop.
+"""Exports: edits, quick trims and montages, run one at a time from a visible queue.
 
-The editor UI sends a project like:
+An edit project (sent by the editor UI) looks like:
 {
   "clip_id": "...",
-  "segments": [[0, 4.2], [6.1, 20]],          # parts to keep, in clip time
+  "segments": [{"a": 0, "b": 4.2, "speed": 1}, {"a": 6.1, "b": 20, "speed": 0.5}],   # clip time
   "tracks": [{"index": 0, "volume": 1.0, "muted": false, "mutes": [[2, 3.5]]}, ...],
-  "texts": [{"text": "GG", "start": 1, "end": 3, "pos": "bottom", "size": 8, "font": "bold"}],
-  "export": {"resolution": "1080", "quality": "high", "fps": "source", "aspect": "original",
-             "crop_x": 0.5, "audio": "mix", "title": "My edit"}
+  "texts": [{"text": "GG", "start": 1, "end": 3, "pos": "bottom", "size": 8, "font": "impact", "color": "#fff"}],
+  "overlays": [{"asset": "images/x.gif", "start": 1, "end": 4, "x": 0.5, "y": 0.5, "w": 0.3}],
+  "sfx": [{"asset": "originals/Whoosh.wav", "start": 2.0, "volume": 1}],
+  "export": {"format": "mp4", "codec": "h264", "resolution": "1080", "quality": "high", "fps": "source",
+             "aspect": "original", "crop_x": 0.5, "crop_y": 0.5, "audio": "mix", "target_mb": 0,
+             "fade_in": 0, "fade_out": 0, "color": {"preset": "none", "brightness": 0, "contrast": 1, "saturation": 1},
+             "title": "My edit"}
 }
+All times are clip times; the server maps them through cuts and speed changes.
 """
 
 import logging
@@ -16,11 +21,13 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from . import ffmpeg_tools
-from .util import IS_WIN, no_window, safe_name, unique_path
+from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
 
@@ -29,51 +36,87 @@ FONTS = {
     "bold": ["C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
     "impact": ["C:/Windows/Fonts/impact.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
     "clean": ["C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
+    "serif": ["C:/Windows/Fonts/georgiab.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"],
 }
+COLOR_PRESETS = {
+    "none": "", "vivid": "eq=saturation=1.35:contrast=1.08", "cinematic": "eq=contrast=1.12:saturation=0.82:gamma=0.97,colorbalance=rs=0.04:bs=-0.04:rh=-0.03:bh=0.04",
+    "warm": "colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.05:bm=-0.05", "cool": "colorbalance=rs=-0.07:bs=0.08:rm=-0.04:bm=0.05",
+    "bw": "hue=s=0,eq=contrast=1.1", "vintage": "curves=preset=vintage", "punchy": "eq=contrast=1.2:saturation=1.2:brightness=0.02",
+    "faded": "eq=contrast=0.85:saturation=0.8:brightness=0.04",
+}
+ASPECTS = {"vertical": (9, 16), "square": (1, 1), "portrait": (4, 5)}
 
 
-def _ranges_expr(ranges):
-    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in ranges)
-
-
-def to_output_time(t, segments):
-    """Where clip time t lands in the exported video (after cut pieces are removed)."""
-    out = 0.0
-    for a, b in segments:
-        if t < a:
-            return out
-        if t <= b:
-            return out + (t - a)
-        out += b - a
-    return out
-
-
-def build(ff, src, info, project, workdir, encoder):
-    """Return (ffmpeg command, output duration in seconds)."""
-    dur = float(info.get("duration") or 0)
+def _segments(project, dur):
     segs = []
-    for a, b in project.get("segments") or [[0, dur]]:
+    for s in project.get("segments") or [[0, dur]]:
+        if isinstance(s, dict):
+            a, b, sp = s.get("a", 0), s.get("b", dur), s.get("speed", 1)
+        else:
+            a, b, sp = s[0], s[1], (s[2] if len(s) > 2 else 1)
         a, b = max(0.0, float(a)), min(dur, float(b))
+        sp = min(max(float(sp or 1), 0.25), 4.0)
         if b - a >= 0.05:
-            segs.append((a, b))
+            segs.append((a, b, sp))
     segs.sort()
     if not segs:
         raise ValueError("Nothing left to export - every part is cut out")
-    out_dur = sum(b - a for a, b in segs)
+    return segs
+
+
+def to_output_time(t, segs):
+    """Where clip time t lands in the exported video (after cuts and speed changes)."""
+    out = 0.0
+    for a, b, sp in segs:
+        if t < a:
+            return out
+        if t <= b:
+            return out + (t - a) / sp
+        out += (b - a) / sp
+    return out
+
+
+def _atempo(sp):
+    parts = []
+    while sp > 2.0:
+        parts.append("atempo=2.0")
+        sp /= 2.0
+    while sp < 0.5:
+        parts.append("atempo=0.5")
+        sp /= 0.5
+    if abs(sp - 1) > 1e-3:
+        parts.append(f"atempo={sp:.4f}")
+    return parts
+
+
+def _ranges(ranges):
+    return "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in ranges)
+
+
+def build(ff, src, info, project, workdir, encoder, assets):
+    """Return (ffmpeg args without the output path, output duration, file extension)."""
+    dur = float(info.get("duration") or 0)
+    segs = _segments(project, dur)
+    out_dur = sum((b - a) / sp for a, b, sp in segs)
     n = len(segs)
     ex = project.get("export", {})
-    g = []  # filter graph lines
+    fmt = ex.get("format", "mp4")
+    inputs = ["-i", str(src)]
+    n_inputs = 1
+    g = []
 
-    # ----- video pieces
-    if n == 1:
-        g.append(f"[0:v]trim=start={segs[0][0]:.3f}:end={segs[0][1]:.3f},setpts=PTS-STARTPTS[v0]")
-    else:
-        g.append(f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)))
-        for i, (a, b) in enumerate(segs):
-            g.append(f"[vs{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
+    # ---------------------------------------------------------------- video pieces
+    if fmt != "mp3":
+        if n == 1:
+            a, b, sp = segs[0]
+            g.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}[v0]")
+        else:
+            g.append(f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)))
+            for i, (a, b, sp) in enumerate(segs):
+                g.append(f"[vs{i}]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}[v{i}]")
 
-    # ----- audio tracks: volume, muted ranges, then the same pieces
-    n_audio = len(info.get("audio", []))
+    # ---------------------------------------------------------------- audio pieces
+    n_audio = 0 if fmt == "gif" else len(info.get("audio", []))
     settings = {t["index"]: t for t in project.get("tracks", [])}
     active = []
     for k in range(n_audio):
@@ -81,167 +124,455 @@ def build(ff, src, info, project, workdir, encoder):
         vol = float(t.get("volume", 1.0))
         if t.get("muted") or vol <= 0.001:
             continue
-        chain = f"[0:a:{k}]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={dur:.3f}"
+        chain = f"[0:a:{k}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,apad=whole_dur={dur:.3f}"
         if abs(vol - 1) > 0.001:
             chain += f",volume={vol:.3f}"
         mutes = [(float(a), float(b)) for a, b in t.get("mutes", []) if float(b) > float(a)]
         if mutes:
-            chain += f",volume=0:enable='{_ranges_expr(mutes)}'"
+            chain += f",volume=0:enable='{_ranges(mutes)}'"
+        labels = []
         if n == 1:
-            g.append(f"{chain},atrim=start={segs[0][0]:.3f}:end={segs[0][1]:.3f},asetpts=PTS-STARTPTS[a{k}_0]")
+            a, b, sp = segs[0]
+            g.append(",".join([f"{chain},atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS", *_atempo(sp)]) + f"[a{k}_0]")
         else:
             g.append(chain + f",asplit={n}" + "".join(f"[as{k}_{i}]" for i in range(n)))
-            for i, (a, b) in enumerate(segs):
-                g.append(f"[as{k}_{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}_{i}]")
+            for i, (a, b, sp) in enumerate(segs):
+                g.append(",".join([f"[as{k}_{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS", *_atempo(sp)])
+                         + f"[a{k}_{i}]")
         active.append(k)
-
-    # ----- join the pieces
     m = len(active)
-    joined = "".join(f"[v{i}]" + "".join(f"[a{k}_{i}]" for k in active) for i in range(n))
-    g.append(f"{joined}concat=n={n}:v=1:a={m}[vcat]" + "".join(f"[ac{k}]" for k in active))
 
-    # ----- picture: vertical crop, size, fps, text
+    # ---------------------------------------------------------------- join pieces
+    if fmt == "mp3":
+        if m:
+            joined = "".join("".join(f"[a{k}_{i}]" for k in active) for i in range(n))
+            g.append(f"{joined}concat=n={n}:v=0:a={m}" + "".join(f"[ac{k}]" for k in active))
+    else:
+        joined = "".join(f"[v{i}]" + "".join(f"[a{k}_{i}]" for k in active) for i in range(n))
+        g.append(f"{joined}concat=n={n}:v=1:a={m}[vcat]" + "".join(f"[ac{k}]" for k in active))
+
+    # ---------------------------------------------------------------- picture
     w, h = int(info.get("width") or 1920), int(info.get("height") or 1080)
-    post = []
     res = str(ex.get("resolution", "source"))
     target_h = int(res) if res.isdigit() else None
-    if ex.get("aspect") == "vertical":
-        cx = min(max(float(ex.get("crop_x", 0.5)), 0), 1)
-        cw = int(h * 9 / 16) // 2 * 2
-        post.append(f"crop={cw}:{h // 2 * 2}:{int((w - cw) * cx)}:0")
-        w, h = cw, h // 2 * 2
-        if target_h:  # vertical "1080" means 1080x1920
-            th = int(target_h * 16 / 9) // 2 * 2
-            post.append(f"scale={target_h // 2 * 2}:{th}:flags=lanczos")
-            w, h = target_h // 2 * 2, th
-    elif target_h and target_h < h:
-        nw = int(w * target_h / h) // 2 * 2
-        post.append(f"scale={nw}:{target_h}:flags=lanczos")
-        w, h = nw, target_h
-    fps = str(ex.get("fps", "source"))
-    if fps.isdigit():
-        post.append(f"fps={fps}")
-    for i, t in enumerate(project.get("texts", [])):
-        text = str(t.get("text", "")).strip()
-        if not text:
-            continue
-        (workdir / f"text{i}.txt").write_text(text, encoding="utf-8")
-        font = next((f for f in FONTS.get(t.get("font"), FONTS["bold"]) if Path(f).exists()), None)
-        if font:
-            shutil.copy(font, workdir / f"font{i}.ttf")
-        size = int(min(w, h) * float(t.get("size", 8)) / 100)
-        longest = max(len(line) for line in text.splitlines())
-        size = max(8, min(size, int(0.92 * w / (0.58 * max(longest, 1)))))  # shrink to fit the width
-        y = {"top": "h*0.07", "center": "(h-text_h)/2", "bottom": "h*0.88-text_h"}.get(t.get("pos"), "h*0.88-text_h")
-        a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
-        color = str(t.get("color", "white")).lstrip("#")
-        color = f"0x{color}" if len(color) == 6 else "white"
-        post.append(
-            (f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
-            + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={color}"
-            + f":borderw={max(2, size // 14)}:bordercolor=black@0.85:x=(w-text_w)/2:y={y}"
-            + f":enable='between(t,{a:.3f},{b:.3f})'")
-    post.append("format=nv12")
-    g.append("[vcat]" + ",".join(post) + "[vout]")
+    if fmt != "mp3":
+        post = []
+        aspect = ex.get("aspect", "original")
+        if aspect in ASPECTS:
+            rw, rh = ASPECTS[aspect]
+            if w * rh > h * rw:  # source is wider: crop the sides
+                cw, ch = int(h * rw / rh) // 2 * 2, h // 2 * 2
+            else:
+                cw, ch = w // 2 * 2, int(w * rh / rw) // 2 * 2
+            cx = min(max(float(ex.get("crop_x", 0.5)), 0), 1)
+            cy = min(max(float(ex.get("crop_y", 0.5)), 0), 1)
+            post.append(f"crop={cw}:{ch}:{int((w - cw) * cx)}:{int((h - ch) * cy)}")
+            w, h = cw, ch
+            if target_h:  # "1080" means the short side for vertical/portrait/square
+                short = min(target_h, min(w, h))
+                if w <= h:
+                    nw, nh = short // 2 * 2, int(short * h / w) // 2 * 2
+                else:
+                    nh, nw = short // 2 * 2, int(short * w / h) // 2 * 2
+                post.append(f"scale={nw}:{nh}:flags=lanczos")
+                w, h = nw, nh
+        elif target_h and target_h < h:
+            nw = int(w * target_h / h) // 2 * 2
+            post.append(f"scale={nw}:{target_h}:flags=lanczos")
+            w, h = nw, target_h
+        fps = str(ex.get("fps", "source"))
+        if fps.isdigit():
+            post.append(f"fps={fps}")
+        color = ex.get("color") or {}
+        preset = COLOR_PRESETS.get(color.get("preset", "none"), "")
+        if preset:
+            post.append(preset)
+        b_, c_, s_ = float(color.get("brightness", 0)), float(color.get("contrast", 1)), float(color.get("saturation", 1))
+        if abs(b_) > 0.001 or abs(c_ - 1) > 0.001 or abs(s_ - 1) > 0.001:
+            post.append(f"eq=brightness={b_:.3f}:contrast={c_:.3f}:saturation={s_:.3f}")
+        g.append("[vcat]" + (",".join(post) if post else "null") + "[vb0]")
+        base = "vb0"
 
-    # ----- audio out: one mixed track (best for sharing) or keep tracks separate
-    maps = ["-map", "[vout]"]
+        # image / GIF / meme overlays
+        for j, ov in enumerate(project.get("overlays", [])):
+            try:
+                path = assets.path(ov["asset"])
+            except KeyError:
+                continue
+            idx, n_inputs = n_inputs, n_inputs + 1
+            inputs += (["-ignore_loop", "0"] if path.suffix.lower() == ".gif" else ["-loop", "1", "-framerate", "30"]) \
+                + ["-i", str(path)]
+            a = to_output_time(float(ov.get("start", 0)), segs)
+            b = to_output_time(float(ov.get("end", out_dur)), segs)
+            ow = max(8, int(w * min(max(float(ov.get("w", 0.3)), 0.02), 2.0)) // 2 * 2)
+            x, y = float(ov.get("x", 0.5)), float(ov.get("y", 0.5))
+            g.append(f"[{idx}:v]scale={ow}:-2,format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[ov{j}]")
+            g.append(f"[{base}][ov{j}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='between(t,{a:.3f},{b:.3f})'"
+                     f":shortest=1:eof_action=pass[vb{j + 1}]")
+            base = f"vb{j + 1}"
+
+        post = []
+        for i, t in enumerate(project.get("texts", [])):
+            text = str(t.get("text", "")).strip()
+            if not text:
+                continue
+            (workdir / f"text{i}.txt").write_text(text, encoding="utf-8")
+            font = next((f for f in FONTS.get(t.get("font"), FONTS["bold"]) if Path(f).exists()), None)
+            if font:
+                shutil.copy(font, workdir / f"font{i}.ttf")
+            size = int(min(w, h) * float(t.get("size", 8)) / 100)
+            longest = max(len(line) for line in text.splitlines())
+            size = max(8, min(size, int(0.92 * w / (0.58 * max(longest, 1)))))
+            y = {"top": "h*0.07", "center": "(h-text_h)/2", "bottom": "h*0.88-text_h"}.get(t.get("pos"), "h*0.88-text_h")
+            a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+            color = str(t.get("color", "#ffffff")).lstrip("#")
+            color = f"0x{color}" if len(color) == 6 else "white"
+            box = ":box=1:boxcolor=black@0.55:boxborderw={}".format(max(4, size // 4)) if t.get("background") else ""
+            post.append((f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
+                        + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={color}"
+                        + f":borderw={max(2, size // 14)}:bordercolor=black@0.85:x=(w-text_w)/2:y={y}{box}"
+                        + f":enable='between(t,{a:.3f},{b:.3f})'")
+        fi, fo = float(ex.get("fade_in", 0)), float(ex.get("fade_out", 0))
+        if fi > 0:
+            post.append(f"fade=t=in:st=0:d={min(fi, out_dur / 2):.2f}")
+        if fo > 0:
+            post.append(f"fade=t=out:st={max(0, out_dur - fo):.3f}:d={min(fo, out_dur / 2):.2f}")
+        if fmt == "gif":
+            gfps = int(fps) if fps.isdigit() else 15
+            gw = min(w, target_h and int(w * min(target_h, h) / h) or 480) // 2 * 2
+            post.append(f"fps={min(gfps, 24)},scale={gw}:-2:flags=lanczos,split[g1][g2];[g1]palettegen=stats_mode=diff[pal];"
+                        f"[g2][pal]paletteuse=dither=bayer:bayer_scale=4")
+        else:
+            post.append("format=yuv420p")
+        g.append(f"[{base}]" + ",".join(post) + "[vout]")
+
+    # ---------------------------------------------------------------- sound effects
+    sfx_labels = []
+    for j, fx in enumerate(project.get("sfx", [])):
+        if fmt == "gif":
+            break
+        try:
+            path = assets.path(fx["asset"])
+        except KeyError:
+            continue
+        idx, n_inputs = n_inputs, n_inputs + 1
+        inputs += ["-i", str(path)]
+        delay = int(to_output_time(float(fx.get("start", 0)), segs) * 1000)
+        vol = float(fx.get("volume", 1))
+        g.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol:.3f},adelay={delay}|{delay}[sfx{j}]")
+        sfx_labels.append(f"[sfx{j}]")
+
+    # ---------------------------------------------------------------- audio out
+    maps = [] if fmt == "mp3" else ["-map", "[vout]"]
     meta = []
     names = project.get("track_names") or []
-    if m and ex.get("audio", "mix") == "mix":
-        if m == 1:
-            maps += ["-map", f"[ac{active[0]}]"]
-        else:
-            g.append("".join(f"[ac{k}]" for k in active) + f"amix=inputs={m}:normalize=0:duration=longest[aout]")
-            maps += ["-map", "[aout]"]
-    else:
-        for j, k in enumerate(active):
-            maps += ["-map", f"[ac{k}]"]
-            if k < len(names):
-                meta += [f"-metadata:s:a:{j}", f"title={names[k]}"]
+    fi, fo = float(ex.get("fade_in", 0)), float(ex.get("fade_out", 0))
 
+    def finish_audio(label, out_label):
+        chain = []
+        if fi > 0:
+            chain.append(f"afade=t=in:st=0:d={min(fi, out_dur / 2):.2f}")
+        if fo > 0:
+            chain.append(f"afade=t=out:st={max(0, out_dur - fo):.3f}:d={min(fo, out_dur / 2):.2f}")
+        g.append(f"{label}" + (",".join(chain) if chain else "anull") + f"[{out_label}]")
+
+    if fmt != "gif":
+        if ex.get("audio", "mix") == "mix" or fmt == "mp3":
+            parts = [f"[ac{k}]" for k in active]
+            if parts or sfx_labels:
+                if not parts:
+                    g.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={out_dur:.3f}[asil]")
+                    parts = ["[asil]"]
+                allp = parts + sfx_labels
+                if len(allp) > 1:
+                    g.append("".join(allp) + f"amix=inputs={len(allp)}:normalize=0:duration=first[amix]")
+                    finish_audio("[amix]", "aout")
+                else:
+                    finish_audio(allp[0], "aout")
+                maps += ["-map", "[aout]"]
+        else:
+            for j, k in enumerate(active):
+                finish_audio(f"[ac{k}]", f"aout{j}")
+                maps += ["-map", f"[aout{j}]"]
+                if k < len(names):
+                    meta += [f"-metadata:s:a:{j}", f"title={names[k]}"]
+            if sfx_labels:
+                g.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={out_dur:.3f}[sfxbase]")
+                g.append("[sfxbase]" + "".join(sfx_labels) + f"amix=inputs={len(sfx_labels) + 1}:normalize=0:duration=first[sfxmix]")
+                maps += ["-map", "[sfxmix]"]
+                meta += [f"-metadata:s:a:{len(active)}", "title=Sound effects"]
+
+    # ---------------------------------------------------------------- encoding
+    cmd = [ff.path, "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(g), *maps]
+    if fmt == "mp3":
+        lame = ff.has_encoder("libmp3lame")
+        cmd += ["-c:a", "libmp3lame" if lame else "aac", "-b:a", "192k"]
+        ext = ".mp3" if lame else ".m4a"
+    elif fmt == "gif":
+        cmd += ["-loop", "0"]
+        ext = ".gif"
+    else:
+        mbps = EXPORT_MBPS.get(ex.get("quality", "high"), 20)
+        target = float(ex.get("target_mb") or 0)
+        if target > 0:  # fit under a size limit (e.g. Discord's)
+            kbps = max(150, int(target * 8 * 1024 * 0.94 / max(out_dur, 0.5) - 128))
+            rate = [f"-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.15)}k", "-bufsize", f"{kbps}k"]
+        else:
+            rate = ["-b:v", f"{mbps}M", "-maxrate", f"{mbps * 3 // 2}M", "-bufsize", f"{mbps * 2}M"]
+        if fmt == "webm":
+            cmd += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-row-mt", "1", *rate,
+                    "-c:a", "libopus", "-b:a", "128k"]
+            ext = ".webm"
+        else:
+            codec = ex.get("codec", "h264") if ex.get("codec") in ("h264", "hevc") else "h264"
+            vendor = encoder if ff.has_encoder(ffmpeg_tools.VENDORS[encoder][codec]) else "x264"
+            cmd += [*ffmpeg_tools.codec_args(vendor, codec), *rate, "-c:a", "aac", "-b:a", "192k" if not target else "128k"]
+            if codec == "hevc":
+                cmd += ["-tag:v", "hvc1"]
+            cmd += ["-movflags", "+faststart"]
+            ext = ".mp4"
+    cmd += [*meta, "-progress", "pipe:1", "-nostats"]
     (workdir / "graph.txt").write_text(";\n".join(g), encoding="utf-8")  # kept for debugging
-    mbps = EXPORT_MBPS.get(ex.get("quality", "high"), 20)
-    cmd = [ff.path, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-           "-filter_complex", ";".join(g), *maps,
-           *ffmpeg_tools.ENCODERS[encoder]["codec"], "-b:v", f"{mbps}M", "-maxrate", f"{mbps * 3 // 2}M",
-           "-bufsize", f"{mbps * 2}M", "-c:a", "aac", "-b:a", "192k", *meta,
-           "-movflags", "+faststart", "-progress", "pipe:1", "-nostats"]
-    return cmd, out_dur
+    return cmd, out_dur, ext
+
+
+def build_montage(ff, items, opts, encoder):
+    """Join several clips into one video, oldest first, scaled to the same size."""
+    first = items[0][1]
+    res = str(opts.get("resolution", "1080"))
+    th = int(res) if res.isdigit() else min(int(first.get("height") or 1080), 1080)
+    tw = int((first.get("width") or 1920) * th / (first.get("height") or 1080)) // 2 * 2
+    fps = int(opts.get("fps", 60)) if str(opts.get("fps", "60")).isdigit() else 60
+    fade = float(opts.get("fade", 0.25))
+    inputs, g, joined = [], [], ""
+    total = 0.0
+    for i, (path, info) in enumerate(items):
+        d = float(info.get("duration") or 0)
+        total += d
+        inputs += ["-i", str(path)]
+        vf = f"scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p"
+        if fade > 0 and d > fade * 3:
+            vf += f",fade=t=in:st=0:d={fade},fade=t=out:st={d - fade:.3f}:d={fade}"
+        g.append(f"[{i}:v]{vf}[v{i}]")
+        na = len(info.get("audio", []))
+        if na:
+            for k in range(na):  # line every track up with the picture before mixing
+                g.append(f"[{i}:a:{k}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo[m{i}_{k}]")
+            mix = "".join(f"[m{i}_{k}]" for k in range(na))
+            g.append(f"{mix}amix=inputs={na}:normalize=0,apad=whole_dur={d:.3f},atrim=duration={d:.3f}[a{i}]"
+                     if na > 1 else f"{mix}apad=whole_dur={d:.3f},atrim=duration={d:.3f}[a{i}]")
+        else:
+            g.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={d:.3f}[a{i}]")
+        joined += f"[v{i}][a{i}]"
+    g.append(f"{joined}concat=n={len(items)}:v=1:a=1[vout][aout]")
+    mbps = EXPORT_MBPS.get(opts.get("quality", "high"), 20)
+    cmd = [ff.path, "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(g),
+           "-map", "[vout]", "-map", "[aout]", *ffmpeg_tools.codec_args(encoder, "h264"), "-b:v", f"{mbps}M",
+           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats"]
+    return cmd, total
 
 
 class Exporter:
+    """Runs exports one at a time (so they never fight a game for the GPU), with real progress."""
+
     def __init__(self, app):
         self.app = app
         self.jobs = {}
+        self._queue = []
+        self._cv = threading.Condition()
+        threading.Thread(target=self._worker, daemon=True, name="exports").start()
+
+    def _new_job(self, kind, title, **extra):
+        job = {"id": uuid.uuid4().hex[:8], "kind": kind, "title": title, "progress": 0.0, "state": "queued",
+               "error": None, "entry": None, "path": None, "eta": None, "created": time.time(), **extra}
+        self.jobs[job["id"]] = job
+        with self._cv:
+            self._queue.append(job["id"])
+            self._cv.notify()
+        self.app.emit("export", self.public(job))
+        return self.public(job)
 
     def start(self, project):
-        lib, ff = self.app.library, self.app.ff
-        eid = project["clip_id"]
-        entry = lib.get(eid)
-        src = lib.path(eid)
-        info = ff.probe(src)
-        job = {"id": uuid.uuid4().hex[:8], "clip_id": eid, "progress": 0.0, "state": "running",
-               "error": None, "entry": None}
-        self.jobs[job["id"]] = job
-        threading.Thread(target=self._run, args=(job, project, src, info, entry), daemon=True).start()
-        return dict(job)
+        entry = self.app.library.get(project["clip_id"])
+        if not entry:
+            raise KeyError("Clip not found")
+        title = (project.get("export", {}).get("title") or f"{entry['title']} edit").strip()
+        return self._new_job("edit", title, project=project, clip_id=entry["id"])
+
+    def fast_trim(self, clip_id, a, b, title=None):
+        entry = self.app.library.get(clip_id)
+        return self._new_job("trim", title or f"{entry['title']} trim", clip_id=clip_id, a=float(a), b=float(b))
+
+    def montage(self, ids, opts):
+        entries = [self.app.library.get(i) for i in ids]
+        entries = sorted((e for e in entries if e and e["kind"] != "screenshot"), key=lambda e: e["created"])
+        if len(entries) < 2:
+            raise ValueError("Pick at least two video clips to combine")
+        title = opts.get("title") or f"{entries[0]['game']} montage {datetime.now():%Y-%m-%d}"
+        return self._new_job("montage", title, ids=[e["id"] for e in entries], opts=opts)
+
+    def batch(self, ids, export):
+        jobs = []
+        for eid in ids:
+            e = self.app.library.get(eid)
+            if e and e["kind"] != "screenshot":
+                jobs.append(self.start({"clip_id": eid, "export": dict(export, title=f"{e['title']} ({export.get('label', 'export')})")}))
+        return jobs
 
     def cancel(self, job_id):
         job = self.jobs.get(job_id)
-        if job and job.get("proc") and job["proc"].poll() is None:
+        if not job:
+            return
+        if job["state"] == "queued":
+            job["state"] = "cancelled"
+            self.app.emit("export", self.public(job))
+        elif job.get("proc") and job["proc"].poll() is None:
             job["state"] = "cancelled"
             job["proc"].terminate()
 
-    def _encoder_for_files(self):
-        # Exports read from a file, so any working encoder can take normal (CPU) frames.
-        key, _ = self.app.ff.pick_encoder(self.app.settings["encoder"])
-        return key
-
-    def _run(self, job, project, src, info, entry):
-        workdir = Path(tempfile.mkdtemp(prefix="clipper_export_"))
-        title = (project.get("export", {}).get("title") or f"{entry['title']} edit").strip()
-        out = unique_path(src.parent / f"{safe_name(title)}.mp4")
-        try:
-            encoder = self._encoder_for_files()
-            for attempt in (encoder, "x264"):
-                cmd, out_dur = build(self.app.ff, src, info, project, workdir, attempt)
-                log.info("export: %s", " ".join(cmd + [str(out)]))
-                proc = subprocess.Popen(cmd + [str(out)], cwd=workdir, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, **no_window())
-                job["proc"] = proc
-                errors = []
-                threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True).start()
-                for line in proc.stdout:
-                    line = line.decode(errors="ignore").strip()
-                    if line.startswith("out_time_us=") and line[12:].lstrip("-").isdigit():
-                        job["progress"] = min(0.99, max(0.0, int(line[12:]) / 1e6 / max(out_dur, 0.01)))
-                        self.app.emit("export", self._public(job))
-                proc.wait()
-                if job["state"] == "cancelled":
-                    out.unlink(missing_ok=True)
-                    break
-                if proc.returncode == 0:
-                    job["entry"] = self.app.library.add(out, title=title, game=entry["game"], kind="edit",
-                                                        parent=entry["id"], tracks=["Mixed audio"]
-                                                        if project.get("export", {}).get("audio", "mix") == "mix"
-                                                        else [t for t in entry.get("tracks", [])])
-                    job["state"], job["progress"] = "done", 1.0
-                    break
-                err = b"".join(e or b"" for e in errors).decode(errors="ignore").strip()
-                log.error("export with %s failed: %s", attempt, err[-2000:])
-                if attempt == "x264" or encoder == "x264":
-                    job["state"], job["error"] = "error", err.splitlines()[-1] if err else "Export failed"
-                    break
-                job["progress"] = 0.0  # GPU encoder refused; retry on the CPU
-        except Exception as e:
-            log.exception("export")
-            job["state"], job["error"] = "error", str(e)
-        finally:
-            job.pop("proc", None)
-            shutil.rmtree(workdir, ignore_errors=True)
-            self.app.emit("export", self._public(job))
+    def list(self):
+        return [self.public(j) for j in sorted(self.jobs.values(), key=lambda j: j["created"], reverse=True)][:50]
 
     @staticmethod
-    def _public(job):
-        return {k: v for k, v in job.items() if k != "proc"}
+    def public(job):
+        return {k: v for k, v in job.items() if k not in ("proc", "project")}
+
+    # ------------------------------------------------------------------ worker
+    def _worker(self):
+        while True:
+            with self._cv:
+                while not self._queue:
+                    self._cv.wait()
+                job = self.jobs[self._queue.pop(0)]
+            if job["state"] == "cancelled":
+                continue
+            job["state"] = "running"
+            job["started"] = time.time()
+            self.app.emit("export", self.public(job))
+            try:
+                getattr(self, f"_run_{job['kind']}")(job)
+            except Exception as e:
+                log.exception("export")
+                job["state"], job["error"] = "error", str(e)
+            job.pop("proc", None)
+            if job["state"] == "done":
+                self.app.sounds.play("export")
+                self.app.library.add_export({"title": job["title"], "path": job["path"], "kind": job["kind"],
+                                             "finished": datetime.now().isoformat(timespec="seconds"),
+                                             "size": job.get("size"), "entry": job["entry"] and job["entry"]["id"]})
+            elif job["state"] == "error":
+                self.app.sounds.play("error")
+            self.app.emit("export", self.public(job))
+
+    def _run_ffmpeg(self, job, cmd, out, out_dur, cwd=None):
+        proc = subprocess.Popen(cmd + [str(out)], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **no_window())
+        job["proc"] = proc
+        errors = []
+        threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True).start()
+        last_emit = 0
+        for line in proc.stdout:
+            line = line.decode(errors="ignore").strip()
+            if line.startswith("out_time_us=") and line[12:].lstrip("-").isdigit():
+                done = int(line[12:]) / 1e6
+                job["progress"] = min(0.99, max(0.0, done / max(out_dur, 0.01)))
+                spent = time.time() - job["started"]
+                if job["progress"] > 0.02:
+                    job["eta"] = round(spent / job["progress"] - spent)
+                if time.time() - last_emit > 0.25:
+                    last_emit = time.time()
+                    self.app.emit("export", self.public(job))
+        proc.wait()
+        return proc.returncode, b"".join(e or b"" for e in errors).decode(errors="ignore").strip()
+
+    def _done(self, job, out, kind_entry, parent, tracks, expect=None):
+        ff = self.app.ff
+        is_audio = out.suffix in (".mp3", ".m4a")
+        if not out.exists() or (not is_audio and not ff.verify(out)):
+            job["state"], job["error"] = "error", "The exported file didn't check out (empty or unreadable)."
+            out.unlink(missing_ok=True)
+            return
+        job["path"] = str(out)
+        job["size"] = out.stat().st_size
+        if not is_audio:
+            game = self.app.library.get(parent)["game"] if parent else kind_entry
+            job["entry"] = self.app.library.add(out, title=job["title"], game=game, kind="edit", parent=parent, tracks=tracks)
+        job["state"], job["progress"] = "done", 1.0
+
+    def _run_edit(self, job):
+        lib, ff = self.app.library, self.app.ff
+        project = job["project"]
+        entry = lib.get(job["clip_id"])
+        src = lib.path(job["clip_id"])
+        info = ff.probe(src)
+        ex = project.get("export", {})
+        workdir = Path(tempfile.mkdtemp(prefix="waver_export_"))
+        try:
+            encoder = ff.file_encoder(self.app.settings["encoder"], "h264")
+            target = float(ex.get("target_mb") or 0)
+            for attempt in (encoder, "x264"):
+                cmd, out_dur, ext = build(ff, src, info, project, workdir, attempt, self.app.assets)
+                out = unique_path(src.parent / f"{safe_name(job['title'])}{ext}")
+                code, err = self._run_ffmpeg(job, cmd, out, out_dur, cwd=workdir)
+                if job["state"] == "cancelled":
+                    out.unlink(missing_ok=True)
+                    return
+                if code == 0 and target and out.exists() and out.stat().st_size > target * 1024 * 1024 * 1.01:
+                    # a bit too big for the limit: shrink the bitrate in proportion and encode once more
+                    ratio = target * 1024 * 1024 / out.stat().st_size * 0.95
+                    project = dict(project, export=dict(ex, target_mb=target * ratio))
+                    out.unlink(missing_ok=True)
+                    cmd, out_dur, ext = build(ff, src, info, project, workdir, attempt, self.app.assets)
+                    code, err = self._run_ffmpeg(job, cmd, out, out_dur, cwd=workdir)
+                if code == 0:
+                    mixed = ex.get("audio", "mix") == "mix"
+                    names = ["Mixed audio"] if mixed else [t for t in (project.get("track_names") or [])]
+                    self._done(job, out, None, entry["id"], names)
+                    return
+                log.error("export with %s failed: %s", attempt, err[-2000:])
+                out.unlink(missing_ok=True)
+                if attempt == "x264" or encoder == "x264" or ext not in (".mp4",):
+                    job["state"], job["error"] = "error", (err.splitlines()[-1] if err else "Export failed")
+                    return
+                job["progress"] = 0.0  # GPU encoder refused; retry on the CPU
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def _run_trim(self, job):
+        lib, ff = self.app.library, self.app.ff
+        src = lib.path(job["clip_id"])
+        out = unique_path(src.parent / f"{safe_name(job['title'])}{src.suffix}")
+        dur = job["b"] - job["a"]
+        cmd = [ff.path, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{job['a']:.3f}", "-i", str(src),
+               "-t", f"{dur:.3f}", "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero",
+               "-movflags", "+faststart", "-progress", "pipe:1", "-nostats"]
+        code, err = self._run_ffmpeg(job, cmd, out, dur)
+        if job["state"] == "cancelled":
+            out.unlink(missing_ok=True)
+            return
+        if code != 0:
+            job["state"], job["error"] = "error", err.splitlines()[-1] if err else "Trim failed"
+            return
+        self._done(job, out, None, job["clip_id"], lib.get(job["clip_id"]).get("tracks", []))
+
+    def _run_montage(self, job):
+        lib, ff = self.app.library, self.app.ff
+        items = [(lib.path(i), ff.probe(lib.path(i))) for i in job["ids"]]
+        encoder = ff.file_encoder(self.app.settings["encoder"], "h264")
+        first = lib.get(job["ids"][0])
+        folder = lib.root / safe_name(first["game"], "Clips")
+        folder.mkdir(parents=True, exist_ok=True)
+        for attempt in (encoder, "x264"):
+            cmd, total = build_montage(ff, items, job.get("opts", {}), attempt)
+            out = unique_path(folder / f"{safe_name(job['title'])}.mp4")
+            code, err = self._run_ffmpeg(job, cmd, out, total)
+            if job["state"] == "cancelled":
+                out.unlink(missing_ok=True)
+                return
+            if code == 0:
+                self._done(job, out, first["game"], None, ["Mixed audio"])
+                return
+            out.unlink(missing_ok=True)
+            log.error("montage with %s failed: %s", attempt, err[-1500:])
+            if attempt == "x264" or encoder == "x264":
+                job["state"], job["error"] = "error", err.splitlines()[-1] if err else "Combining failed"
+                return

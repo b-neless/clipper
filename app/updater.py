@@ -25,7 +25,7 @@ API = f"https://api.github.com/repos/{GITHUB_REPO}"
 
 
 def _get(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": "Clipper-updater",
+    req = urllib.request.Request(url, headers={"User-Agent": "Waver-updater",
                                                "Accept": "application/vnd.github+json"})
     token = os.environ.get("CLIPPER_GITHUB_TOKEN")  # only needed if the repo is ever made private
     if token:
@@ -87,7 +87,7 @@ def apply(sha):
                 continue
             files[rel] = z.read(info)
     if "clipper.py" not in files or "app/main.py" not in files:
-        raise ValueError("The download doesn't look like Clipper - not installing it")
+        raise ValueError("The download doesn't look like Waver - not installing it")
     for rel, content in files.items():  # refuse an update with broken Python in it
         if rel.endswith(".py"):
             compile(content, rel, "exec")
@@ -117,7 +117,7 @@ def startup_update(say=print):
         new = latest()
         if new["sha"] == installed().get("sha"):
             return False
-        say(f"Updating Clipper: {new['message']}")
+        say(f"Updating Waver: {new['message']}")
         apply(new["sha"])
         return True
     except Exception as e:

@@ -1,4 +1,4 @@
-"""Clipper - start here:   python clipper.py
+"""Waver - start here:   python clipper.py
 
 Checks GitHub for updates, installs missing Python packages, then opens the app.
 If the app asks to restart (e.g. "Restart to update"), it's started again here.
@@ -15,7 +15,7 @@ RESTART_CODE = 3
 
 def supervise():
     if sys.version_info < (3, 10):
-        sys.exit("Clipper needs Python 3.10 or newer - get it from python.org")
+        sys.exit("Waver needs Python 3.10 or newer - get it from python.org")
     from app import bootstrap, updater
 
     updater.startup_update()

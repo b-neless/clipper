@@ -1,0 +1,83 @@
+"""Backend walk-through in preview mode (Linux/macOS or Windows): saving, library, cleanup and every export type.
+Run from the repo root: python tests/backend_test.py"""
+import json, os, sys, time, tempfile, subprocess, shutil
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+tmp = tempfile.mkdtemp(); os.environ["XDG_CONFIG_HOME"] = tmp
+sys.path.insert(0, str(ROOT))
+from app.util import setup_logging; setup_logging()
+import logging; logging.getLogger().setLevel(logging.WARNING)
+from app.settings import Settings
+Settings().update({"clips_dir": f"{tmp}/clips", "clip_seconds": 6, "clip_long_seconds": 10, "fps": 30, "screens": [0],
+                   "windows": [{"exe": "RobloxPlayerBeta.exe", "title": "Roblox"}]})
+from app.core import App
+from app.server import Server
+app = App(); srv = Server(app, str(ROOT / "ui")); app.server = srv; srv.start()
+events = []
+orig = srv.broadcast
+def spy(ev, data):
+    events.append(ev); orig(ev, data)
+srv.broadcast = spy
+app.boot()
+api = lambda n, **k: app.api.call(n, k)
+def wait(pred, t=60):
+    end = time.time() + t
+    while time.time() < end:
+        if pred(): return True
+        time.sleep(0.2)
+    return False
+time.sleep(11)
+# --- leftover recording from a "crash" -> recovery
+api("clip_now"); wait(lambda: "clip_saved" in events, 40)
+lib = api("library")["items"]; print("clips after save:", len(lib), [ (e["source"], e["duration"], e["kind"]) for e in lib])
+shots = api("screenshot"); print("screenshot:", [(s["kind"], s["width"], s["height"]) for s in shots])
+rid = app.recorder.start_recording("manual"); time.sleep(3); print("bookmark at", api("bookmark")); time.sleep(3)
+api("record", on=False); wait(lambda: "recording_saved" in events, 60)
+recs = [e for e in api("library")["items"] if e["kind"] == "recording"]
+print("recordings:", [(r["source"], r["duration"], len(r["markers"])) for r in recs])
+# crash recovery: fake an orphaned .ts
+seg = sorted((app.recorder.buffer_dir / "screen-0").glob("seg*.ts"))[:3]
+orphan = app.library.meta / "recording" / "deadbeef-screen-0-1.ts"
+with open(orphan, "wb") as f:
+    for s in seg: f.write(s.read_bytes())
+orphan.with_suffix(".json").write_text(json.dumps({"game": "Crashy", "started": time.time()-60, "markers": [{"t": 1, "label": "Bookmark"}], "tracks": ["Game & PC"]}))
+rec = app.recorder.recover(); print("recovered:", [(r["title"], r["kind"]) for r in rec])
+# --- folders, favourite, trash
+items = api("library")["items"]; ids = [e["id"] for e in items if e["kind"] == "clip"]
+f = api("folder_create", name="Best plays", ids=ids[:1]); api("favorite", ids=ids[:1], value=True)
+print("folders:", api("library")["folders"])
+print("cleanup plan (0 GB limit):", [(i["title"], i["reason"]) for i in api("cleanup_plan", max_gb=0.0000001)["items"]][:4])
+api("delete", ids=ids[1:2]); print("deleted:", len(api("deleted")), "| restore ->", api("restore", ids=ids[1:2]), len(api("deleted")))
+st = api("storage"); print("storage:", {k: st[k] for k in ("count", "total", "trash")}, [g["game"] for g in st["by_game"]])
+# --- assets for overlays
+assets_dir = app.assets.root / "images"
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red@0.8:s=200x120,format=rgba", "-frames:v", "1", str(assets_dir / "sticker.png")])
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=1", str(assets_dir / "meme.gif")])
+al = api("assets"); print("assets:", len(al), [a["id"] for a in al if a["kind"] == "image"])
+clip = next(e for e in api("library")["items"] if e["kind"] == "clip" and e["source"] == "Screen 1")
+assets = api("editor_load", id=clip["id"]); print("editor tracks:", [t["name"] for t in assets["tracks"]], "markers:", assets["markers"])
+api("project_save", id=clip["id"], data={"segments": [[0, 2]]}); print("projects:", len(api("projects")))
+proj = {"clip_id": clip["id"], "segments": [{"a": 0.3, "b": 2.5, "speed": 1}, {"a": 3.0, "b": 5.5, "speed": 0.5}],
+        "tracks": [{"index": 0, "volume": 1.4, "mutes": [[1, 1.4]]}, {"index": 1, "muted": True}, {"index": 2, "volume": 0.6}],
+        "texts": [{"text": "CLUTCH", "start": 0.5, "end": 4.0, "pos": "top", "size": 9, "font": "impact", "color": "#ffc94d", "background": True}],
+        "overlays": [{"asset": "images/sticker.png", "start": 1, "end": 3, "x": 0.8, "y": 0.8, "w": 0.2},
+                     {"asset": "images/meme.gif", "start": 3, "end": 5, "x": 0.3, "y": 0.3, "w": 0.3}],
+        "sfx": [{"asset": "originals/Impact.wav", "start": 1.0, "volume": 1}, {"asset": "originals/Whoosh.wav", "start": 3.1, "volume": 0.8}],
+        "track_names": [t["name"] for t in assets["tracks"]],
+        "export": {"format": "mp4", "resolution": "720", "quality": "medium", "aspect": "vertical", "crop_x": 0.4,
+                   "audio": "mix", "fade_in": 0.3, "fade_out": 0.5, "color": {"preset": "cinematic", "saturation": 1.1}, "title": "Full edit"}}
+def run_job(job):
+    wait(lambda: app.exporter.jobs[job["id"]]["state"] not in ("queued", "running"), 120)
+    j = app.exporter.jobs[job["id"]]
+    info = app.ff.probe(j["path"]) if j.get("path") else {}
+    return j["state"], j["error"], info.get("width"), info.get("height"), round(info.get("duration", 0), 2), len(info.get("audio", [])), j.get("size")
+print("edit vertical:", run_job(api("export", project=proj)), "expected dur", round(2.2 + 2.5/0.5, 2))
+for fmt, extra in (("gif", {}), ("mp3", {}), ("webm", {}), ("mp4", {"target_mb": 0.3, "audio": "separate", "aspect": "square"})):
+    p2 = dict(proj, export=dict(proj["export"], format=fmt, title=f"Edit {fmt} {extra.get('aspect','')}", **extra))
+    print(f"edit {fmt}:", run_job(api("export", project=p2)))
+print("fast trim:", run_job(api("export_trim", id=clip["id"], a=1, b=4)))
+vids = [e["id"] for e in api("library")["items"] if e["kind"] == "clip"][:3]
+print("montage:", run_job(api("export_montage", ids=vids, opts={"resolution": "720"})))
+print("export history:", len(api("exports")["history"]))
+print("events seen:", sorted(set(events)))
+app.shutdown(); print("TMP", tmp)

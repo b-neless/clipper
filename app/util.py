@@ -14,14 +14,24 @@ IS_WIN = sys.platform == "win32"
 APP_DIR = Path(__file__).resolve().parent.parent
 
 
-def data_dir() -> Path:
-    """Where settings, logs and caches live (%APPDATA%\\Clipper on Windows)."""
+def _config_base() -> Path:
     if IS_WIN:
-        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    d = base / APP_NAME
-    d.mkdir(parents=True, exist_ok=True)
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
+def data_dir() -> Path:
+    """Where settings, logs and caches live (%APPDATA%\\Waver on Windows)."""
+    d = _config_base() / APP_NAME
+    if not d.exists():
+        d.mkdir(parents=True, exist_ok=True)
+        old = _config_base() / "Clipper"  # carry settings over from the Clipper days
+        for name in ("settings.json", "encoders.json"):
+            try:
+                if (old / name).exists():
+                    (d / name).write_bytes((old / name).read_bytes())
+            except OSError:
+                pass
     return d
 
 
@@ -58,7 +68,7 @@ def setup_logging():
         return
     log.setLevel(logging.INFO)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
-    fh = logging.handlers.RotatingFileHandler(data_dir() / "clipper.log", maxBytes=1_000_000,
+    fh = logging.handlers.RotatingFileHandler(data_dir() / "waver.log", maxBytes=2_000_000,
                                               backupCount=3, encoding="utf-8")
     fh.setFormatter(fmt)
     log.addHandler(fh)

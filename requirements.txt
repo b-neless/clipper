@@ -1,3 +1,7 @@
-# Installed automatically the first time Clipper starts.
+# Installed automatically the first time Waver starts. Each line is optional:
+# if one fails to install, Waver still runs without that feature.
 pywebview>=5.0
 pyaudiowpatch>=0.2.12; sys_platform == "win32"
+pystray>=0.19; sys_platform == "win32"
+Pillow>=10.0; sys_platform == "win32"
+psutil>=5.9

@@ -228,32 +228,45 @@ def parse_hotkey(text):
     return mods, vk
 
 
-class Hotkey:
-    """A global hotkey that works while a game is focused."""
+class Hotkeys:
+    """Global hotkeys that work while a game is focused. One thread owns all registrations."""
 
     def __init__(self, on_press):
-        self.on_press = on_press
+        self.on_press = on_press          # called with the action name, e.g. "clip"
         self._requests = queue.Queue()
         self._thread_id = None
+        self._actions = {}
         ready = threading.Event()
-        threading.Thread(target=self._loop, args=(ready,), daemon=True, name="hotkey").start()
+        threading.Thread(target=self._loop, args=(ready,), daemon=True, name="hotkeys").start()
         ready.wait(3)
 
-    def set(self, text):
-        """Register a new hotkey. Returns None if OK, otherwise a message."""
+    def set_all(self, mapping):
+        """Register {action: "ctrl+F8", ...}. Returns {action: error message} for keys that failed."""
         if not IS_WIN:
-            return None
-        try:
-            mods, vk = parse_hotkey(text)
-        except ValueError as e:
-            return str(e)
+            return {}
+        parsed, errors = {}, {}
+        seen = {}
+        for action, text in mapping.items():
+            if not text:
+                continue
+            try:
+                combo = parse_hotkey(text)
+            except ValueError as e:
+                errors[action] = str(e)
+                continue
+            if combo in seen:
+                errors[action] = f"Same key as {seen[combo]}"
+                continue
+            seen[combo] = action
+            parsed[action] = combo
         result = queue.Queue()
-        self._requests.put((mods, vk, result))
+        self._requests.put((parsed, result))
         user32.PostThreadMessageW(self._thread_id, WM_APP, 0, 0)
         try:
-            return result.get(timeout=3)
+            errors.update(result.get(timeout=3))
         except queue.Empty:
-            return "Hotkey thread isn't responding"
+            errors["clip"] = "Hotkey thread isn't responding"
+        return errors
 
     def _loop(self, ready):
         if not IS_WIN:
@@ -263,21 +276,29 @@ class Hotkey:
         msg = wintypes.MSG()
         user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)  # creates this thread's message queue
         ready.set()
-        registered = False
+        ids = {}
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY:
-                try:
-                    self.on_press()
-                except Exception:
-                    log.exception("hotkey handler")
+                action = ids.get(msg.wParam)
+                if action:
+                    try:
+                        self.on_press(action)
+                    except Exception:
+                        log.exception("hotkey handler")
             elif msg.message == WM_APP:
                 while not self._requests.empty():
-                    mods, vk, result = self._requests.get()
-                    if registered:
-                        user32.UnregisterHotKey(None, 1)
-                    registered = bool(user32.RegisterHotKey(None, 1, mods, vk))
-                    result.put(None if registered else
-                               "That key is already used by another app (NVIDIA overlay, Discord, OBS...). Pick another.")
+                    parsed, result = self._requests.get()
+                    for hid in list(ids):
+                        user32.UnregisterHotKey(None, hid)
+                    ids.clear()
+                    failed = {}
+                    for n, (action, (mods, vk)) in enumerate(parsed.items(), start=1):
+                        if user32.RegisterHotKey(None, n, mods, vk):
+                            ids[n] = action
+                        else:
+                            failed[action] = ("That key is already used by another app "
+                                              "(NVIDIA overlay, Discord, OBS...). Pick another.")
+                    result.put(failed)
 
 
 # ---------------------------------------------------------------- misc shell
@@ -333,6 +354,51 @@ def set_start_with_windows(enabled, command):
                 winreg.DeleteValue(key, "Clipper")
             except FileNotFoundError:
                 pass
+
+
+def exe_path(pid):
+    """Full path of a process's program file ("" if Windows won't tell us)."""
+    if not IS_WIN or not pid:
+        return ""
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                    ctypes.POINTER(wintypes.DWORD)]
+    h = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(1024)
+        if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def foreground_process():
+    """{title, exe, pid, path, fullscreen} of the window you're using right now."""
+    if not IS_WIN:
+        return {"title": "", "exe": "", "pid": 0, "path": ""}
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return {"title": "", "exe": "", "pid": 0, "path": ""}
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    path = exe_path(pid.value)
+    exe = Path(path).name if path else next((p["exe"] for p in processes() if p["pid"] == pid.value), "")
+    return {"title": _title(hwnd), "exe": exe, "pid": pid.value, "path": path}
+
+
+def copy_files_to_clipboard(paths):
+    """Put files on the clipboard so Ctrl+V pastes them into Discord, Explorer, etc."""
+    if not IS_WIN:
+        return False
+    quoted = ",".join("'" + str(p).replace("'", "''") + "'" for p in paths)
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", f"Set-Clipboard -Path {quoted}"],
+                       capture_output=True, creationflags=0x08000000)
+    return r.returncode == 0
 
 
 def windows_build():

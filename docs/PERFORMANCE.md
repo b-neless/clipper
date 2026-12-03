@@ -1,0 +1,29 @@
+# Performance
+
+## What was measured
+Measured on 2026-12-03 in the development container. This is a 2-core Linux VM with no GPU, using x264 on FFmpeg test sources. **These are not numbers for a gaming PC** and shouldn't be compared with other clippers.
+
+| Setup | Result |
+|---|---|
+| 3 sources, 720p30, x264, without the UI open | Kept up well enough for 10 s clips to come out complete (10.0 s) with every audio track starting at 0 |
+| 3 sources at once, 720p30, x264, with Chrome running the UI | Encoder speed 0.65–0.85×, so the "can't keep up" warning shows. Clips come out shorter than asked (see Known issues) |
+| Export: 10 s clip to 9:16 with text, sound effect, muted range, 0.5× part | Finished correctly. Output duration matched the editor's final length (12.1 s). Export time wasn't timed |
+| Waver's own process (Python, HTTP server, UI events) | Not separately profiled. Most CPU goes to FFmpeg encoding |
+
+## Where the numbers come from
+The Performance page only shows measured values:
+- **Recording FPS, encoder speed, dropped and repeated frames** come from FFmpeg's `-progress` output for each source.
+- **Bitrate** is the size of the newest finished 1-second pieces on disk, divided by their duration.
+- **CPU and memory** come from `psutil` for Waver and its FFmpeg children (CPU is averaged between refreshes), plus whole-system CPU and RAM.
+- **Free disk** is for the clips folder's drive.
+
+## Design choices for low impact
+- Capture is done by FFmpeg, with no injection into games. With NVENC and no downscaling, `ddagrab` frames go straight from the GPU to the encoder. Waver tests this at start-up and falls back to copying frames if it fails. AMF, QSV and x264 always copy frames to system memory first.
+- The buffer is plain 1-second files. Saving a clip copies bytes and remuxes, with no re-encode.
+- Exports run one at a time. Quick trim is a stream copy.
+- The UI polls nothing heavy: status comes over SSE, and only the Performance page asks for numbers every second, and only while it's open.
+
+## Still to do on real hardware
+- Measure the in-game FPS cost with each encoder at 1080p60 and 1440p60.
+- Measure clip save latency (key press to "Saved" toast) and memory over a 4-hour session.
+- Compare with NVIDIA Instant Replay and Medal on the same PC and game.
