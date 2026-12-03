@@ -166,11 +166,10 @@ class SourceRunner:
                 "-force_key_frames", f"expr:gte(t,n_forced*{SEGMENT_SECONDS})"]
         if sinks:
             cmd += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
-        longest = max(s["clip_seconds"], s["clip_long_seconds"]) + s["post_roll"]
-        wrap = math.ceil(longest / SEGMENT_SECONDS) + 20
+        # No -segment_wrap: pieces get increasing numbers and Waver deletes old ones itself (_trim_buffer), so the
+        # buffer can grow when the clip length goes up without restarting FFmpeg and losing what's recorded.
         cmd += ["-f", "segment", "-segment_time", str(SEGMENT_SECONDS), "-segment_format", "mpegts",
-                "-segment_wrap", str(wrap), "-segment_list", str(self.seg_list),
-                "-segment_list_type", "csv", str(self.dir / "seg%04d.ts")]
+                "-segment_list", str(self.seg_list), "-segment_list_type", "csv", str(self.dir / "seg%06d.ts")]
         self.health = {"encoder": ffmpeg_tools.VENDORS[enc]["label"], "codec": codec, "bitrate_target": mbps,
                        "fps_target": fps, "fps": 0.0, "speed": 0.0, "drop": 0, "dup": 0, "kbps": 0.0, "warnings": [],
                        "preset": CPU_PRESETS[self.cpu_step] if self.cpu_step is not None else None}
@@ -252,6 +251,7 @@ class SourceRunner:
                 launched = time.time()
                 self.state, self.detail = "starting", "Waiting for the first frames"
                 stall, retune = None, False
+                trimmed = time.time()
                 while self.proc.poll() is None and not self._stop.wait(0.5):
                     h = self.health
                     if self.state == "starting":
@@ -278,6 +278,9 @@ class SourceRunner:
                         break
                     if self.started_at and time.time() - self.started_at > 20:
                         backoff = 2
+                    if time.time() - trimmed > 5:
+                        trimmed = time.time()
+                        self._trim_buffer()
             finally:
                 for sink in sinks:
                     sink.close()
@@ -306,6 +309,23 @@ class SourceRunner:
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30)
 
+    def keep_seconds(self):
+        """How much recording to keep on disk: the longest clip plus the after-key seconds, with room to spare."""
+        s = self.rec.settings
+        return max(s["clip_seconds"], s["clip_long_seconds"]) + s["post_roll"] + 20
+
+    def _trim_buffer(self):
+        keep = math.ceil(self.keep_seconds() / SEGMENT_SECONDS) + 2
+        try:
+            pieces = sorted(p for p in self.dir.glob("seg*.ts"))
+        except OSError:
+            return
+        for old in pieces[:-keep]:
+            try:
+                old.unlink()
+            except OSError:
+                pass  # still open somewhere (a recording copying it): next pass gets it
+
     def _should_lighten(self):
         """Early in a session only, so a buffer the player may want is never thrown away for this."""
         if self.cpu_step is None or self.state != "recording" or not self.started_at:
@@ -325,10 +345,11 @@ class SourceRunner:
         return time.time() - self.started_at >= 12
 
     def buffered_seconds(self):
+        """Seconds of this source that a clip could include right now."""
         if self.state != "recording" or not self.started_at:
             return 0
-        longest = max(self.rec.settings["clip_seconds"], self.rec.settings["clip_long_seconds"])
-        return min(time.time() - self.started_at, longest)
+        s = self.rec.settings
+        return min(time.time() - self.started_at, max(s["clip_seconds"], s["clip_long_seconds"]) + s["post_roll"])
 
     def measured_kbps(self):
         """Real bitrate from the newest finished pieces on disk (the segment muxer reports none)."""
@@ -351,11 +372,11 @@ class SourceRunner:
         try:
             with open(self.seg_list, "rb") as f:
                 size = f.seek(0, 2)
-                f.seek(max(0, size - 65536))
+                f.seek(max(0, size - 262144))
                 lines = f.read().decode("utf-8", "ignore").splitlines()
         except FileNotFoundError:
             return 0, []
-        if size > 65536:
+        if size > 262144:
             lines = lines[1:]
         return size, [ln.split(",")[0] for ln in lines if ln.count(",") == 2 and ln[-1:].isdigit()]
 
@@ -371,7 +392,7 @@ class SourceRunner:
             if new_size > size:
                 names = new_names
                 break
-        names = names[-math.ceil(seconds / SEGMENT_SECONDS):]
+        names = [n for n in names[-math.ceil(seconds / SEGMENT_SECONDS):] if (self.dir / n).exists()]
         if not names:
             return False
         with open(out_ts, "wb") as dst:
@@ -509,6 +530,8 @@ class Recorder:
         self.cpu_step = 0              # index into CPU_PRESETS, shared by every source
         self._cpu_key = None
         self._cpu_lock = threading.Lock()
+        self._save_now = threading.Event()   # "Save now" during a clip that's still recording its remaining seconds
+        self.filling = None                  # {"until", "seconds", "kind"} while a clip records its remaining seconds
 
     def lighten_cpu(self, from_step):
         """One source found the CPU encoder too slow at `from_step`: step every source down once."""
@@ -589,6 +612,10 @@ class Recorder:
         self.app.emit("status", self.status())
 
     def stop(self):
+        if self.filling:  # a clip is recording its remaining seconds: save it with what's there first
+            self._save_now.set()
+            if self._saving.acquire(timeout=30):
+                self._saving.release()
         if self.recording:
             self.stop_recording()
         with self._lock:
@@ -616,6 +643,9 @@ class Recorder:
             "saving": self._saving.locked(),
             "clip_seconds": self.settings["clip_seconds"],
             "clip_long_seconds": self.settings["clip_long_seconds"],
+            "post_roll": self.settings["post_roll"],
+            "clip_fill": self.settings["clip_fill"],
+            "filling": {**self.filling, "left": round(max(0, self.filling["until"] - time.time()), 1)} if self.filling else None,
             "session": {"id": rec.id, "elapsed": round(rec.elapsed(), 1), "game": rec.game, "reason": rec.reason,
                         "markers": len(rec.markers)} if rec else None,
             "sources": [{"id": r.spec.id, "kind": r.spec.kind, "label": r.spec.label, "state": r.state,
@@ -666,14 +696,34 @@ class Recorder:
             if self._queue:
                 threading.Thread(target=self.save_clip, args=(self._queue.pop(0),), daemon=True).start()
 
+    def save_now(self):
+        """Stop recording the rest of a clip and save what's there."""
+        self._save_now.set()
+        return self.filling is not None
+
     def _save(self, kind):
         game = self.app.games.label_for_clip()
         seconds = self.settings["clip_long_seconds"] if kind == "clip_long" else self.settings["clip_seconds"]
         post = self.settings["post_roll"]
         stamp = datetime.now()
-        self.app.emit("saving", {"game": game, "post_roll": post, "seconds": seconds})
-        if post:
-            time.sleep(post)
+        live = [r for r in self.runners if r.state == "recording"]
+        have = min((r.buffered_seconds() for r in live), default=0)
+        # Less recorded than the clip length (Waver just started, or capture restarted)? Keep recording until the
+        # clip is as long as asked, unless the player turned that off.
+        fill = max(0.0, seconds - have) if self.settings["clip_fill"] and live else 0.0
+        wait = post + fill
+        self._save_now.clear()
+        self.filling = {"until": time.time() + wait, "seconds": seconds + post, "kind": kind} if fill > 0.5 else None
+        self.app.emit("saving", {"game": game, "post_roll": post, "seconds": seconds, "have": round(have, 1),
+                                 "fill": round(fill, 1), "wait": round(wait, 1)})
+        self.app.emit("status", self.status())
+        if wait:
+            self._save_now.wait(wait)
+        cut_short = self._save_now.is_set()
+        self.filling = None
+        self.app.emit("status", self.status())
+        if cut_short:
+            log.info("clip saved early on request")
         group = uuid.uuid4().hex[:10] if len(self.runners) > 1 else None
         snaps = {}
 

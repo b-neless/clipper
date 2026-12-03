@@ -37,7 +37,8 @@ Waver.exe (packaging/entry.py)  or  clipper.py (source supervisor: zipball updat
   - *Discord* is a process-loopback capture of only Discord's process tree.
   - *Mic* uses `pyaudiowpatch`.
 - **Encoding.** NVENC, AMF, QSV or x264, using H.264, HEVC or AV1, chosen from encoders actually tested at boot (`encoders.json`). Each video carries its own audio tracks.
-- **Buffer.** The segment muxer writes 1-second MPEG-TS pieces (`-segment_wrap` ring buffer, keyframe every second, CSV list). `-progress pipe:1` gives FPS, speed and drops. Bitrate is measured from the newest pieces on disk.
+- **Buffer.** The segment muxer writes 1-second MPEG-TS pieces with increasing numbers (keyframe every second, CSV list). There's no `-segment_wrap`: each `SourceRunner` deletes pieces older than the longest clip plus post-roll plus 20 s (`_trim_buffer`, every 5 s), so changing clip lengths never needs an FFmpeg restart. `-progress pipe:1` gives FPS, speed and drops. Bitrate is measured from the newest pieces on disk.
+- **Full-length clips.** When the least-buffered live source has less than the clip length, `_save` waits for the difference (plus post-roll) before taking the pieces, so the clip is exactly as long as asked. `status()["filling"]` drives the countdown; `save_now` ends the wait early; stopping the buffer finishes the clip first. `clip_fill` turns this off.
 - **Saving a clip.** The newest N pieces are copied into one `.ts`, then remuxed to MP4 with `-c copy`. If remuxing fails, the audio is re-encoded instead. The result is verified with ffprobe, then added to the library. Presses queue, and a post-roll waits for extra seconds first.
 - **Recording.** `Recording` appends each new piece to a `.ts` file as it appears, tracking a byte offset into the CSV. Stopping it remuxes the file. Leftover `.ts` files from a crash are recovered on start.
 - **Screenshots.** One frame is grabbed per source with FFmpeg. While recording, a screenshot also adds a marker.

@@ -61,13 +61,18 @@ function homeStatus() {
   if (!$("#home-title")) return;
   const st = S.status || {}, s = S.state || {};
   const live = st.recording && (st.sources || []).some((x) => x.state === "recording");
-  const buf = Math.max(0, ...(st.sources || []).map((x) => x.buffered || 0));
+  const len = st.clip_seconds || 30;
+  const buf = clipBuffered(st);
   const game = st.game?.name;
   let title, state;
   if (!s.ffmpeg?.found) { title = "Waver needs a repair"; state = s.app?.installed ? "Its video engine is missing: Settings → About & help → Repair" : "Developer copy: put ffmpeg on PATH"; }
   else if (!s.booted) { title = "Getting ready"; state = s.setup_message || "Starting up"; }
   else if (st.session) { title = `Recording ${fmtDur(st.session.elapsed)}`; state = `${st.session.game} session, ${st.session.markers} bookmarks`; }
-  else if (live) { title = buf >= (st.clip_seconds || 30) - 0.5 ? "Ready to clip" : `Buffering ${Math.round(buf)}s`; state = game ? `Playing ${game}` : "Replay buffer on"; }
+  else if (live && st.filling) { title = `Saving a ${fmtLen(st.filling.seconds)} clip`; state = `${fmtDur(st.filling.left)} left to record`; }
+  else if (live) {
+    title = buf >= len - 0.5 || st.clip_fill ? `Ready to clip ${fmtLen(len)}` : `${fmtDur(buf)} of ${fmtLen(len)} recorded`;
+    state = (game ? `Playing ${game}` : "Replay buffer on") + (buf < len - 0.5 && st.clip_fill ? `. ${fmtDur(buf)} recorded so far; a clip now records the rest after you press` : "");
+  }
   else if (!st.recording && (st.sources || []).some((x) => x.state === "starting")) { title = "Applying your changes"; state = "Restarting capture"; }
   else if (st.recording) { title = "Starting capture"; state = (st.sources || []).find((x) => x.detail)?.detail || "Opening sources"; }
   else { title = s.settings?.buffer_mode === "games" ? "Waiting for a game" : "Replay buffer is off"; state = s.settings?.buffer_mode === "games" ? "Recording starts when you launch a game" : "Start it to save clips"; }
@@ -76,7 +81,7 @@ function homeStatus() {
   const rib = $("#home-ribbon");
   const bars = Math.min(st.clip_seconds || 30, 60);
   if (rib.children.length !== bars) put(rib, Array.from({ length: bars }, () => h("i")));
-  const filled = Math.round((buf / (st.clip_seconds || 30)) * bars);
+  const filled = Math.round((st.filling ? 1 - st.filling.left / Math.max(1, st.filling.seconds) : buf / len) * bars);
   [...rib.children].forEach((b, i) => (b.className = i >= bars - filled ? (i === bars - 1 && live ? "head" : "on") : ""));
   const acts = $("#home-acts");
   const restarting = !st.recording && (st.sources || []).some((x) => x.state === "starting");
@@ -327,6 +332,7 @@ function renderSettings(arg) {
       row("clips", "clip_seconds", "Clip length", "How far back the clip key goes", segc(c.clip_lengths.filter((v) => v <= 300).map((v) => [v, fmtLen(v)]), s.clip_seconds, (v) => saveSettings({ clip_seconds: v })),
         h("input", { type: "number", min: 5, max: 1800, value: s.clip_seconds, style: { width: "80px" }, "aria-label": "Custom clip length", onchange: (e) => saveSettings({ clip_seconds: +e.target.value }) }), h("span", { class: "hint" }, "seconds")),
       row("clips", "clip_long_seconds", "Long clip length", "For the long clip key", segc([[60, "1m"], [120, "2m"], [180, "3m"], [300, "5m"], [600, "10m"]], s.clip_long_seconds, (v) => saveSettings({ clip_long_seconds: v }))),
+      row("clips", "clip_fill", "Always save the full length", "If Waver has been recording for less than your clip length (it just started, or capture restarted), it keeps recording after you press the key until the clip is the full length. Off: saves what's there straight away.", sw(s.clip_fill, (v) => saveSettings({ clip_fill: v }), { label: "Always save the full length" })),
       row("clips", "post_roll", "Keep recording after the key", "Adds the next few seconds to the clip, for when you press it early", segc([[0, "Off"], [3, "3s"], [5, "5s"], [10, "10s"]], s.post_roll, (v) => saveSettings({ post_roll: v }))),
       row("clips", "record_mode", "Full recordings", "Record whole game sessions automatically, or only with the record key", segc([["manual", "When I press record"], ["sessions", "Every game session"]], s.record_mode, (v) => saveSettings({ record_mode: v }))),
       row("clips", "buffer_mode", "Replay buffer", null, segc([["always", "Always on"], ["games", "Only while playing"]], s.buffer_mode, (v) => saveSettings({ buffer_mode: v }))),

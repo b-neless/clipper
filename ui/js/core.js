@@ -137,6 +137,7 @@ function toast(title, sub, opts = {}) {
   $("#toasts").append(el);
   while ($("#toasts").children.length > 4) $("#toasts").firstChild.remove();
   setTimeout(dismiss, opts.ms || 5500);
+  return { el, dismiss, sub: el.querySelector(".t2") };
 }
 const errorToast = (e) => toast(String(e.message || e), null, { kind: "error" });
 

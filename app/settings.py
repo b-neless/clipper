@@ -36,6 +36,7 @@ DEFAULTS = {
     "clip_seconds": 30,
     "clip_long_seconds": 120,
     "post_roll": 0,             # seconds kept recording after the hotkey before saving
+    "clip_fill": True,          # less buffered than the clip length? keep recording until the clip is full length
     "fps": 60,
     "quality": "high",
     "bitrate": 0,               # Mbps; 0 = use the quality preset
@@ -77,7 +78,8 @@ DEFAULTS = {
 }
 
 # Changing any of these restarts the recorder.
-CAPTURE_KEYS = {"clip_seconds", "clip_long_seconds", "fps", "quality", "bitrate", "resolution", "encoder", "codec",
+# Settings that need capture restarted. Clip lengths aren't here: the buffer grows to fit without losing anything.
+CAPTURE_KEYS = {"fps", "quality", "bitrate", "resolution", "encoder", "codec",
                 "screens", "windows", "audio_game", "audio_discord", "audio_mic", "mic_device", "audio_apps"}
 
 

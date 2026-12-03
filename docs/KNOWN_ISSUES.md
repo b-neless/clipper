@@ -21,6 +21,9 @@ With CPU encoding, Waver steps down to a lighter preset by itself in the first m
 - **Logo rights.** The wave logo was supplied by the owner. Confirm you hold the rights to it (or that it's original) before selling or widely distributing Waver.
 - **FFmpeg is GPL.** The installer ships a GPL build of FFmpeg (BtbN, pinned in `packaging/ffmpeg.lock.json`). Distributing it means following the GPL: the licence and a source link are in `ffmpeg\LICENSE.txt` and `ffmpeg\SOURCE.json` inside the install folder, and in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md). A closed-source commercial Waver would need an LGPL FFmpeg build instead, which drops libx264 (CPU encoding would then need another encoder).
 
+## Some settings changes restart capture
+Changing frame rate, quality, resolution, encoder, screens, windows or audio tracks restarts capture, which empties the replay buffer. Clips pressed right after still come out full length (Waver records the rest after the key press), but they contain less from before the press. Clip length and post-roll changes don't restart anything.
+
 ## Other limits
 - **The custom title bar (Settings → Labs) is experimental.** It hasn't been tested on Windows. The default uses the native title bar tinted to match.
 - **Some anti-cheat games block window capture.** Record the screen instead. Waver doesn't try to get around anti-cheat.

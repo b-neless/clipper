@@ -16,6 +16,9 @@ Releases are numbered `2.1.<build>`; each push to `main` that changes the app ma
 - **CPU recording lightens itself.** If the processor can't keep up in the first minute of a session, Waver steps the CPU encoder to a lighter preset (veryfast → superfast → ultrafast) and tells you, instead of saving clips that come out short.
 
 **Fixed**
+- **Clips are always the length you picked.** A 2-minute clip used to contain only what had been recorded so far: press the key 45 seconds after Waver started and you got 45 seconds. Now Waver records the rest after the key press (countdown in a toast, the pill and Home, with *Save now* to stop early). *Settings → Clips → Always save the full length* turns this off.
+- **Changing the clip length wiped the replay buffer**, so the next clip came out short. The buffer now grows to fit a longer clip without restarting capture.
+- The recording pill showed how many seconds were buffered; it now shows the clip length the key saves, and the countdown while a clip is finishing.
 - The app said "Recording" before any frames arrived. It now shows "Starting" until FFmpeg reports real frames, and restarts a source that stops producing frames.
 - Encoder speed was FFmpeg's average since start, which start-up lag kept low for a long time (the build machine showed 0.81×). It's now measured over the last few seconds.
 - "Unknown error occurred" from FFmpeg is now a sentence that says what happened and what to do.

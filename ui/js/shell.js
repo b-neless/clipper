@@ -36,8 +36,8 @@ function recLabel(st) {
   if (st.session) return ["session live", fmtDur(st.session.elapsed)];
   const live = st.recording && st.sources.some((s) => s.state === "recording");
   if (!live) return ["", st.recording ? "..." : "Off"];
-  const buf = Math.max(0, ...st.sources.map((s) => s.buffered || 0));
-  return ["live", `${Math.round(buf)}s`];
+  if (st.filling) return ["live filling", fmtDur(st.filling.left)];  // a clip recording its remaining seconds
+  return ["live", fmtDur(st.clip_seconds || 30)];  // the clip the key saves, not how long Waver has been running
 }
 function renderPill() {
   const st = S.status;
@@ -45,12 +45,40 @@ function renderPill() {
   const pill = $("#rec-pill");
   pill.className = "rec-pill " + cls + (pill.classList.contains("flash") ? " flash" : "");
   $("#rec-pill-text").textContent = text;
-  const longest = Math.max(st?.clip_seconds || 30, 1);
-  const buf = Math.max(0, ...(st?.sources || []).map((s) => s.buffered || 0));
-  $("#rec-pill-meter").style.width = `${Math.min(100, (buf / longest) * 100)}%`;
-  pill.dataset.tip = st?.session ? `Recording ${st.session.game} (${st.session.markers} bookmarks)` : st?.recording ? `Replay buffer: last ${Math.round(buf)}s ready to save` : "Replay buffer is off";
+  const len = Math.max(st?.clip_seconds || 30, 1);
+  const buf = clipBuffered(st);
+  const fill = st?.filling ? 1 - st.filling.left / Math.max(1, st.filling.seconds) : buf / len;
+  $("#rec-pill-meter").style.width = `${Math.min(100, Math.max(0, fill) * 100)}%`;
+  pill.dataset.tip = st?.session ? `Recording ${st.session.game} (${st.session.markers} bookmarks)`
+    : st?.filling ? `Saving a ${fmtLen(st.filling.seconds)} clip: ${fmtDur(st.filling.left)} left to record`
+    : st?.recording ? clipTip(st, buf) : "Replay buffer is off";
   const running = st?.exports_running || 0;
   $("#exports-badge").hidden = !running; $("#exports-badge").textContent = running;
+}
+/* Seconds a clip pressed now would hold from before the key: the least-buffered live source, capped at the clip length. */
+function clipBuffered(st) {
+  const live = (st?.sources || []).filter((s) => s.state === "recording");
+  return live.length ? Math.min(st.clip_seconds || 30, ...live.map((s) => s.buffered || 0)) : 0;
+}
+function clipTip(st, buf) {
+  const len = st.clip_seconds || 30;
+  if (buf >= len - 0.5) return `Clip key saves the last ${fmtLen(len)}`;
+  return st.clip_fill ? `Clip key saves ${fmtLen(len)}. ${fmtDur(buf)} recorded so far, so Waver records the rest after you press it.`
+    : `Clip key saves what's recorded, up to ${fmtLen(len)} (${fmtDur(buf)} so far)`;
+}
+function savingToast(data) {
+  if (data.fill > 0.5) {
+    const len = fmtLen(data.seconds + (data.post_roll || 0));
+    const t = toast(`Saving a ${len} clip`, "", { kind: "info", ms: data.wait * 1000 + 600,
+      actions: [{ label: "Save now", run: () => api("save_now").catch(errorToast) }] });
+    const end = Date.now() + data.wait * 1000;
+    const tick = () => {
+      const left = Math.max(0, (end - Date.now()) / 1000);
+      t.sub.textContent = `${fmtDur(data.have)} was recorded before you pressed. Recording ${fmtDur(left)} more so it's the full length.`;
+      if (left > 0 && t.el.isConnected) setTimeout(tick, 500);
+    };
+    tick();
+  } else if (data.post_roll) toast(`Saving in ${data.post_roll}s`, `Keeping the next ${data.post_roll} seconds too.`, { kind: "info", ms: data.post_roll * 1000 });
 }
 function flashPill() { const p = $("#rec-pill"); p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); setTimeout(() => p.classList.remove("flash"), 800); }
 function captureMenu(x, y) {
@@ -201,7 +229,7 @@ function connect() {
     if (event === "status") { S.status = data; renderPill(); bus.emit("status", data); }
     else if (event === "state") loadState();
     else if (event === "library") loadLibrary();
-    else if (event === "saving") { $("#rec-pill-text").textContent = "Saving"; if (data.post_roll) toast(`Saving in ${data.post_roll}s`, `Keeping the next ${data.post_roll} seconds too.`, { kind: "info", ms: data.post_roll * 1000 }); }
+    else if (event === "saving") { if (!(data.fill > 0.5)) $("#rec-pill-text").textContent = "Saving"; savingToast(data); }
     else if (event === "clip_saved") onClipSaved(data);
     else if (event === "screenshot") { loadLibrary(data.entries.map((x) => x.id)); toast("Screenshot saved", data.entries[0]?.title, { thumb: `${BASE}thumb/${data.entries[0]?.id}.jpg?t=${Date.now()}`, actions: [{ label: "Copy", run: () => api("copy_files", { ids: data.entries.map((x) => x.id) }).then(() => toast("Copied", "Paste it anywhere with Ctrl+V")) }] }); }
     else if (event === "bookmark") toast("Bookmark added", `${data.count} in this recording`, { kind: "info", ms: 2500 });

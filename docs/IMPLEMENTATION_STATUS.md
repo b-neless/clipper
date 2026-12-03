@@ -34,6 +34,7 @@ Every item has one status:
 | Item | Status | Evidence |
 |---|---|---|
 | Replay buffer, clips, long clips, post-roll, recordings, bookmarks, screenshots, crash recovery | Functional | `tests/backend_test.py` |
+| Clips always the chosen length; clip length changes keep the buffer | Functional | Preview test: 20 s clip pressed after 6 s saved 20.2 s; length change kept the same FFmpeg run |
 | Frame-confirmed recording state, stall watchdog, plain-language FFmpeg errors | Tested (runner) | The runner's doctor shows the plain-language GPU message instead of "Unknown error occurred" |
 | Screen capture with Desktop Duplication (`ddagrab`) | Blocked | Needs a PC with a graphics card; fails on the GPU-less runner as expected |
 | Compatibility screen capture (GDI) when Desktop Duplication fails | Tested (runner) | Builds 2.1.4–2.1.5: Desktop Duplication failed (no GPU), Waver switched to GDI and the doctor recorded 960×720 at 27–29 FPS with all three audio tracks; 2.1.5 reports "Recording ready" |

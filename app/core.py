@@ -216,7 +216,7 @@ class App:
             if self.recorder.recording and self.recorder.recording.reason == "session":
                 self.recorder.stop_recording()
             if self.settings["buffer_mode"] == "games" and not self.recorder.recording:
-                self.recorder.stop()
+                threading.Thread(target=self.recorder.stop, daemon=True).start()  # finishes a clip being saved first
         self.emit("status", self.status())
 
     def _auto_cleanup(self):
@@ -589,6 +589,10 @@ class Api:
     def clip_now(self, kind="clip"):
         threading.Thread(target=self.app.recorder.save_clip, args=(kind,), daemon=True).start()
         return True
+
+    def save_now(self):
+        """Finish a clip that's still recording its remaining seconds, with what's recorded so far."""
+        return self.app.recorder.save_now()
 
     def screenshot(self):
         return self.app.recorder.screenshot()

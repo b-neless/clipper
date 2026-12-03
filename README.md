@@ -7,7 +7,8 @@ A local-first game clipper and clip editor for Windows. Waver keeps the last mom
 ## What it does
 
 **Capture**
-- Replay buffer: saves the last 5 seconds to 10 minutes. There are two clip keys, one for a normal clip and one for a long clip.
+- Replay buffer: saves the last 5 seconds to 10 minutes (up to 30 with a custom length). There are two clip keys, one for a normal clip and one for a long clip.
+- Clips are always the length you picked. If Waver has been recording for less than that (it just started, or capture restarted), it keeps recording after the key press until the clip is full length, with a countdown and a *Save now* button. Changing the clip length never throws away what's already recorded.
 - Saves an optional few seconds after the key press too, for when you press it early.
 - Several screens at once. One key press saves a separate video per screen.
 - Single app windows, such as just Roblox or just a browser window, even with other windows on top.
