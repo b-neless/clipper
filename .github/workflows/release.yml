@@ -89,6 +89,7 @@ jobs:
             $d = Get-Content doctor.json -Raw | ConvertFrom-Json
             $lines = @("$($d.title) (stage: $($d.stage)) $($d.error)") + ($d.steps | ForEach-Object { "$($_.status): $($_.name): $($_.detail)" })
             $lines += "sources: " + ($d.sources | ConvertTo-Json -Compress -Depth 4)
+            $lines += "audio tracks: " + ($d.tracks | ConvertTo-Json -Compress -Depth 4)
             $lines += "encoders: " + ($d.ffmpeg.encoders | ConvertTo-Json -Compress -Depth 4)
             $lines += "hardware: " + ($d.hardware | ConvertTo-Json -Compress -Depth 4)
             "::notice title=Recording Doctor on the runner::" + ($lines -join '%0A')

@@ -356,7 +356,8 @@ def _headless_doctor(argv):
         report["hardware"] = app.settings["smart_setup"].get("hardware")
         report["recommended"] = app.settings["smart_setup"].get("recommended")
         report["ffmpeg"] = app.ff.info()
-        report["sources"] = app.recorder.status()["sources"]
+        st = app.recorder.status()
+        report["sources"], report["tracks"] = st["sources"], st["tracks"]
         report["stage"] = "done"
     except Exception as e:
         log.exception("headless doctor")

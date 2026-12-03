@@ -79,7 +79,7 @@ class App:
                 codecs = {"h264", self.settings["codec"]}
                 for codec in codecs:
                     self.ff.detect_encoders(codec, cache)
-                cache_file.write_text(json.dumps({"ffmpeg": self.ff.path, "version": self.ff.version,
+                cache_file.write_text(json.dumps({"ffmpeg": self.ff.path, "version": self.ff.version, "method": 2,
                                                   "working": self.ff.working}))
                 self.setup_message = "Looking for screens..."
                 self.list_screens(refresh=True)

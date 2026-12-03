@@ -44,9 +44,15 @@ BROWSERS = {"chrome.exe": "Chrome", "msedge.exe": "Edge", "firefox.exe": "Firefo
             "opera_gx.exe": "Opera GX", "brave.exe": "Brave", "arc.exe": "Arc", "vivaldi.exe": "Vivaldi"}
 APPS = {"discord.exe": "Discord", "spotify.exe": "Spotify", "explorer.exe": "Desktop", "code.exe": "VS Code",
         "obs64.exe": "OBS", "blender.exe": "Blender", "photoshop.exe": "Photoshop", "steamwebhelper.exe": "Steam",
-        "steam.exe": "Steam", "epicgameslauncher.exe": "Epic Games", "python.exe": "Desktop", "pythonw.exe": "Desktop"}
+        "steam.exe": "Steam", "epicgameslauncher.exe": "Epic Games", "python.exe": "Desktop", "pythonw.exe": "Desktop",
+        "windowsterminal.exe": "Terminal", "cmd.exe": "Terminal", "powershell.exe": "Terminal", "pwsh.exe": "Terminal",
+        "conhost.exe": "Terminal", "taskmgr.exe": "Task Manager", "systemsettings.exe": "Settings", "waver.exe": "Waver",
+        "applicationframehost.exe": "Desktop", "searchhost.exe": "Desktop", "startmenuexperiencehost.exe": "Desktop",
+        "shellexperiencehost.exe": "Desktop", "lockapp.exe": "Desktop", "msedgewebview2.exe": "Desktop"}
 GAME_FOLDERS = re.compile(r"\\(steamapps\\common|epic games|riot games|xboxgames|gog galaxy\\games|ubisoft game launcher\\games|"
-                          r"ea games|battle\.net|roblox\\versions|program files\\windowsapps)\\", re.I)
+                          r"ea games|battle\.net|roblox\\versions)\\", re.I)
+# Not "Program Files\WindowsApps": every Microsoft Store app (Terminal, Photos...) lives there, not just games.
+# Game Pass installs to XboxGames by default; anything else can be added in Settings → Games.
 
 
 class GameDetector:

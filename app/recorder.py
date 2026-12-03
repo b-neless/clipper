@@ -13,6 +13,7 @@ and writes 1-second .ts pieces into a rolling buffer.
 import json
 import logging
 import math
+import re
 import shutil
 import subprocess
 import tempfile
@@ -37,6 +38,30 @@ class VideoSpec:
         self.id = f"screen-{index}" if kind == "screen" else f"window-{safe_name(exe, 'app')}"
 
 
+ENCODER_FAILURE = re.compile(r"OpenEncodeSession|nvenc|NVENC|Cannot load nvcuda|No capable devices found|"
+                             r"amf|AMF|qsv|QSV|MFX|Error while opening encoder|Could not open encoder|InitializeEncoder", re.S)
+
+
+def explain_ffmpeg_error(text, encoder=""):
+    """Turn FFmpeg's log into one sentence a player can act on."""
+    t = text or ""
+    if "D3D11VA device" in t or "DXGI" in t and "fail" in t.lower():
+        return ("Windows wouldn't let Waver use the graphics card to capture the screen. Update your graphics driver. "
+                "Screen capture doesn't work over Remote Desktop or in most virtual machines.")
+    if "E_ACCESSDENIED" in t or "Access is denied" in t or "0x80070005" in t:
+        return "Windows blocked capture for a moment (lock screen, a UAC prompt or protected content). Waver keeps retrying."
+    if ENCODER_FAILURE.search(t):
+        names = {"nvenc": "NVIDIA", "amf": "AMD", "qsv": "Intel"}
+        return f"The {names.get(encoder, '')} video encoder wouldn't start. Update your graphics driver; Waver uses another encoder meanwhile."
+    if "No space left" in t:
+        return "The drive with Waver's temporary files is full. Free some space."
+    lines = [l.strip() for l in t.splitlines() if l.strip()]
+    useful = [l for l in lines if re.search(r"fail|could not|cannot|invalid|not found|denied", l, re.I)
+              and "Error opening input files" not in l and "Unknown error occurred" not in l]
+    line = (useful or lines or ["FFmpeg stopped"])[0]
+    return re.sub(r"^\[[^\]]*\]\s*", "", line)[:200]
+
+
 class SourceRunner:
     """Keeps one FFmpeg recording one screen/window alive, restarting it if it stops."""
 
@@ -48,6 +73,7 @@ class SourceRunner:
         self.generation = 0
         self.proc = None
         self.health = {}
+        self.encoder = ""
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True, name=f"rec-{spec.id}")
 
@@ -90,7 +116,8 @@ class SourceRunner:
     def _command(self, source, hw, cpu_scale_h, sinks, t0):
         s, ff = self.rec.settings, self.rec.ff
         fps, codec = s["fps"], s["codec"]
-        enc, mode = ff.pick_encoder(s["encoder"], codec)
+        enc, mode = ff.pick_encoder(s["encoder"], codec, avoid=self.rec.failed_encoders)
+        self.encoder = enc
         mbps = s["bitrate"] or max(2, round(QUALITY_MBPS[s["quality"]] * (fps / 60) ** 0.6))
         if codec != "h264" and not s["bitrate"]:
             mbps = max(2, round(mbps * 0.7))  # HEVC/AV1 look the same at lower bitrates
@@ -136,7 +163,10 @@ class SourceRunner:
             key, _, val = line.partition("=")
             h = self.health
             try:
-                if key == "fps":
+                if key == "frame":
+                    h["frames"] = int(val)
+                    h["frame_at"] = time.time()
+                elif key == "fps":
                     h["fps"] = float(val)
                 elif key == "speed" and val.endswith("x"):
                     h["speed"] = float(val[:-1] or 0)
@@ -186,10 +216,24 @@ class SourceRunner:
                 self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                              stderr=logf, **no_window())
                 threading.Thread(target=self._read_progress, args=(self.proc,), daemon=True).start()
-                self.started_at = time.time()
-                self.state, self.detail = "recording", ""
+                launched = time.time()
+                self.state, self.detail = "starting", "Waiting for the first frames"
+                stall = None
                 while self.proc.poll() is None and not self._stop.wait(0.5):
-                    if time.time() - self.started_at > 20:
+                    h = self.health
+                    if self.state == "starting":
+                        if h.get("frames", 0) > 0:  # only "recording" once real frames come out of the encoder
+                            self.started_at = time.time()
+                            self.state, self.detail = "recording", ""
+                        elif time.time() - launched > 15:
+                            stall = "No picture arrived from the capture in 15 seconds"
+                    elif time.time() - h.get("frame_at", time.time()) > 10:
+                        stall = "The capture stopped delivering frames"
+                    if stall:
+                        log.warning("%s: %s; restarting it", self.spec.id, stall)
+                        self.proc.terminate()
+                        break
+                    if self.started_at and time.time() - self.started_at > 20:
                         backoff = 2
             finally:
                 for sink in sinks:
@@ -198,10 +242,13 @@ class SourceRunner:
             if self._stop.is_set():
                 break
             self.started_at = None
-            tail = (self.dir / "ffmpeg.log").read_text(errors="ignore").strip().splitlines()[-3:]
-            log.warning("%s stopped (%s): %s", self.spec.id, self.proc.returncode, " | ".join(tail))
+            text = (self.dir / "ffmpeg.log").read_text(errors="ignore")
+            tail = text.strip().splitlines()[-3:]
+            log.warning("%s stopped (%s): %s", self.spec.id, self.proc.returncode, " | ".join(tail) or stall)
             self.state = "error"
-            self.detail = tail[-1] if tail else "FFmpeg stopped"
+            self.detail = stall or explain_ffmpeg_error(text, self.encoder)
+            if not stall and ENCODER_FAILURE.search(text) and self.encoder != "x264":
+                self.rec.encoder_failed(self.encoder, self.detail)
             if self.spec.kind == "window":
                 self.detail = f"{self.spec.label} closed - waiting for it"
             self.rec.app.emit("health", {"source": self.spec.label, "text": f"Recording of {self.spec.label} stopped: "
@@ -389,6 +436,19 @@ class Recorder:
         self._lock = threading.Lock()
         self._saving = threading.Lock()
         self._queue = []
+        self.failed_encoders = set()   # encoders that wouldn't start this session; skipped until settings change
+
+    def encoder_failed(self, enc, detail):
+        """A GPU encoder wouldn't start: record with the next working one and tell the user (never silently)."""
+        if enc in self.failed_encoders:
+            return
+        self.failed_encoders.add(enc)
+        nxt, _ = self.ff.pick_encoder(self.settings["encoder"], self.settings["codec"], avoid=self.failed_encoders)
+        names = {k: v["label"] for k, v in ffmpeg_tools.VENDORS.items()}
+        log.warning("encoder %s failed (%s); switching to %s", enc, detail, nxt)
+        self.app.notify("warning", f"Switched to {names.get(nxt, nxt)}",
+                        f"{names.get(enc, enc)} wouldn't start, so Waver is recording with {names.get(nxt, nxt)} for now. "
+                        "Test my recording in Capture setup shows details.")
 
     @property
     def running(self):
@@ -408,6 +468,7 @@ class Recorder:
         with self._lock:
             if self.runners or not self.ff.ok:
                 return
+            self.failed_encoders = set()
             if IS_WIN:
                 self.audio_sources = audio.build_sources(self.settings)
             else:

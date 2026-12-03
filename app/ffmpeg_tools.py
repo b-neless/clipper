@@ -88,36 +88,40 @@ class FFmpeg:
 
     # ------------------------------------------------------------ encoders
     def detect_encoders(self, codec="h264", cache=None):
-        """Try each encoder with a real screen capture to see which ones work on this PC."""
+        """Try each encoder for real (20 frames) to see which ones work on this PC."""
         if cache and cache.get("ffmpeg") == self.path and cache.get("version") == self.version \
-                and codec in cache.get("working", {}):
+                and cache.get("method") == 2 and codec in cache.get("working", {}):
             self.working[codec] = cache["working"][codec]
             return self.working[codec]
         found = {}
-        if not IS_WIN:
-            if self.has_encoder(VENDORS["x264"][codec]):
-                found["x264"] = "download"
-        else:
-            src = ["-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=30"]
-            for key in ORDER:
-                if not self.has_encoder(VENDORS[key][codec]):
-                    continue
-                for mode in (["direct", "download"] if key == "nvenc" else ["download"]):
-                    vf = [] if mode == "direct" else ["-vf", "hwdownload,format=bgra,format=nv12"]
-                    cmd = [self.path, "-hide_banner", "-loglevel", "error", *src, *vf, *codec_args(key, codec),
-                           "-b:v", "10M", "-frames:v", "20", "-f", "null", "-"]
-                    try:
-                        if run(cmd, timeout=30).returncode == 0:
-                            found[key] = mode
-                            break
-                    except subprocess.TimeoutExpired:
-                        pass
+        # 1. Can each encoder start at all? Test with generated frames, so a capture problem
+        #    (no GPU access, locked screen, remote desktop) can't hide a working encoder.
+        test = ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30", "-vf", "format=nv12"]
+        for key in (ORDER if IS_WIN else ["x264"]):
+            if not self.has_encoder(VENDORS[key][codec]):
+                continue
+            cmd = [self.path, "-hide_banner", "-loglevel", "error", *test, *codec_args(key, codec),
+                   "-b:v", "10M", "-frames:v", "20", "-f", "null", "-"]
+            try:
+                if run(cmd, timeout=30).returncode == 0:
+                    found[key] = "download"
+            except subprocess.TimeoutExpired:
+                pass
+        # 2. NVENC can take captured frames straight from the GPU (no copy). Only possible when capture works.
+        if IS_WIN and "nvenc" in found:
+            cmd = [self.path, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=30",
+                   *codec_args("nvenc", codec), "-b:v", "10M", "-frames:v", "20", "-f", "null", "-"]
+            try:
+                if run(cmd, timeout=30).returncode == 0:
+                    found["nvenc"] = "direct"
+            except subprocess.TimeoutExpired:
+                pass
         self.working[codec] = found
         log.info("working %s encoders: %s", codec, found)
         return found
 
-    def pick_encoder(self, preference="auto", codec="h264"):
-        working = self.working.get(codec) or {}
+    def pick_encoder(self, preference="auto", codec="h264", avoid=()):
+        working = {k: v for k, v in (self.working.get(codec) or {}).items() if k not in avoid}
         if preference in working:
             return preference, working[preference]
         for key in ORDER:
