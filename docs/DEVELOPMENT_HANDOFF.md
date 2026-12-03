@@ -54,4 +54,7 @@ python clipper.py --app --self-test out.json   # same checks the release build r
 - Encoder tests must not depend on screen capture. On a PC where `ddagrab` fails, testing encoders with it left no encoder at all. Test with `testsrc2` and only use `ddagrab` for the NVENC zero-copy check.
 - FFmpeg can sit "running" without producing frames. Only frames from `-progress` count as recording.
 - In a frozen build `sys.executable` is `Waver.exe`, not Python. Restart and helper launches go through `_launch_command`.
+- Never close Waver from the installer with `taskkill /T /IM Waver.exe`: an update installer is a child of Waver, so it kills itself. Stop processes by install path instead.
+- The replay buffer lives in per-run folders. Anything that looks for pieces must look under `waver_buffer/<source>/g*/`, not directly in the source folder.
+- A real user's `%APPDATA%\Waver\waver.log` plus `Videos\Waver\.waver\library.json` (clip durations) is usually enough to diagnose capture problems.
 - The JS globals are shared across files: a new top-level function in `pages.js` can silently replace one in `shell.js` (this broke the recording pill once).

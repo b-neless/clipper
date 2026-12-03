@@ -36,7 +36,7 @@ api("record", on=False); wait(lambda: "recording_saved" in events, 60)
 recs = [e for e in api("library")["items"] if e["kind"] == "recording"]
 print("recordings:", [(r["source"], r["duration"], len(r["markers"])) for r in recs])
 # crash recovery: fake an orphaned .ts
-seg = sorted((app.recorder.buffer_dir / "screen-0").glob("seg*.ts"))[:3]
+seg = sorted((app.recorder.buffer_dir / "screen-0").rglob("seg*.ts"))[:3]  # pieces live in per-run folders
 orphan = app.library.meta / "recording" / "deadbeef-screen-0-1.ts"
 with open(orphan, "wb") as f:
     for s in seg: f.write(s.read_bytes())

@@ -22,6 +22,7 @@ Every item has one status:
 | FFmpeg download pinned and SHA-256 checked at build time | Tested (runner) | `packaging/get-ffmpeg.ps1` fails the build on a hash mismatch |
 | Waver logo as app, taskbar, tray, installer and window icon | Functional | Built into the exe and installer; window/taskbar icon on a real desktop not yet seen |
 | Closing older running copies (Waver or Clipper, any version) on launch | Functional | Second launch closed the first in preview; the process scan and kill paths are Windows code that hasn't run on a real desktop |
+| Update from a running Waver (installer closes only the install folder's programs; progress; serialised downloads) | Functional | Bug found from a real user's log (the installer closed itself). Runner result: see the update-test annotation of build 2.1.7 or later |
 | Updates from GitHub releases with SHA-256 check | Functional | Downloaded and verified v2.1.1 from the real release; the silent install-and-relaunch step hasn't run on a real PC |
 | Repair Waver | Functional | Same path as updates with `force` |
 | Self-test (`Waver.exe --self-test`) | Tested (runner) | Runs on every build |
@@ -34,6 +35,8 @@ Every item has one status:
 | Item | Status | Evidence |
 |---|---|---|
 | Replay buffer, clips, long clips, post-roll, recordings, bookmarks, screenshots, crash recovery | Functional | `tests/backend_test.py` |
+| Buffer kept across capture restarts (joined runs) | Functional | Preview: FFmpeg killed mid-buffer, settings change with the same format, format change, fresh start; joined clip decodes with 0 errors, 3 audio tracks, no timestamp gaps |
+| Resizing on the graphics card (NVENC + scale_d3d11), tested at start-up | Functional | Filter present in the bundled FFmpeg; real result only on a PC with an NVIDIA GPU (the runner has none) |
 | Clips always the chosen length; clip length changes keep the buffer | Functional | Preview test: 20 s clip pressed after 6 s saved 20.2 s; length change kept the same FFmpeg run |
 | Frame-confirmed recording state, stall watchdog, plain-language FFmpeg errors | Tested (runner) | The runner's doctor shows the plain-language GPU message instead of "Unknown error occurred" |
 | Screen capture with Desktop Duplication (`ddagrab`) | Blocked | Needs a PC with a graphics card; fails on the GPU-less runner as expected |

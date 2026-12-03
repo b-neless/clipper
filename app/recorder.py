@@ -76,10 +76,16 @@ class SourceRunner:
 
     def __init__(self, rec, spec):
         self.rec, self.spec = rec, spec
-        self.dir = rec.buffer_dir / spec.id
+        # Every FFmpeg run of this source writes into its own folder (root/g00001, g00002, ...). A restart (a
+        # glitch, a game switching to full screen, a settings change) starts a new folder instead of wiping the
+        # buffer, and a clip can reach back into earlier runs that have the same picture and audio format.
+        self.root = rec.buffer_dir / spec.id
+        self.generation = max((g for g, _ in self._generations()), default=0)
+        self.dir = self.root / f"g{self.generation:05d}"
+        self.signature = None
+        self.prior = 0.0  # seconds of usable footage from earlier runs still on disk
         self.state, self.detail = "starting", ""
         self.started_at = None
-        self.generation = 0
         self.proc = None
         self.health = {}
         self.encoder = ""
@@ -136,13 +142,22 @@ class SourceRunner:
         mbps = s["bitrate"] or max(2, round(QUALITY_MBPS[s["quality"]] * (fps / 60) ** 0.6))
         if codec != "h264" and not s["bitrate"]:
             mbps = max(2, round(mbps * 0.7))  # HEVC/AV1 look the same at lower bitrates
-        filters = []
-        if hw and (mode != "direct" or cpu_scale_h):
-            filters.append("hwdownload,format=bgra")
-        if cpu_scale_h:
-            filters.append(f"scale=-2:'min({cpu_scale_h},ih)':flags=bilinear")
-        if filters or not hw:
-            filters.append("format=nv12")
+        filters, resize = [], None
+        size = self.rec.screen_size(self.spec.index) if hw and self.spec.kind == "screen" else None
+        if cpu_scale_h and size and size[1] <= cpu_scale_h:
+            cpu_scale_h = None  # the screen is already that size or smaller: nothing to resize
+        if hw and mode == "direct" and cpu_scale_h and size and ff.gpu_scale:
+            w, h = ffmpeg_tools.scaled_size(size[0], size[1], cpu_scale_h)
+            filters.append(f"scale_d3d11=width={w}:height={h}:format=nv12")  # resized on the GPU, never leaves it
+            resize = "gpu"
+        else:
+            if hw and (mode != "direct" or cpu_scale_h):
+                filters.append("hwdownload,format=bgra")
+            if cpu_scale_h:
+                filters.append(f"scale=-2:'min({cpu_scale_h},ih)':flags=bilinear")
+                resize = "cpu"
+            if filters or not hw:
+                filters.append("format=nv12")
         cmd = [ff.path, "-hide_banner", "-loglevel", "warning", "-nostdin", "-copyts",
                "-stats_period", "1", "-progress", "pipe:1",
                # video and audio both measured from the same moment t0, so they line up
@@ -172,7 +187,9 @@ class SourceRunner:
                 "-segment_list", str(self.seg_list), "-segment_list_type", "csv", str(self.dir / "seg%06d.ts")]
         self.health = {"encoder": ffmpeg_tools.VENDORS[enc]["label"], "codec": codec, "bitrate_target": mbps,
                        "fps_target": fps, "fps": 0.0, "speed": 0.0, "drop": 0, "dup": 0, "kbps": 0.0, "warnings": [],
-                       "preset": CPU_PRESETS[self.cpu_step] if self.cpu_step is not None else None}
+                       "preset": CPU_PRESETS[self.cpu_step] if self.cpu_step is not None else None,
+                       # "cpu" with a GPU encoder means every frame is copied to the processor to be resized
+                       "resize": resize, "gpu_encoder": mode == "direct" or enc != "x264"}
         self.slow_reports = 0
         return cmd
 
@@ -236,12 +253,15 @@ class SourceRunner:
                 self._stop.wait(3)
                 continue
             source, hw, scale_h = found
-            shutil.rmtree(self.dir, ignore_errors=True)
-            self.dir.mkdir(parents=True, exist_ok=True)
             self.generation += 1
+            self.dir = self.root / f"g{self.generation:05d}"
+            self.dir.mkdir(parents=True, exist_ok=True)
             t0, p0 = time.time(), time.perf_counter()
             sinks = [audio.TrackSink(a, p0) for a in self.rec.audio_sources]
             cmd = self._command(source, hw, scale_h, sinks, t0)
+            self.signature = self._signature(source, cmd)
+            (self.dir / "run.json").write_text(json.dumps({"signature": self.signature, "t0": t0}))
+            self._forget_incompatible()
             log.info("starting %s: %s", self.spec.id, " ".join(cmd))
             logf = open(self.dir / "ffmpeg.log", "wb")
             try:
@@ -309,22 +329,83 @@ class SourceRunner:
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30)
 
+    # ------------------------------------------------------------- runs ("generations")
+    def _generations(self):
+        """[(number, folder)] of this source's FFmpeg runs, oldest first."""
+        out = []
+        try:
+            for p in self.root.iterdir():
+                if p.is_dir() and p.name[:1] == "g" and p.name[1:].isdigit():
+                    out.append((int(p.name[1:]), p))
+        except OSError:
+            pass
+        return sorted(out)
+
+    def _signature(self, source, cmd):
+        """What has to match for two runs to be joined without re-encoding: picture size and format, encoder,
+        frame rate and the audio tracks. Bitrate may differ."""
+        out = cmd[cmd.index("-map"):]
+        skip = {"-b:v", "-maxrate", "-bufsize", "-segment_list"}
+        kept = [a for i, a in enumerate(out) if a not in skip and (i == 0 or out[i - 1] not in skip)]
+        kept = [a for a in kept if not a.endswith(".ts") and not a.endswith(".csv")]
+        return json.dumps({"source": source if isinstance(source, str) else " ".join(source),
+                           "out": kept, "tracks": [a.name for a in self.rec.audio_sources]}, sort_keys=True)
+
+    @staticmethod
+    def _run_signature(folder):
+        try:
+            return json.loads((folder / "run.json").read_text())["signature"]
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def _forget_incompatible(self):
+        """Earlier runs in another format (resolution, encoder, tracks changed) can't be joined: delete them."""
+        for _, folder in self._generations():
+            if folder != self.dir and (self._run_signature(folder) != self.signature or not self._finished(folder)):
+                shutil.rmtree(folder, ignore_errors=True)  # other format, or a run that never got going
+        self.prior = self._prior_seconds()
+
+    def _prior_seconds(self):
+        n = 0
+        for _, folder in self._generations():
+            if folder != self.dir:
+                n += len(self._finished(folder))
+        return n * SEGMENT_SECONDS
+
+    @staticmethod
+    def _finished(folder):
+        """Pieces FFmpeg finished in a run folder, oldest first (only ones still on disk)."""
+        try:
+            lines = (folder / "segments.csv").read_text(errors="ignore").splitlines()
+        except OSError:
+            return []
+        names = [ln.split(",")[0] for ln in lines if ln.count(",") == 2 and ln[-1:].isdigit()]
+        return [n for n in names if (folder / n).exists()]
+
     def keep_seconds(self):
         """How much recording to keep on disk: the longest clip plus the after-key seconds, with room to spare."""
         s = self.rec.settings
         return max(s["clip_seconds"], s["clip_long_seconds"]) + s["post_roll"] + 20
 
     def _trim_buffer(self):
+        """Delete the oldest pieces (across runs) beyond what the longest clip needs, oldest first."""
         keep = math.ceil(self.keep_seconds() / SEGMENT_SECONDS) + 2
-        try:
-            pieces = sorted(p for p in self.dir.glob("seg*.ts"))
-        except OSError:
-            return
+        gens = self._generations()
+        pieces = []
+        for _, folder in gens:
+            try:
+                pieces += sorted(folder.glob("seg*.ts"))
+            except OSError:
+                pass
         for old in pieces[:-keep]:
             try:
                 old.unlink()
             except OSError:
                 pass  # still open somewhere (a recording copying it): next pass gets it
+        for _, folder in gens:  # earlier runs with nothing left
+            if folder != self.dir and not any(folder.glob("seg*.ts")):
+                shutil.rmtree(folder, ignore_errors=True)
+        self.prior = self._prior_seconds()
 
     def _should_lighten(self):
         """Early in a session only, so a buffer the player may want is never thrown away for this."""
@@ -338,7 +419,7 @@ class SourceRunner:
 
     def settled(self):
         """Recording long enough for its numbers to mean something (used by the Recording Doctor)."""
-        if self.state != "recording" or self.buffered_seconds() < 4:
+        if self.state != "recording" or not self.started_at or time.time() - self.started_at < 4:
             return False
         if self.cpu_step is None or self.cpu_step >= len(CPU_PRESETS) - 1:
             return True
@@ -346,10 +427,10 @@ class SourceRunner:
 
     def buffered_seconds(self):
         """Seconds of this source that a clip could include right now."""
-        if self.state != "recording" or not self.started_at:
-            return 0
         s = self.rec.settings
-        return min(time.time() - self.started_at, max(s["clip_seconds"], s["clip_long_seconds"]) + s["post_roll"])
+        cap = max(s["clip_seconds"], s["clip_long_seconds"]) + s["post_roll"]
+        current = time.time() - self.started_at if self.state == "recording" and self.started_at else 0
+        return min(cap, self.prior + current)
 
     def measured_kbps(self):
         """Real bitrate from the newest finished pieces on disk (the segment muxer reports none)."""
@@ -381,28 +462,78 @@ class SourceRunner:
         return size, [ln.split(",")[0] for ln in lines if ln.count(",") == 2 and ln[-1:].isdigit()]
 
     def snapshot(self, seconds, out_ts):
-        """Copy the newest `seconds` of recording into one .ts file. False if nothing to save."""
-        if self.state != "recording":
-            return False
-        size, names = self.read_list()
-        deadline = time.time() + SEGMENT_SECONDS * 2.5 + 1
-        while time.time() < deadline:  # include the piece being recorded right now
-            time.sleep(0.05)
-            new_size, new_names = self.read_list()
-            if new_size > size:
-                names = new_names
+        """Copy the newest `seconds` of recording into one .ts file. False if nothing to save.
+
+        Reaches back into earlier FFmpeg runs of the same format when the current run is shorter than asked,
+        so a capture restart doesn't cost the player their clip.
+        """
+        need = math.ceil(seconds / SEGMENT_SECONDS)
+        names = []
+        if self.state == "recording":
+            size, names = self.read_list()
+            deadline = time.time() + SEGMENT_SECONDS * 2.5 + 1
+            while time.time() < deadline:  # include the piece being recorded right now
+                time.sleep(0.05)
+                new_size, new_names = self.read_list()
+                if new_size > size:
+                    names = new_names
+                    break
+        current = self.dir if self.state == "recording" else None
+        gens = self._generations()
+        # Between a restart and the new run starting there's no current format yet: use the newest run's.
+        ref = self.signature or next((self._run_signature(f) for _, f in reversed(gens) if self._finished(f)), None)
+        parts = []
+        if current:
+            parts.append((current, [n for n in names[-need:] if (current / n).exists()]))
+        left = need - sum(len(n) for _, n in parts)
+        for _, folder in reversed(gens):
+            if left <= 0:
                 break
-        names = [n for n in names[-math.ceil(seconds / SEGMENT_SECONDS):] if (self.dir / n).exists()]
-        if not names:
+            if folder == current or self._run_signature(folder) != ref:
+                continue
+            take = self._finished(folder)[-left:]
+            if take:
+                parts.insert(0, (folder, take))
+                left -= len(take)
+        parts = [(f, n) for f, n in parts if n]
+        if not parts:
             return False
-        with open(out_ts, "wb") as dst:
+        if len(parts) == 1:
+            self._join_bytes(parts[0][0], parts[0][1], out_ts)
+            return out_ts.exists() and out_ts.stat().st_size > 0
+        # Several runs: each run's pieces join byte for byte, then FFmpeg's concat joins the runs and lines up
+        # their timestamps (each run counts time from its own start).
+        tmp = []
+        try:
+            for i, (folder, take) in enumerate(parts):
+                p = out_ts.with_name(f"{out_ts.stem}-run{i}.ts")
+                self._join_bytes(folder, take, p)
+                tmp.append(p)
+            lst = out_ts.with_name(f"{out_ts.stem}-runs.txt")
+            lst.write_text("".join("file '%s'\n" % str(p).replace("'", "'\\''") for p in tmp), encoding="utf-8")
+            tmp.append(lst)
+            r = run([self.rec.ff.path, "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
+                     "-i", str(lst), "-map", "0", "-c", "copy", "-f", "mpegts", str(out_ts)], timeout=600)
+            if r.returncode != 0 or not out_ts.exists() or out_ts.stat().st_size == 0:
+                log.warning("%s: joining runs failed (%s); saving the newest run only", self.spec.id,
+                            r.stderr.decode(errors="ignore").strip()[-300:])
+                self._join_bytes(parts[-1][0], parts[-1][1], out_ts)
+            else:
+                log.info("%s: clip joined across %d capture runs", self.spec.id, len(parts))
+        finally:
+            for p in tmp:
+                p.unlink(missing_ok=True)
+        return out_ts.exists() and out_ts.stat().st_size > 0
+
+    @staticmethod
+    def _join_bytes(folder, names, out):
+        with open(out, "wb") as dst:
             for name in names:
                 try:
-                    with open(self.dir / name, "rb") as src:
+                    with open(folder / name, "rb") as src:
                         shutil.copyfileobj(src, dst)
                 except FileNotFoundError:
                     pass
-        return out_ts.stat().st_size > 0
 
 
 class Recording:
@@ -545,6 +676,13 @@ class Recorder:
                         "A GPU encoder or a lower resolution avoids this.")
         return True
 
+    def screen_size(self, index):
+        """(width, height) of a screen as Waver last measured it, or None."""
+        for sc in self.app.screens or []:
+            if sc["index"] == index and sc.get("width"):
+                return sc["width"], sc["height"]
+        return None
+
     def compat_rect(self, index):
         if index not in self.compat_screens:
             return None
@@ -589,10 +727,12 @@ class Recorder:
             specs.append(VideoSpec("window", name or w["exe"], exe=w["exe"], title=w["title"]))
         return specs
 
-    def start(self):
+    def start(self, keep_buffer=False):
         with self._lock:
             if self.runners or not self.ff.ok:
                 return
+            if not keep_buffer:  # a fresh start: nothing from an earlier session (or a crash) belongs in a clip
+                shutil.rmtree(self.buffer_dir, ignore_errors=True)
             self.failed_encoders = set()
             key = (self.settings["encoder"], self.settings["codec"], self.settings["resolution"], self.settings["fps"],
                    len(self.video_specs()))
@@ -611,7 +751,7 @@ class Recorder:
             log.info("recording %d sources, %d audio tracks", len(self.runners), len(self.audio_sources))
         self.app.emit("status", self.status())
 
-    def stop(self):
+    def stop(self, keep_buffer=False):
         if self.filling:  # a clip is recording its remaining seconds: save it with what's there first
             self._save_now.set()
             if self._saving.acquire(timeout=30):
@@ -627,14 +767,16 @@ class Recorder:
                 r.join()
             for a in sources:
                 a.stop()
-        shutil.rmtree(self.buffer_dir, ignore_errors=True)
+        if not keep_buffer:
+            shutil.rmtree(self.buffer_dir, ignore_errors=True)
         self.app.emit("status", self.status())
 
     def restart(self):
+        """Apply new capture settings. Footage already recorded stays usable if the format didn't change."""
         was_running = self.running
-        self.stop()
+        self.stop(keep_buffer=True)
         if was_running:
-            self.start()
+            self.start(keep_buffer=True)
 
     def status(self):
         rec = self.recording

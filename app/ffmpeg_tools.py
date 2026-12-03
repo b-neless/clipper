@@ -52,7 +52,8 @@ class FFmpeg:
         self.path = find_ffmpeg()
         self.probe_path = None
         self.version = ""
-        self.has_ddagrab = self.has_gfxcapture = False
+        self.has_ddagrab = self.has_gfxcapture = self.has_scale_d3d11 = False
+        self.gpu_scale = False      # resizing captured frames on the graphics card works on this PC (tested)
         self.built = set()          # encoder names compiled into this FFmpeg
         self.working = {}           # codec -> {vendor: "direct" | "download"}
         if not self.path:
@@ -66,6 +67,7 @@ class FFmpeg:
             filters = run([self.path, "-hide_banner", "-filters"], timeout=10).stdout.decode(errors="ignore")
             self.has_ddagrab = " ddagrab " in filters
             self.has_gfxcapture = " gfxcapture " in filters
+            self.has_scale_d3d11 = " scale_d3d11 " in filters
             enc = run([self.path, "-hide_banner", "-encoders"], timeout=10).stdout.decode(errors="ignore")
             self.built = {name for name in re.findall(r"^\s*[VAS][\w.]{5}\s+(\S+)", enc, re.M)}
         except Exception:
@@ -81,6 +83,7 @@ class FFmpeg:
     def info(self):
         return {"found": self.ok, "path": self.path, "version": self.version,
                 "screens": self.has_ddagrab or not IS_WIN, "windows": self.has_gfxcapture or not IS_WIN,
+                "gpu_scale": self.gpu_scale,
                 "encoders": {codec: [{"id": k, "label": VENDORS[k]["label"], "mode": v} for k, v in vendors.items()]
                              for codec, vendors in self.working.items()},
                 "formats": {"webm": self.has_encoder("libvpx-vp9"), "mp3": self.has_encoder("libmp3lame"),
@@ -90,8 +93,9 @@ class FFmpeg:
     def detect_encoders(self, codec="h264", cache=None):
         """Try each encoder for real (20 frames) to see which ones work on this PC."""
         if cache and cache.get("ffmpeg") == self.path and cache.get("version") == self.version \
-                and cache.get("method") == 2 and codec in cache.get("working", {}):
+                and cache.get("method") == 3 and codec in cache.get("working", {}):
             self.working[codec] = cache["working"][codec]
+            self.gpu_scale = bool(cache.get("gpu_scale"))
             return self.working[codec]
         found = {}
         # 1. Can each encoder start at all? Test with generated frames, so a capture problem
@@ -116,6 +120,20 @@ class FFmpeg:
                     found["nvenc"] = "direct"
             except subprocess.TimeoutExpired:
                 pass
+        # 3. Can the graphics card also resize those frames (a 1440p screen recorded at 1080p)? Otherwise every
+        #    frame has to be copied to the processor and back, which makes games stutter.
+        if IS_WIN and found.get("nvenc") == "direct" and self.has_scale_d3d11 and codec == "h264":
+            cmd = [self.path, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=30",
+                   "-vf", "scale_d3d11=width=1280:height=720:format=nv12", *codec_args("nvenc", codec),
+                   "-b:v", "10M", "-frames:v", "20", "-f", "null", "-"]
+            try:
+                r = run(cmd, timeout=30)
+                self.gpu_scale = r.returncode == 0
+                if not self.gpu_scale:
+                    log.info("GPU resizing unavailable: %s", r.stderr.decode(errors="ignore").strip()[-300:])
+            except subprocess.TimeoutExpired:
+                self.gpu_scale = False
+            log.info("resize on the graphics card: %s", "works" if self.gpu_scale else "not available")
         self.working[codec] = found
         log.info("working %s encoders: %s", codec, found)
         return found

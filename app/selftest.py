@@ -61,6 +61,7 @@ def checks(ff=None, encode=True):
     if IS_WIN:
         _check(results, "Screen capture (Desktop Duplication)", ff.has_ddagrab, "ddagrab", "Repair Waver")
         _check(results, "Window capture (Windows.Graphics.Capture)", ff.has_gfxcapture, "gfxcapture", "Repair Waver")
+        _check(results, "Resizing on the graphics card", ff.has_scale_d3d11, "scale_d3d11", "Repair Waver")
     _check(results, "Software encoder (x264)", "libx264" in ff.built, "libx264", "Repair Waver")
     if encode:
         _encode_test(results, ff)

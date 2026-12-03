@@ -14,8 +14,10 @@ import io
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import zipfile
@@ -197,8 +199,20 @@ def _sha256(path):
     return h.hexdigest()
 
 
+_download_lock = threading.Lock()
+
+
 def download_release(progress=None, force=False):
-    """Download the newest installer and verify it against the published SHA-256. Returns pending info."""
+    """Download the newest installer and verify it against the published SHA-256. Returns pending info.
+
+    One download at a time: the background check and an Update click used to download into the same file
+    together and fail with "being used by another process".
+    """
+    with _download_lock:
+        return _download_release(progress, force)
+
+
+def _download_release(progress, force):
     rel = latest_release()
     if rel["build"] <= BUILD and not force:
         return None
@@ -248,6 +262,15 @@ def launch_installer(info, relaunch=True):
     flags = 0x00000008 | 0x00000200 if IS_WIN else 0  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(args, close_fds=True, creationflags=flags)
     log.info("installer started for %s", info["version"])
+
+
+def install_test(installer):
+    """Release-build check: start a given installer exactly the way an update does, from a running Waver."""
+    UPDATES.mkdir(parents=True, exist_ok=True)
+    target = UPDATES / "Waver-Setup-test.exe"
+    shutil.copyfile(installer, target)
+    info = {"file": target.name, "build": BUILD, "version": "test", "sha256": _sha256(target), "attempts": 0}
+    launch_installer(info, relaunch=False)
 
 
 def startup_install():

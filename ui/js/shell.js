@@ -80,6 +80,23 @@ function savingToast(data) {
     tick();
   } else if (data.post_roll) toast(`Saving in ${data.post_roll}s`, `Keeping the next ${data.post_roll} seconds too.`, { kind: "info", ms: data.post_roll * 1000 });
 }
+/* Update: one toast that follows the download and install, so pressing Update never looks like nothing happened. */
+let updToast = null;
+function startUpdate() {
+  if (S.updating) return;
+  api("apply_update").then((r) => { if (r === "busy") toast("Already updating", "Waver is downloading the update.", { kind: "info" }); }).catch(errorToast);
+}
+function updateProgress(d) {
+  S.updating = d.stage === "download" || d.stage === "install";
+  const pct = d.total ? Math.floor((d.done / d.total) * 100) : 0;
+  const text = d.stage === "download" ? (d.total ? `Downloading ${pct}% of ${fmtBytes(d.total)}` : "Starting the download")
+    : d.stage === "install" ? `Installing ${d.version || ""}. Waver closes for a few seconds and opens again by itself.` : "";
+  if (S.updating) {
+    if (!updToast || !updToast.el.isConnected) updToast = toast("Updating Waver", text, { kind: "info", ms: 600000 });
+    updToast.sub.textContent = text;
+  } else if (updToast) { updToast.dismiss(); updToast = null; }
+  document.querySelectorAll("[data-update-btn]").forEach((b) => { b.disabled = S.updating; b.textContent = S.updating ? (d.stage === "install" ? "Installing..." : `Downloading ${pct}%`) : b.dataset.label; });
+}
 function flashPill() { const p = $("#rec-pill"); p.classList.remove("flash"); void p.offsetWidth; p.classList.add("flash"); setTimeout(() => p.classList.remove("flash"), 800); }
 function captureMenu(x, y) {
   const st = S.status || {}, hk = S.state?.settings.hotkeys || {};
@@ -237,7 +254,8 @@ function connect() {
     else if (event === "recording_saved") { loadLibrary(data.entries.map((x) => x.id)); toast("Recording saved", `${data.entries.length} video${data.entries.length > 1 ? "s" : ""} in Recordings`, { thumb: `${BASE}thumb/${data.entries[0].id}.jpg?t=${Date.now()}`, actions: [{ label: "Open", primary: true, run: () => openEditor(data.entries[0].id) }] }); }
     else if (event === "export") bus.emit("export", data);
     else if (event === "window") bus.emit("window", data);
-    else if (event === "update") { S.state.update = data; if (data.ready || !S.state.app.installed) toast(`Waver ${data.latest || ""} is ready`, data.message, { kind: "info", ms: 12000, actions: [{ label: "Restart to update", primary: true, run: () => api("apply_update").catch(errorToast) }] }); }
+    else if (event === "update") { S.state.update = data; if (data.ready || !S.state.app.installed) toast(`Waver ${data.latest || ""} is ready`, data.message, { kind: "info", ms: 12000, actions: [{ label: "Restart to update", primary: true, run: () => startUpdate().catch(errorToast) }] }); }
+    else if (event === "update_progress") updateProgress(data);
     else if (event === "notify") { S.notes.push({ ...data, seen: false }); renderBell(); toast(data.title, data.text, { kind: data.kind === "error" ? "error" : "info" }); }
     else if (event === "health") { const now = Date.now(); if (!S.lastHealth || now - S.lastHealth > 15000) { S.lastHealth = now; toast("Recording problem", data.text, { kind: "error", ms: 8000 }); } }
   };

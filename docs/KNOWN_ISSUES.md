@@ -21,8 +21,11 @@ With CPU encoding, Waver steps down to a lighter preset by itself in the first m
 - **Logo rights.** The wave logo was supplied by the owner. Confirm you hold the rights to it (or that it's original) before selling or widely distributing Waver.
 - **FFmpeg is GPL.** The installer ships a GPL build of FFmpeg (BtbN, pinned in `packaging/ffmpeg.lock.json`). Distributing it means following the GPL: the licence and a source link are in `ffmpeg\LICENSE.txt` and `ffmpeg\SOURCE.json` inside the install folder, and in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md). A closed-source commercial Waver would need an LGPL FFmpeg build instead, which drops libx264 (CPU encoding would then need another encoder).
 
-## Some settings changes restart capture
-Changing frame rate, quality, resolution, encoder, screens, windows or audio tracks restarts capture, which empties the replay buffer. Clips pressed right after still come out full length (Waver records the rest after the key press), but they contain less from before the press. Clip length and post-roll changes don't restart anything.
+## Changing the recording format starts the buffer again
+Capture restarts keep what's already recorded, but footage in a different format can't be joined into one clip without re-encoding. So changing resolution, frame rate, encoder, codec or which audio tracks are recorded starts the buffer from zero (clips right after still come out full length, recorded partly after the key press). Changing bitrate, quality, microphone or clip length keeps everything. A window that's resized or reopened also counts as a new format.
+
+## Resizing on the graphics card is NVIDIA-only for now
+With NVIDIA, a screen recorded smaller than it is gets resized on the graphics card. With AMD, Intel and the CPU encoder, resizing still happens on the processor, which costs performance. Capture setup says when that's happening and offers full resolution instead.
 
 ## Other limits
 - **The custom title bar (Settings → Labs) is experimental.** It hasn't been tested on Windows. The default uses the native title bar tinted to match.

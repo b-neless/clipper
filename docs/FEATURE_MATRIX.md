@@ -12,6 +12,8 @@ How each feature was checked:
 | Replay buffer, 1-second pieces, configurable length (5 s – 10 min + custom up to 30 min) | recorder.py | Auto |
 | Clips always the chosen length (records the rest after the key when the buffer is short), Save now, setting to turn it off | recorder.py, shell.js | Auto: a 20 s clip pressed 6 s after start saved 20.2 s; Save now and the off setting checked |
 | Changing clip length keeps the buffer (no capture restart) | recorder.py, settings.py | Auto (same FFmpeg run before and after) |
+| Buffer survives capture restarts; clips join runs of the same format | recorder.py | Auto (forced FFmpeg kill and settings restarts) |
+| Resize on the graphics card for NVENC; no resize when the screen is already that size; warning when the CPU resizes | ffmpeg_tools.py, recorder.py, pages.js | Command building: Auto. On a real NVIDIA PC: unrun |
 | Clip key, long-clip key, post-roll seconds, queued presses | recorder.py, win32.py | Auto (the save path). The global key itself is Windows-only, unrun |
 | Several screens, one video each | recorder.py | Auto (two test sources) |
 | Single app window via `gfxcapture`, wait and re-attach when the app closes | recorder.py | Filter present in the bundled FFmpeg: Windows runner. Capturing a real window: Windows-only, unrun |

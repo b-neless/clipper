@@ -125,6 +125,17 @@ jobs:
           $r = Get-Content installed.json -Raw | ConvertFrom-Json
           if (-not $r.ok) { "::error title=Installed self-test failed::" + (($r.results | Where-Object { -not $_.ok } | ForEach-Object { "$($_.name): $($_.detail)" }) -join '%0A'); exit 1 }
           Write-Host "Installed copy passed: version $($r.version), build $($r.build)"
+          # Update a running Waver exactly the way the Update button does: Waver starts the installer and stays alive
+          # for a few seconds. The marker file only comes back if the installer finishes. (Before this check existed,
+          # the installer closed itself along with Waver and updates never installed.)
+          $marker = "$dir\_internal\app\_build.json"
+          Remove-Item $marker -ErrorAction SilentlyContinue
+          Start-Process "$dir\Waver.exe" -ArgumentList '--update-test', "$PWD\dist-installer\Waver-Setup.exe"
+          $deadline = (Get-Date).AddSeconds(240)
+          while ((Get-Date) -lt $deadline -and -not (Test-Path $marker)) { Start-Sleep 2 }
+          while ((Get-Date) -lt $deadline -and (Get-Process -Name 'Waver-Setup-test', 'Waver-Setup-test.tmp' -ErrorAction SilentlyContinue)) { Start-Sleep 2 }
+          if (-not (Test-Path $marker)) { "::error title=Update from a running Waver failed::The installer started by Waver didn't finish (the update would never install)."; exit 1 }
+          "::notice title=Update test passed::Waver started the installer while running, the installer closed Waver and finished the install."
           Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           Start-Sleep 3
           if (Test-Path "$dir\Waver.exe") { "::error title=Uninstall left Waver.exe behind::"; exit 1 }

@@ -14,8 +14,9 @@ All tests run in **preview mode**. On any OS other than Windows, Waver records F
 `.github/workflows/release.yml` runs on GitHub's `windows-latest` runner (Windows Server 2025, a virtual machine with no graphics card):
 1. `Waver.exe --self-test` on the packaged folder: Python modules, UI files, data folder, bundled FFmpeg and FFprobe versions, the `ddagrab` and `gfxcapture` filters, libx264, then a 2-second encode that is probed and fully decoded. Any failure stops the release.
 2. `Waver.exe --doctor`: boots the whole app headless, runs Smart Setup and the Recording Doctor against real Windows capture and audio, and posts the result. This step is informational, because the runner has no GPU and no microphone.
-3. Builds the installer, installs it silently, runs the self-test again from the installed copy, checks the Start menu shortcut, and uninstalls.
-4. Publishes the release only if all of that passed.
+3. Builds the installer, installs it silently, runs the self-test again from the installed copy and checks the Start menu shortcut.
+4. **Updates a running Waver** the way the Update button does: the installed `Waver.exe --update-test` starts the new installer and stays alive for 5 seconds; a marker file deleted beforehand must come back, proving the installer finished. Then uninstalls.
+5. Publishes the release only if all of that passed.
 
 Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/<sha>/check-runs`, then `gh api repos/b-neless/clipper/check-runs/<id>/annotations`.
 

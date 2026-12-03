@@ -95,6 +95,7 @@ def summary(ff, screens):
         "screens": [{"label": s["label"], "width": s["width"], "height": s["height"]} for s in screens or []],
         "encoders": {codec: sorted(v) for codec, v in ff.working.items()},
         "hardware_encoder": next((k for k in HW_ENCODERS if k in enc), None),
+        "gpu_resize": bool(getattr(ff, "gpu_scale", False)),
     }
 
 
@@ -105,11 +106,18 @@ def recommend(hw):
     tallest = max([s["height"] for s in hw.get("screens", [])] or [1080])
     names = {"nvenc": "NVIDIA NVENC", "amf": "AMD AMF", "qsv": "Intel Quick Sync"}
     if enc:
-        res = "1080" if tallest > 1080 else "native"
+        # Resizing a bigger screen down to 1080p is only light if the graphics card can do it (tested at start-up).
+        # Otherwise every frame goes to the processor and back, which makes games stutter: record native instead.
+        res = "1080" if tallest > 1080 and hw.get("gpu_resize") else "native"
         out = {"encoder": enc, "codec": "h264", "fps": 60, "resolution": res, "quality": "high"}
         reasons.append(f"{names[enc]} passed a real encoding test, so the GPU does the recording work.")
-        reasons.append("1080p at 60 FPS in H.264: sharp, smooth, and plays everywhere (Discord, phones, editors)."
-                       if res == "1080" else "Your screen's own resolution at 60 FPS in H.264, which plays everywhere.")
+        if res == "1080":
+            reasons.append("1080p at 60 FPS in H.264, resized on the graphics card: sharp, smooth, and plays everywhere.")
+        elif tallest > 1080:
+            reasons.append(f"Your screen's own {tallest}p at 60 FPS. Resizing to 1080p would happen on the processor "
+                           "on this PC, which can make games stutter.")
+        else:
+            reasons.append("Your screen's own resolution at 60 FPS in H.264, which plays everywhere.")
     else:
         heavy = hw.get("cores", 1) >= 8
         out = {"encoder": "x264", "codec": "h264", "fps": 30, "resolution": "1080" if heavy else "720", "quality": "medium"}

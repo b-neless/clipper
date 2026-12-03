@@ -381,6 +381,10 @@ def run():
         return self_test(sys.argv[sys.argv.index("--self-test") + 1:])
     if "--doctor" in sys.argv:  # headless Recording Doctor (used by the release build on a Windows runner)
         return _headless_doctor(sys.argv[sys.argv.index("--doctor") + 1:])
+    if "--update-test" in sys.argv:  # release build: run an installer the way the Update button does
+        updater.install_test(sys.argv[sys.argv.index("--update-test") + 1])
+        time.sleep(5)  # stay alive while it starts, like a real Waver shutting down
+        return 0
     if updater.startup_install():  # a verified newer version is waiting: install it, it reopens Waver
         return 0
     try:  # opening Waver replaces any copy that's already running, old versions included

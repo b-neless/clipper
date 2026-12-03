@@ -79,8 +79,8 @@ class App:
                 codecs = {"h264", self.settings["codec"]}
                 for codec in codecs:
                     self.ff.detect_encoders(codec, cache)
-                cache_file.write_text(json.dumps({"ffmpeg": self.ff.path, "version": self.ff.version, "method": 2,
-                                                  "working": self.ff.working}))
+                cache_file.write_text(json.dumps({"ffmpeg": self.ff.path, "version": self.ff.version, "method": 3,
+                                                  "working": self.ff.working, "gpu_scale": self.ff.gpu_scale}))
                 self.setup_message = "Looking for screens..."
                 self.list_screens(refresh=True)
                 valid = [s["index"] for s in self.screens]
@@ -141,19 +141,55 @@ class App:
         return self.update
 
     def apply_update(self):
-        """Install a downloaded update now: Waver closes, the installer runs silently and reopens Waver."""
+        """Download (if needed) and install the newest version: Waver closes, the installer runs silently and
+        reopens Waver. Runs in the background and reports progress with "update_progress" events."""
         if not FROZEN:
             self.request_exit(3)
-            return
+            return "restarting"
         if self.recorder.recording:
             raise ValueError("Finish your recording first. Waver installs updates between recordings.")
-        info = updater.pending()
-        if not info:
-            info = updater.download_release()
-        if not info:
-            raise ValueError("You're already on the newest version")
-        updater.launch_installer(info)
-        threading.Timer(0.2, self.request_exit, args=(0,)).start()
+        if self.recorder.filling:
+            raise ValueError("A clip is still recording its last seconds. Update once it's saved.")
+        if getattr(self, "_updating", False):
+            return "busy"
+        self._updating = True
+
+        def progress(done, total):
+            now = time.time()
+            if now - progress.last > 0.25 or done >= total:
+                progress.last = now
+                self.emit("update_progress", {"stage": "download", "done": done, "total": total})
+        progress.last = 0.0
+
+        def work():
+            try:
+                self.emit("update_progress", {"stage": "download", "done": 0, "total": 0})
+                try:
+                    info = updater.download_release(progress=progress)
+                except Exception as e:
+                    info = updater.pending()  # offline, but a verified installer is already here
+                    if not info:
+                        raise e
+                if not info:
+                    self.emit("update_progress", {"stage": "none"})
+                    self.notify("info", "Waver is up to date", f"You have the newest version ({VERSION}).")
+                    return
+                self.emit("update_progress", {"stage": "install", "version": info.get("version")})
+                log.info("installing %s now (asked from the app)", info.get("version"))
+                updater.launch_installer(info)
+                time.sleep(0.4)
+                self.request_exit(0)
+            except Exception as e:
+                log.warning("update failed: %s", e)
+                self.emit("update_progress", {"stage": "error", "error": str(e)})
+                self.notify("error", "The update didn't download",
+                            f"{e}. Check your internet connection and try again, or download Waver-Setup.exe "
+                            "from the Waver releases page.")
+            finally:
+                self._updating = False
+
+        threading.Thread(target=work, daemon=True, name="update").start()
+        return "started"
 
     def request_exit(self, code=0):
         self.exit_code = code
@@ -802,8 +838,7 @@ class Api:
         return self.save_settings(good)
 
     def apply_update(self):
-        self.app.apply_update()
-        return True
+        return self.app.apply_update()
 
     def check_update(self):
         return self.app.check_update()

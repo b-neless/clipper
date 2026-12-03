@@ -90,10 +90,18 @@ begin
 end;
 
 // Make sure no Waver (or its FFmpeg) still holds files we're about to replace.
+// Only programs running from the install folder are closed. An update is started BY Waver, so closing
+// "Waver.exe and everything it started" (taskkill /T) closed this installer too and the update never happened.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
+  Dir, Cmd: String;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Waver.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Dir := ExpandConstant('{app}') + '\';
+  StringChangeEx(Dir, '''', '''''', True);  // double any quote mark in the path for PowerShell
+  Cmd := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$d = ''' + Dir + '''; ' +
+         'Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) } | ' +
+         'Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500"';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Cmd, '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';
 end;
