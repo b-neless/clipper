@@ -15,7 +15,7 @@ How each feature was checked:
 | Single app window via `gfxcapture`, wait and re-attach when the app closes | recorder.py | Filter present in the bundled FFmpeg: Windows runner. Capturing a real window: Windows-only, unrun |
 | Screen capture via `ddagrab` | ffmpeg_tools.py | Windows runner: fails with a clear message because there's no GPU (expected). Real capture: unrun |
 | Compatibility screen capture via `gdigrab` when `ddagrab` can't get the GPU | recorder.py, core.py, win32.py | Windows runner (2.1.4): recorded 960×720 at 27 FPS with three audio tracks |
-| Encoder speed measured over the last few seconds; lighter CPU preset when it can't keep up | recorder.py | Auto (forced overload) |
+| Encoder speed measured over the last few seconds; lighter CPU preset when it can't keep up | recorder.py | Speed: Windows runner (1.00× at 2.1.5). Step-down: Auto (forced overload) |
 | "Starting" until real frames arrive, stall watchdog, plain-language errors | recorder.py | Auto + Windows runner (error message) |
 | Separate tracks: Game & PC (excludes Discord), Discord, Mic, extra apps | audio.py, wasapi.py | Track layout and sync: Auto (tones). Game & PC process loopback opens: Windows runner. Discord and Mic with real devices: unrun |
 | Silence padding so every track exists and stays in sync | audio.py | Auto |

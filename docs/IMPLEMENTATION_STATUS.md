@@ -36,8 +36,8 @@ Every item has one status:
 | Replay buffer, clips, long clips, post-roll, recordings, bookmarks, screenshots, crash recovery | Functional | `tests/backend_test.py` |
 | Frame-confirmed recording state, stall watchdog, plain-language FFmpeg errors | Tested (runner) | The runner's doctor shows the plain-language GPU message instead of "Unknown error occurred" |
 | Screen capture with Desktop Duplication (`ddagrab`) | Blocked | Needs a PC with a graphics card; fails on the GPU-less runner as expected |
-| Compatibility screen capture (GDI) when Desktop Duplication fails | Tested (runner) | Build 2.1.4: Desktop Duplication failed (no GPU), Waver switched to GDI and the doctor recorded 960×720 at 27 FPS with all three audio tracks |
-| Encoder speed over the last few seconds; automatic lighter CPU preset early in a session | Functional | Forced overload in preview: stepped down once, notified once, then kept up at 0.97–1.00×. Runner result in the latest build's doctor annotation |
+| Compatibility screen capture (GDI) when Desktop Duplication fails | Tested (runner) | Builds 2.1.4–2.1.5: Desktop Duplication failed (no GPU), Waver switched to GDI and the doctor recorded 960×720 at 27–29 FPS with all three audio tracks; 2.1.5 reports "Recording ready" |
+| Encoder speed over the last few seconds; automatic lighter CPU preset early in a session | Tested (runner) for the speed measurement | Runner 2.1.5: 1.00× at 960×720/30 with x264 veryfast, no step-down needed. The step-down itself: forced overload in preview stepped down once, notified once, then kept up at 0.97–1.00× |
 | Window capture (`gfxcapture`) | Functional | Filter present in the bundled FFmpeg; not run against a real game window |
 | Game & PC audio (WASAPI process loopback) | Tested (runner) | Starts and reports "ok" in the runner's doctor |
 | Discord audio split | Functional | Correctly reports "Discord isn't running" on the runner; not run with Discord open |
