@@ -1,0 +1,132 @@
+# Every push to main builds Waver for Windows and publishes it as a GitHub release.
+# Installed copies of Waver see the new release, download Waver-Setup.exe, check its SHA-256 and update themselves.
+name: Build and release Waver
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md", "tests/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      FFMPEG_TAG: autobuild-2026-03-31-13-11
+      FFMPEG_ZIP: ffmpeg-n8.1-7-ga3475e2554-win64-gpl-shared-8.1.zip
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Version number
+        id: ver
+        shell: pwsh
+        run: |
+          $build = [int]$env:GITHUB_RUN_NUMBER
+          $version = "2.1.$build"
+          [ordered]@{ version = $version; build = $build; commit = $env:GITHUB_SHA.Substring(0, 7); repo = $env:GITHUB_REPOSITORY; channel = "stable" } |
+            ConvertTo-Json | Out-File -Encoding utf8NoBOM app/_build.json
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Building Waver $version"
+
+      - name: Install Python packages and PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip 2>&1 | Out-Null
+          python -m pip install -r requirements.txt pyinstaller 2>&1 | Tee-Object -FilePath pip.log
+          if ($LASTEXITCODE -ne 0) { "::error title=pip install failed::" + ((Get-Content pip.log -Tail 25) -join '%0A'); exit 1 }
+
+      - name: Check the Python code compiles
+        run: python -m compileall -q app packaging
+
+      - name: Get FFmpeg (pinned build, checksum verified)
+        shell: pwsh
+        run: |
+          try { ./packaging/get-ffmpeg.ps1 -Tag $env:FFMPEG_TAG -Zip $env:FFMPEG_ZIP -Out staging/ffmpeg }
+          catch { "::error title=FFmpeg download failed::$($_.Exception.Message)"; exit 1 }
+
+      - name: Build Waver.exe
+        shell: pwsh
+        run: |
+          python packaging/make_version_info.py ${{ steps.ver.outputs.version }}
+          pyinstaller packaging/waver.spec --noconfirm --clean --distpath dist --workpath build 2>&1 | Tee-Object -FilePath pyinstaller.log
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path dist/Waver/Waver.exe)) {
+            "::error title=PyInstaller failed::" + ((Get-Content pyinstaller.log -Tail 30) -join '%0A'); exit 1 }
+          $warn = Select-String -Path build/waver/warn-waver.txt -Pattern "missing module named (webview|clr|pystray|pyaudiowpatch|psutil|PIL)" -ErrorAction SilentlyContinue
+          if ($warn) { "::warning title=PyInstaller missing modules::" + (($warn | ForEach-Object Line) -join '%0A') }
+
+      - name: Self-test the packaged app (imports, FFmpeg, test recording)
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse staging/ffmpeg dist/Waver/ffmpeg
+          $p = Start-Process dist/Waver/Waver.exe -ArgumentList '--self-test', "$PWD\selftest.json" -Wait -PassThru
+          if (-not (Test-Path selftest.json)) { "::error title=Self-test didn't run::Waver.exe exited with $($p.ExitCode) and wrote no report"; exit 1 }
+          $r = Get-Content selftest.json -Raw | ConvertFrom-Json
+          $r.results | ForEach-Object { "{0,-45} {1}  {2}" -f $_.name, ($(if ($_.ok) { 'ok' } else { 'FAILED' })), $_.detail }
+          if (-not $r.ok) {
+            "::error title=Self-test failed::" + (($r.results | Where-Object { -not $_.ok } | ForEach-Object { "$($_.name): $($_.detail)" }) -join '%0A'); exit 1 }
+          Remove-Item -Recurse dist/Waver/ffmpeg
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          & $iscc /Qp "/DMyVersion=${{ steps.ver.outputs.version }}" packaging/waver.iss 2>&1 | Tee-Object -FilePath iscc.log
+          if ($LASTEXITCODE -ne 0) { "::error title=Installer build failed::" + ((Get-Content iscc.log -Tail 25) -join '%0A'); exit 1 }
+          $hash = (Get-FileHash dist-installer/Waver-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Waver-Setup.exe" | Out-File -Encoding ascii -NoNewline dist-installer/Waver-Setup.exe.sha256
+          $mb = [math]::Round((Get-Item dist-installer/Waver-Setup.exe).Length / 1MB, 1)
+          Write-Host "Waver-Setup.exe: $mb MB, sha256 $hash"
+
+      - name: Install it, self-test the installed copy, uninstall it
+        shell: pwsh
+        run: |
+          Start-Process dist-installer/Waver-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=desktopicon' -Wait
+          $dir = "$env:LOCALAPPDATA\Programs\Waver"
+          foreach ($f in 'Waver.exe', 'ffmpeg\bin\ffmpeg.exe', 'ffmpeg\bin\ffprobe.exe', 'unins000.exe') {
+            if (-not (Test-Path "$dir\$f")) { "::error title=Install incomplete::$f is missing after installing"; exit 1 } }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Waver.lnk")) { "::error title=No Start menu shortcut::"; exit 1 }
+          $p = Start-Process "$dir\Waver.exe" -ArgumentList '--self-test', "$PWD\installed.json" -Wait -PassThru
+          $r = Get-Content installed.json -Raw | ConvertFrom-Json
+          if (-not $r.ok) { "::error title=Installed self-test failed::" + (($r.results | Where-Object { -not $_.ok } | ForEach-Object { "$($_.name): $($_.detail)" }) -join '%0A'); exit 1 }
+          Write-Host "Installed copy passed: version $($r.version), build $($r.build)"
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 3
+          if (Test-Path "$dir\Waver.exe") { "::error title=Uninstall left Waver.exe behind::"; exit 1 }
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $msg = (git log -1 --pretty=%B).Trim()
+          $notes = "$msg`n`nDownload **Waver-Setup.exe**, open it, and Waver installs and opens. Everything it needs (including FFmpeg) is included.`nInstalled copies update themselves.`n`nSHA-256: $(Get-Content dist-installer/Waver-Setup.exe.sha256)"
+          gh release create "v$v" dist-installer/Waver-Setup.exe dist-installer/Waver-Setup.exe.sha256 --title "Waver $v" --notes "$notes" --target $env:GITHUB_SHA
+
+      - name: Keep the build files for 14 days
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: waver-build-${{ steps.ver.outputs.version }}
+          path: |
+            dist-installer/
+            selftest.json
+            installed.json
+            pyinstaller.log
+            build/waver/warn-waver.txt
+          retention-days: 14
+          if-no-files-found: ignore

@@ -4,3 +4,10 @@ __pycache__/
 ffmpeg/
 *.new
 tests/shots/
+dist/
+build/
+staging/
+dist-installer/
+app/_build.json
+packaging/version_info.txt
+*.log

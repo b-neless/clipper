@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from .util import APP_DIR, IS_WIN, data_dir, no_window
+from .util import APP_DIR, FROZEN, IS_WIN, data_dir, no_window
 
 log = logging.getLogger("bootstrap")
 
@@ -23,7 +23,7 @@ def _missing():
 
 
 def ensure_packages(say=print):
-    if not REQUIREMENTS.exists():
+    if FROZEN or not REQUIREMENTS.exists():  # the installed app already contains everything it needs
         return
     stamp_file = data_dir() / "packages.json"
     digest = hashlib.sha256(REQUIREMENTS.read_bytes()).hexdigest()

@@ -1,0 +1,107 @@
+"""Waver Health: quick checks that everything Waver needs is present and actually works.
+
+Used three ways:
+- `Waver.exe --self-test result.json` in the release workflow, so a broken build is never published;
+- Settings → About & help → Check Waver's health;
+- the first step of Recording Doctor.
+Every check runs the real thing (imports the module, runs FFmpeg, encodes and decodes a test clip).
+"""
+
+import importlib
+import json
+import logging
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from . import BUILD, VERSION
+from .util import FROZEN, IS_WIN, RES_DIR, data_dir, run
+
+log = logging.getLogger("health")
+
+MODULES = [("webview", "App window"), ("psutil", "Performance numbers")]
+if IS_WIN:
+    MODULES += [("pyaudiowpatch", "Microphone capture"), ("pystray", "Tray icon"), ("PIL", "Images and icons")]
+
+
+def _check(results, name, ok, detail="", fix=""):
+    results.append({"name": name, "ok": bool(ok), "detail": str(detail)[:400], "fix": fix})
+    return ok
+
+
+def checks(ff=None, encode=True):
+    from .ffmpeg_tools import FFmpeg
+
+    results = []
+    for mod, label in MODULES:
+        try:
+            importlib.import_module(mod)
+            _check(results, label, True, mod)
+        except Exception as e:
+            if FROZEN:  # the installed app must contain every module
+                _check(results, label, False, f"{mod}: {e}", "Repair Waver")
+            else:       # a source copy works without the optional ones (e.g. opens in the browser)
+                _check(results, label, True, f"{mod} isn't installed in this developer copy (optional)")
+    ui = RES_DIR / "ui"
+    _check(results, "Interface files", (ui / "index.html").exists() and (ui / "js" / "editor.js").exists(), ui, "Repair Waver")
+    try:
+        probe = data_dir() / ".write-test"
+        probe.write_text("ok")
+        probe.unlink()
+        _check(results, "Settings folder can be written", True, data_dir())
+    except OSError as e:
+        _check(results, "Settings folder can be written", False, e, "Check that your user folder isn't read-only")
+    ff = ff or FFmpeg()
+    if not _check(results, "Video engine (FFmpeg)", ff.ok, ff.path or "missing", "Repair Waver"):
+        return results
+    _check(results, "Video engine version", True, ff.version)
+    _check(results, "Media inspector (FFprobe)", bool(ff.probe_path), ff.probe_path or "missing", "Repair Waver")
+    if IS_WIN:
+        _check(results, "Screen capture (Desktop Duplication)", ff.has_ddagrab, "ddagrab", "Repair Waver")
+        _check(results, "Window capture (Windows.Graphics.Capture)", ff.has_gfxcapture, "gfxcapture", "Repair Waver")
+    _check(results, "Software encoder (x264)", "libx264" in ff.built, "libx264", "Repair Waver")
+    if encode:
+        _encode_test(results, ff)
+    return results
+
+
+def _encode_test(results, ff):
+    """Encode 2 s of test picture + tone, then inspect and decode it: proves recording output is playable."""
+    out = Path(tempfile.gettempdir()) / f"waver-health-{os.getpid()}.mp4"
+    started = time.time()
+    r = run([ff.path, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60",
+             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2", "-c:v", "libx264",
+             "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", str(out)], timeout=120)
+    took = time.time() - started
+    if not _check(results, "Test recording encodes", r.returncode == 0 and out.exists(),
+                  r.stderr.decode(errors="ignore")[-300:] or f"{took:.1f}s", "Repair Waver"):
+        return
+    info = ff.probe(out)
+    good = info.get("video") and len(info.get("audio", [])) == 1 and abs(info.get("duration", 0) - 2) < 0.2
+    _check(results, "Test recording plays back", good,
+           f"{info.get('width')}x{info.get('height')}, {info.get('duration', 0):.2f}s, {len(info.get('audio', []))} audio track(s)")
+    d = run([ff.path, "-hide_banner", "-loglevel", "error", "-i", str(out), "-f", "null", "-"], timeout=120)
+    _check(results, "Test recording decodes cleanly", d.returncode == 0, d.stderr.decode(errors="ignore")[-300:] or "no errors")
+    out.unlink(missing_ok=True)
+
+
+def summary(results):
+    bad = [r for r in results if not r["ok"]]
+    return {"ok": not bad, "version": VERSION, "build": BUILD, "installed": FROZEN, "checked_at": time.time(),
+            "results": results, "problems": len(bad)}
+
+
+def main(argv):
+    """`--self-test [path]`: writes the report as JSON (stdout isn't available in the windowed app)."""
+    report = summary(checks())
+    text = json.dumps(report, indent=2)
+    if argv:
+        Path(argv[0]).write_text(text, encoding="utf-8")
+    else:
+        try:
+            sys.stdout.write(text + "\n")
+        except Exception:
+            pass
+    return 0 if report["ok"] else 1

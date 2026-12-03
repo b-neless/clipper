@@ -1,0 +1,6 @@
+{
+  "tag": "autobuild-2026-03-31-13-11",
+  "zip": "ffmpeg-n8.1-7-ga3475e2554-win64-gpl-shared-8.1.zip",
+  "sha256": "",
+  "why": "FFmpeg 8.1 is the first release with gfxcapture (window capture). GPL build: includes libx264 for PCs without a GPU encoder. Shared build: ffmpeg.exe and ffprobe.exe share their DLLs, so the install is smaller."
+}

@@ -11,7 +11,11 @@ from pathlib import Path
 from . import APP_NAME
 
 IS_WIN = sys.platform == "win32"
-APP_DIR = Path(__file__).resolve().parent.parent
+FROZEN = bool(getattr(sys, "frozen", False))   # True in the installed Waver.exe, False when run from source
+# Where Waver is installed (Waver.exe and the bundled ffmpeg folder), or the source checkout.
+APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+# Read-only files shipped with the app (ui/, brand/). PyInstaller unpacks them next to the exe.
+RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
 
 
 def _config_base() -> Path:

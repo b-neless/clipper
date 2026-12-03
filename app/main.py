@@ -11,9 +11,10 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from . import VERSION, instances, updater, win32
 from .core import App
 from .server import Server
-from .util import APP_DIR, IS_WIN, data_dir, setup_logging
+from .util import APP_DIR, FROZEN, IS_WIN, RES_DIR, data_dir, setup_logging
 
 log = logging.getLogger("main")
 INSTANCE_FILE = data_dir() / "instance.json"
@@ -25,21 +26,12 @@ FILE_TYPES = {
 }
 
 
-def _already_running():
-    """If Waver is already open, bring it to the front and return True."""
-    try:
-        info = json.loads(INSTANCE_FILE.read_text())
-        req = urllib.request.Request(info["url"] + "api/focus", data=b"{}", method="POST",
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=2) as r:
-            return json.loads(r.read()).get("ok", False)
-    except Exception:
-        return False
-
-
 def draw_logo(size=64):
-    """The Waver mark (a flowing W on periwinkle) for the tray icon."""
+    """The Waver wave for the tray icon (brand/tray-64.png, made from the supplied logo)."""
     from PIL import Image, ImageDraw
+    icon = RES_DIR / "brand" / "tray-64.png"
+    if icon.exists():
+        return Image.open(icon).convert("RGBA").resize((size, size), Image.LANCZOS)
     s = size * 4
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -53,8 +45,82 @@ def draw_logo(size=64):
 
 
 class WebviewWindow:
-    def __init__(self, webview, win):
-        self.webview, self.win = webview, win
+    def __init__(self, webview, win, app, custom=False):
+        self.webview, self.win, self.app, self.custom = webview, win, app, custom
+        self.hwnd = None
+        self.normal_rect = None    # where a frameless window goes back to after "maximise"
+        self.maximized = False
+
+    # ---- native window plumbing (Windows)
+    def on_shown(self):
+        if not IS_WIN:
+            return
+        for _ in range(20):
+            hwnds = win32.own_windows("Waver")
+            if hwnds:
+                self.hwnd = hwnds[0]
+                break
+            time.sleep(0.1)
+        if not self.hwnd:
+            return
+        if not FROZEN:  # the installed Waver.exe already carries the icon
+            win32.set_window_icon(self.hwnd, RES_DIR / "brand" / "waver.ico")
+        if not self.custom:
+            win32.style_title_bar(self.hwnd)
+        elif self.app.settings["window"].get("maximized"):
+            self.toggle_maximize()
+
+    def save_geometry(self):
+        rect = win32.window_rect(self.hwnd) if self.hwnd else None
+        if not rect or rect["minimized"]:
+            return
+        if self.custom and self.maximized and self.normal_rect:
+            rect = dict(self.normal_rect, maximized=True)
+        cur = self.app.settings["window"]
+        if rect["maximized"] and not self.custom:  # keep the size it had before it was maximised
+            rect = dict(cur, maximized=True)
+        self.app.settings.update({"window": {k: rect[k] for k in ("x", "y", "w", "h", "maximized")}})
+
+    def state(self):
+        return {"custom": self.custom, "maximized": self.maximized, "fullscreen": getattr(self, "fullscreen", False)}
+
+    def minimize(self):
+        self.win.minimize()
+
+    def toggle_maximize(self):
+        """Frameless windows maximise to the monitor's work area, so the taskbar stays visible."""
+        if not self.hwnd:
+            return
+        if self.maximized and self.normal_rect:
+            r = self.normal_rect
+            win32.move_window(self.hwnd, r["x"], r["y"], r["w"], r["h"])
+            self.maximized = False
+        else:
+            self.normal_rect = win32.window_rect(self.hwnd)
+            win32.move_window(self.hwnd, *win32.work_area(self.hwnd))
+            self.maximized = True
+        self.app.emit("window", self.state())
+
+    def toggle_fullscreen(self):
+        self.win.toggle_fullscreen()
+        self.fullscreen = not getattr(self, "fullscreen", False)
+        self.app.emit("window", self.state())
+
+    def begin_resize(self, edge):
+        if self.hwnd and not self.maximized:
+            win32.begin_resize(self.hwnd, edge)
+
+    def request_close(self):
+        """The window's close button: same rules as the system close (tray or quit)."""
+        self.win.destroy() if not self._to_tray() else None
+
+    def _to_tray(self):
+        if self.app.tray and self.app.settings["close_to_tray"] and not self.app.quit_event.is_set():
+            self.save_geometry()
+            self.win.hide()
+            self.app.notify("info", "Waver is still recording", "It's in the system tray. Right-click it to quit.")
+            return True
+        return False
 
     def close(self):
         self.win.destroy()
@@ -174,23 +240,43 @@ def _wait_while_page_open(app, server):
             break
 
 
+def _window_geometry(app):
+    """Last size and position, as long as that spot is still on a connected monitor."""
+    g = app.settings["window"]
+    out = {"width": g["w"], "height": g["h"]}
+    if g["x"] is not None and g["y"] is not None and win32.point_on_screen(g["x"] + g["w"] // 2, g["y"] + 20):
+        out.update(x=g["x"], y=g["y"])
+    return out
+
+
 def open_window(app, server, tray, minimized=False):
     url = server.url
+    app.tray = tray
     try:
         import webview
-        win = webview.create_window("Waver", url, width=1480, height=920, min_size=(1100, 680),
-                                    background_color="#090A0F", minimized=minimized)
-        app.window = WebviewWindow(webview, win)
+        custom = bool(app.settings["custom_titlebar"]) and IS_WIN
+        opts = dict(min_size=(1000, 640), background_color="#04080F", minimized=minimized, **_window_geometry(app))
+        if custom:
+            opts.update(frameless=True, easy_drag=False)
+        elif app.settings["window"]["maximized"]:
+            opts["maximized"] = True
+        try:
+            win = webview.create_window("Waver", url, **opts)
+        except TypeError:  # older pywebview without some options
+            for k in ("maximized", "x", "y", "easy_drag"):
+                opts.pop(k, None)
+            win = webview.create_window("Waver", url, **opts)
+        app.window = WebviewWindow(webview, win, app, custom)
 
         def on_closing():
-            if tray and app.settings["close_to_tray"] and not app.quit_event.is_set():
-                win.hide()
-                app.notify("info", "Waver is still recording", "It's in the system tray. Right-click it to quit.")
+            if app.window._to_tray():
                 return False
+            app.window.save_geometry()
             return True
 
         try:
             win.events.closing += on_closing
+            win.events.shown += lambda *_: threading.Thread(target=app.window.on_shown, daemon=True).start()
         except Exception:
             pass
         if app.settings["pulse"]["enabled"]:
@@ -258,11 +344,19 @@ def _make_pulse(webview, app, url):
 
 def run():
     setup_logging()
-    if _already_running():
+    log.info("starting Waver %s from %s (Python %s%s)", VERSION, APP_DIR, sys.version.split()[0], ", installed" if FROZEN else "")
+    if "--self-test" in sys.argv:  # used by the release build to prove the packaged app works
+        from .selftest import main as self_test
+        return self_test(sys.argv[sys.argv.index("--self-test") + 1:])
+    if updater.startup_install():  # a verified newer version is waiting: install it, it reopens Waver
         return 0
-    log.info("starting Waver from %s (Python %s)", APP_DIR, sys.version.split()[0])
+    try:  # opening Waver replaces any copy that's already running, old versions included
+        instances.replace_running()
+    except Exception:
+        log.exception("couldn't close the running copy")
+    win32.set_app_id()
     app = App()
-    server = Server(app, APP_DIR / "ui")
+    server = Server(app, RES_DIR / "ui")
     app.server = server
     server.start()
     INSTANCE_FILE.write_text(json.dumps({"url": server.url, "pid": os.getpid()}))
@@ -280,7 +374,11 @@ def run():
                 pass
         app.shutdown()
         try:
-            INSTANCE_FILE.unlink()
-        except OSError:
+            if json.loads(INSTANCE_FILE.read_text()).get("pid") == os.getpid():
+                INSTANCE_FILE.unlink()
+        except (OSError, ValueError):
             pass
+    if app.exit_code == 3 and FROZEN:  # "Restart": start a fresh Waver.exe
+        subprocess.Popen([sys.executable], close_fds=True, creationflags=0x00000008 | 0x00000200 if IS_WIN else 0)
+        return 0
     return app.exit_code

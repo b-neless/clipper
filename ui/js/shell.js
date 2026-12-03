@@ -18,6 +18,8 @@ function go(page, arg, opts = {}) {
   if (navHistory.length > 50) navHistory.shift();
   PAGES[prev]?.leave?.();
   S.page = page; S.pageArg = arg;
+  bus.emit("page", { home: "Home", library: arg?.scope === "folder" ? "Folder" : "Clips", capture: "Capture setup", exports: "Exports", storage: "Storage",
+    performance: "Performance", settings: "Settings", trash: "Recently deleted", editor: "Editor" }[page] || "");
   $$("[data-page]").forEach((el) => (el.hidden = el.dataset.page !== page));
   const navKey = page === "library" ? Object.keys(LIB_SCOPES).find((k) => LIB_SCOPES[k] === (arg?.scope || "all")) || "library" : page;
   $$(".rail [data-nav]").forEach((b) => b.classList.toggle("on", b.dataset.nav === navKey && !b.classList.contains("logo")));
@@ -92,7 +94,10 @@ function commands() {
     ["Import videos", "upload", () => api("import_dialog").then(loadLibrary), "import add files"],
     ["Open clips folder", "folder", () => api("show_in_folder"), "explorer folder"],
     ["Export diagnostics", "info", () => api("diagnostics").then((p) => toast("Diagnostics saved", p)), "logs help bug"],
-    ["Check for updates", "refresh", () => api("check_update").then((u) => toast(u.available ? "Update ready" : "You're up to date", u.message || "")), "update"],
+    ["Check for updates", "refresh", () => api("check_update").then((u) => toast(u.available ? `Waver ${u.latest || ""} is available` : "You're up to date", u.message || "")), "update"],
+    ["Test my recording", "record", () => recordingDoctor(), "recording doctor test check capture broken black audio"],
+    ["Check Waver's health", "shield", () => showHealth(), "health repair missing ffmpeg diagnostics"],
+    ["Use recommended settings for this PC", "zap", () => api("smart_setup", { apply: true }).then(() => { loadState(); toast("Recommended settings applied"); }).catch(errorToast), "auto smart setup optimise quality"],
   ].map(([t, i, run, kw]) => ({ group: "Actions", title: t, icon: i, run, kw }));
   const pages = [["Home", "home"], ["Clips", "library"], ["Recordings", "recordings"], ["Screenshots", "screenshots"], ["Favorites", "favorites"],
     ["Recently deleted", "trash"], ["Exports", "exports"], ["Capture setup", "capture"], ["Storage", "storage"], ["Performance", "performance"], ["Settings", "settings"]]
@@ -203,7 +208,8 @@ function connect() {
     else if (event === "recording_saving") toast(`Finishing your ${data.game} recording`, "It'll be in Recordings in a moment.", { kind: "info" });
     else if (event === "recording_saved") { loadLibrary(data.entries.map((x) => x.id)); toast("Recording saved", `${data.entries.length} video${data.entries.length > 1 ? "s" : ""} in Recordings`, { thumb: `${BASE}thumb/${data.entries[0].id}.jpg?t=${Date.now()}`, actions: [{ label: "Open", primary: true, run: () => openEditor(data.entries[0].id) }] }); }
     else if (event === "export") bus.emit("export", data);
-    else if (event === "update") { S.state.update = data; toast("Update ready", data.message, { kind: "info", ms: 9000, actions: [{ label: "Restart", primary: true, run: () => api("restart") }] }); }
+    else if (event === "window") bus.emit("window", data);
+    else if (event === "update") { S.state.update = data; if (data.ready || !S.state.app.installed) toast(`Waver ${data.latest || ""} is ready`, data.message, { kind: "info", ms: 12000, actions: [{ label: "Restart to update", primary: true, run: () => api("apply_update").catch(errorToast) }] }); }
     else if (event === "notify") { S.notes.push({ ...data, seen: false }); renderBell(); toast(data.title, data.text, { kind: data.kind === "error" ? "error" : "info" }); }
     else if (event === "health") { const now = Date.now(); if (!S.lastHealth || now - S.lastHealth > 15000) { S.lastHealth = now; toast("Recording problem", data.text, { kind: "error", ms: 8000 }); } }
   };
@@ -230,16 +236,20 @@ const PRESETS = [
 ];
 function onboarding() {
   const s = S.state.settings;
-  const draft = { preset: "balanced", clip_seconds: s.clip_seconds, audio_game: s.audio_game, audio_discord: s.audio_discord, audio_mic: s.audio_mic, theme: s.ui.theme, hotkey: s.hotkeys.clip };
+  const draft = { test: true, preset: "auto", clip_seconds: s.clip_seconds, audio_game: s.audio_game, audio_discord: s.audio_discord, audio_mic: s.audio_mic, theme: s.ui.theme, hotkey: s.hotkeys.clip };
   let step = 0;
   const box = modal(null, null, h("div"), null, { cls: "onb", sticky: true });
-  const enc = (S.state.ffmpeg.encoders?.h264 || [])[0];
+  const rec = () => S.state.settings.smart_setup?.recommended;
+  const presets = () => [["auto", "Auto: recommended for this PC", rec() ? smartLabel(rec().settings) : "Checking your PC...", rec()?.settings || {}], ...PRESETS];
+  bus.on("state", () => { if (box.isConnected && step === 1) render(); });
   const steps = [
-    () => [h("div", { html: $(".rail .logo").innerHTML, style: { width: "56px" } }), h("h2", {}, "Make every moment matter."),
+    () => [h("img", { src: "ui/img/wave.png", alt: "", style: { width: "120px", display: "block", filter: "drop-shadow(0 0 18px rgba(130,191,240,.3))" } }), h("h2", {}, "Make every moment matter."),
       h("p", {}, "Waver keeps the last moments of your game ready to save, so you never miss a play. No account, no uploads and no ads. Everything stays on this PC."),
       h("p", { class: "hint" }, "This takes about a minute. You can change everything later in Settings.")],
-    () => [h("h2", {}, "How should clips look?"), h("p", {}, enc ? `Your ${enc.label} will do the video work, so games keep their frame rate.` : "Waver will pick the best encoder for this PC."),
-      h("div", { class: "presets" }, PRESETS.map(([id, t, d]) => h("button", { class: "preset" + (draft.preset === id ? " on" : ""), onclick: () => { draft.preset = id; render(); } }, h("b", {}, t), h("span", {}, d))))],
+    () => [h("h2", {}, "How should clips look?"),
+      h("p", {}, rec() ? rec().reasons.join(" ") : "Waver is checking this PC's graphics card and testing its encoders..."),
+      S.state.settings.smart_setup?.hardware ? h("p", { class: "hint" }, hwLine(S.state.settings.smart_setup.hardware)) : null,
+      h("div", { class: "presets" }, presets().map(([id, t, d]) => h("button", { class: "preset" + (draft.preset === id ? " on" : "") + (id === "auto" ? " auto" : ""), onclick: () => { draft.preset = id; render(); } }, h("b", {}, t), h("span", {}, d))))],
     () => [h("h2", {}, "Your clip key"), h("p", {}, "Press it in any game to save what just happened."),
       h("div", { class: "set-row", style: { gridTemplateColumns: "160px 1fr" } }, h("div", { class: "lbl" }, "Save clip"), h("div", { class: "ctl" }, keybindButton(draft.hotkey, (v) => { draft.hotkey = v; render(); }))),
       h("div", { class: "set-row", style: { gridTemplateColumns: "160px 1fr" } }, h("div", { class: "lbl" }, "Clip length"),
@@ -248,18 +258,17 @@ function onboarding() {
       h("div", { class: "rows" }, [["audio_game", "Game & PC", "Everything you hear except Discord", "var(--t-game)"], ["audio_discord", "Discord", "Voice chat, on its own track", "var(--t-discord)"], ["audio_mic", "Microphone", "Your voice", "var(--t-mic)"]]
         .map(([k, n, d, c]) => h("div", { class: "ritem", style: { "--c": c } }, h("span", { class: "stripe" }), h("div", {}, h("div", { class: "name" }, n), h("div", { class: "desc" }, d)),
           h("label", { class: "switch" }, h("input", { type: "checkbox", checked: draft[k], onchange: (e) => (draft[k] = e.target.checked) }), h("span")))))],
-    () => [h("h2", {}, "Pick a look"), h("p", {}, "Every theme is fully designed. More options are in Settings."),
-      h("div", { class: "themes" }, Object.entries(THEME_INFO).map(([k, [name, sw]]) => h("button", { class: "theme-card" + (draft.theme === k ? " on" : ""), onclick: () => { draft.theme = k; applyTheme({ ...s.ui, theme: k }); render(); } },
-        h("div", { class: "sw" }, sw.map((c) => h("i", { style: { background: c } }))), h("b", {}, name))))],
     () => [h("h2", {}, "You're ready."), h("p", {}, `Start a game and press ${prettyKey(draft.hotkey)}. Your clip shows up in the library a second later, ready to trim, edit and share.`),
-      h("div", { class: "rows" }, h("div", { class: "ritem" }, h("span", { class: "stripe", style: { background: "var(--accent)" } }), h("div", {}, h("div", { class: "name" }, "Clips folder"), h("div", { class: "desc mono" }, s.clips_dir)), h("span")))],
+      h("div", { class: "rows" }, h("div", { class: "ritem" }, h("span", { class: "stripe", style: { background: "var(--accent)" } }), h("div", {}, h("div", { class: "name" }, "Clips folder"), h("div", { class: "desc mono" }, s.clips_dir)), h("span"))),
+      h("label", { class: "check-line" }, h("input", { type: "checkbox", checked: draft.test, onchange: (e) => (draft.test = e.target.checked) }), "Test my recording now (about 10 seconds)")],
   ];
   const finish = async () => {
-    const preset = PRESETS.find((p) => p[0] === draft.preset)[3];
+    const preset = (presets().find((p) => p[0] === draft.preset) || PRESETS[0])[3];
     await saveSettings({ ...preset, clip_seconds: draft.clip_seconds, audio_game: draft.audio_game, audio_discord: draft.audio_discord, audio_mic: draft.audio_mic,
-      hotkeys: { clip: draft.hotkey }, ui: { theme: draft.theme, onboarded: true } });
+      hotkeys: { clip: draft.hotkey }, ui: { onboarded: true } });
     closeLayer();
     toast("All set", `Press ${prettyKey(draft.hotkey)} in a game to save a clip.`);
+    if (draft.test) setTimeout(recordingDoctor, 1200);
   };
   const render = () => {
     put(box, h("div", { class: "steps" }, steps.map((_, i) => h("i", { class: i <= step ? "on" : "" }))),
@@ -308,6 +317,25 @@ function keybindButton(value, onSet, onError) {
   return kb;
 }
 
+/* ------------------------------------------------------------------ Waver title bar (Labs) */
+function enableTitlebar(ws) {
+  document.body.classList.add("frameless");
+  $("#titlebar").hidden = false;
+  $("#resize-edges").hidden = false;
+  const maxIcon = (m) => ($("#tb-max").innerHTML = m ? '<svg viewBox="0 0 24 24"><rect x="5.5" y="8.5" width="10" height="10" rx="2"/><path d="M9 5.5h7.5a2 2 0 0 1 2 2V15"/></svg>' : '<svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg>');
+  const apply = (w) => { document.body.classList.toggle("maxed", !!w.maximized); maxIcon(w.maximized); $("#tb-max").dataset.tip = w.maximized ? "Restore" : "Maximise"; $("#tb-max").setAttribute("aria-label", $("#tb-max").dataset.tip); };
+  apply(ws);
+  bus.on("window", apply);
+  $("#tb-min").onclick = () => api("win_minimize");
+  $("#tb-max").onclick = () => api("win_maximize");
+  $("#tb-full").onclick = () => api("win_fullscreen");
+  $("#tb-close").onclick = () => api("win_close");
+  $("#tb-drag").addEventListener("dblclick", () => api("win_maximize"));
+  $$("#resize-edges i").forEach((el) => el.addEventListener("mousedown", (e) => { if (e.button === 0) { e.preventDefault(); api("win_resize", { edge: el.dataset.edge }); } }));
+  addEventListener("keydown", (e) => { if (e.key === "F11") { e.preventDefault(); api("win_fullscreen"); } });
+  bus.on("page", (p) => ($("#tb-page").textContent = p));
+}
+
 /* ------------------------------------------------------------------ boot */
 (async function init() {
   const started = Date.now();
@@ -315,6 +343,7 @@ function keybindButton(value, onSet, onError) {
   await loadLibrary().catch(errorToast);
   connect();
   go("home", null, { noHistory: true });
+  api("win_state").then((ws) => ws.custom && enableTitlebar(ws)).catch(() => {});
   setTimeout(() => { $("#splash").classList.add("out"); setTimeout(() => $("#splash").remove(), 400); }, Math.max(0, 900 - (Date.now() - started)));
   if (S.state && !S.state.settings.ui.onboarded) setTimeout(onboarding, 1000);
   setInterval(() => { if (S.page === "library" || S.page === "home") $$(".card .ago, .row-link .ago").forEach((el) => (el.textContent = ago(el.dataset.t))); }, 60000);

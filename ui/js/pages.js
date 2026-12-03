@@ -64,7 +64,7 @@ function homeStatus() {
   const buf = Math.max(0, ...(st.sources || []).map((x) => x.buffered || 0));
   const game = st.game?.name;
   let title, state;
-  if (!s.ffmpeg?.found) { title = "FFmpeg is needed"; state = "Install it from Settings to start recording"; }
+  if (!s.ffmpeg?.found) { title = "Waver needs a repair"; state = s.app?.installed ? "Its video engine is missing: Settings → About & help → Repair" : "Developer copy: put ffmpeg on PATH"; }
   else if (!s.booted) { title = "Getting ready"; state = s.setup_message || "Starting up"; }
   else if (st.session) { title = `Recording ${fmtDur(st.session.elapsed)}`; state = `${st.session.game} session, ${st.session.markers} bookmarks`; }
   else if (live) { title = buf >= (st.clip_seconds || 30) - 0.5 ? "Ready to clip" : `Buffering ${Math.round(buf)}s`; state = game ? `Playing ${game}` : "Replay buffer on"; }
@@ -105,7 +105,8 @@ function renderCapture() {
   const st = S.state, s = st.settings, page = pageEl("capture");
   const notes = [];
   if (st.platform !== "windows") notes.push(h("div", { class: "note info" }, h("span", {}, h("b", {}, "Preview mode. "), "This isn't Windows, so Waver records test pictures and tones instead of your screen.")));
-  if (st.ffmpeg.found && !st.ffmpeg.windows) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Recording single windows needs FFmpeg 8.1 or newer. "), "Screens work already."), h("button", { class: "btn", onclick: () => api("install_ffmpeg") }, "Update FFmpeg")));
+  if (!st.ffmpeg.found) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Waver's video engine is missing. "), st.app.installed ? "Repair Waver to put it back. Your clips and settings stay." : "This developer copy needs ffmpeg on PATH."), st.app.installed ? h("button", { class: "btn", onclick: () => api("repair").catch(errorToast) }, "Repair Waver") : null));
+  else if (!st.ffmpeg.windows) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Recording single windows isn't available in this copy's video engine. "), "Screens work. ", st.app.installed ? "Repair Waver to restore it." : "Use FFmpeg 8.1 or newer."), st.app.installed ? h("button", { class: "btn", onclick: () => api("repair").catch(errorToast) }, "Repair Waver") : null));
   if (!st.per_app_audio) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Separate Discord audio needs Windows 10 version 2004 or newer. "), "Game and voice chat share one track here.")));
   const screens = st.screens.length ? st.screens : s.screens.map((i) => ({ index: i, label: `Screen ${i + 1}` }));
   const track = (id, name, desc, key, extra, i) => {
@@ -117,8 +118,14 @@ function renderCapture() {
   const micSel = h("select", { "aria-label": "Microphone", onchange: (e) => saveSettings({ mic_device: e.target.value }) }, h("option", { value: "" }, "Windows default mic"), s.mic_device ? h("option", { value: s.mic_device }, s.mic_device) : null);
   micSel.value = s.mic_device;
   api("microphones").then((m) => { put(micSel, h("option", { value: "" }, "Windows default mic"), m.map((x) => h("option", { value: x }, x))); micSel.value = s.mic_device; }).catch(() => {});
+  const doc = S.doctor;
+  const ready = h("div", { class: "readiness" + (doc ? (doc.ok ? " good" : " bad") : "") },
+    h("div", { class: "rd-text" }, h("b", {}, doc ? doc.title : "Is recording working?"),
+      h("span", {}, doc ? `Tested ${ago(new Date(doc.checked_at * 1000).toISOString())}. ${doc.steps.filter((x) => x.status === "fail").length} problems, ${doc.steps.filter((x) => x.status === "warn").length} things to check.` : "Record a few real seconds from every source and check the picture and each audio track.")),
+    h("button", { class: "btn primary", onclick: recordingDoctor }, ic("record"), doc ? "Test again" : "Test my recording"));
   put(page,
     h("div", { class: "page-title" }, h("h1", {}, "Capture setup"), h("span", { class: "sub" }, "What Waver records, and how")),
+    ready,
     notes,
     h("div", { class: "section" }, h("header", {}, h("h2", {}, "Screens"), h("button", { class: "btn ghost", onclick: async () => { await api("screens", { refresh: true }); loadState(); } }, ic("refresh"), "Refresh")),
       h("p", { class: "hint" }, "Pick one or more. Each screen is saved as its own video."),
@@ -324,7 +331,7 @@ function renderSettings(arg) {
       row("clips", "buffer_mode", "Replay buffer", null, segc([["always", "Always on"], ["games", "Only while playing"]], s.buffer_mode, (v) => saveSettings({ buffer_mode: v }))),
       row("clips", "screenshot_format", "Screenshot format", null, segc([["png", "PNG (lossless)"], ["jpg", "JPG (smaller)"]], s.screenshot_format, (v) => saveSettings({ screenshot_format: v })))),
     group("hotkeys", ...hkRows, h("p", { class: "hint", style: { marginTop: "10px" } }, "Backspace clears a key while recording it. Keys that another app already uses (NVIDIA overlay, Discord, OBS) can't be registered, and Waver tells you straight away.")),
-    group("video",
+    group("video", smartSetupRow(row, s),
       row("video", "quality", "Quality", "Higher looks sharper and makes bigger files", segc(Object.entries(c.quality).map(([k, v]) => [k, k[0].toUpperCase() + k.slice(1), `${v} Mbps`]), s.quality, (v) => saveSettings({ quality: v, bitrate: 0 })),
         h("input", { type: "number", min: 0, max: 200, value: s.bitrate || "", placeholder: "Custom", style: { width: "90px" }, "aria-label": "Custom bitrate in Mbps", onchange: (e) => saveSettings({ bitrate: +e.target.value || 0 }) }), h("span", { class: "hint" }, "Mbps")),
       row("video", "fps", "Frame rate", null, segc(c.fps.map((f) => [f, `${f}`]), s.fps, (v) => saveSettings({ fps: v }))),
@@ -351,6 +358,7 @@ function renderSettings(arg) {
       row("appearance", "font_scale", "Text size", null, h("input", { type: "range", min: 85, max: 130, step: 5, value: s.ui.font_scale, style: { width: "220px" }, "aria-label": "Text size", onchange: (e) => saveSettings({ ui: { font_scale: +e.target.value } }) }), h("span", { class: "hint num" }, `${s.ui.font_scale}%`)),
       row("appearance", "motion", "Animations", "Reduced keeps only quick, small movements", segc([["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]], s.ui.motion, (v) => saveSettings({ ui: { motion: v } }))),
       row("appearance", "group_by_date", "Group the library by day", null, sw(s.ui.group_by_date !== false, (v) => saveSettings({ ui: { group_by_date: v } }))),
+      row("appearance", "custom_titlebar", "Waver title bar (Labs)", "Replaces the Windows title bar with Waver's own window buttons. Experimental: if dragging or resizing misbehaves, turn it off. Applies after a restart.", sw(s.custom_titlebar, (v) => saveSettings({ custom_titlebar: v }).then(() => toast("Restart Waver to apply", null, { kind: "info", actions: [{ label: "Restart", primary: true, run: () => api("restart") }] })))),
       row("appearance", "page_size", "Clips per page", null, segc([[24, "24"], [48, "48"], [96, "96"], [200, "200"]], s.ui.page_size, (v) => saveSettings({ ui: { page_size: v } })))),
     group("sounds",
       row("sounds", "sounds_on", "Interface sounds", "Short, original sounds made for Waver", sw(s.sounds.enabled, (v) => saveSettings({ sounds: { enabled: v } }))),
@@ -368,13 +376,15 @@ function renderSettings(arg) {
         segc([[10, "10 MB"], [25, "25 MB"], [50, "50 MB"], [500, "500 MB"]], s.discord_limit_mb, (v) => saveSettings({ discord_limit_mb: v }))),
       row("storage", "cleanup", "Automatic cleanup", s.cleanup.enabled ? `On: keep under ${s.cleanup.max_gb} GB` : "Off", h("button", { class: "btn", onclick: () => go("storage") }, "Open storage"))),
     group("updates",
-      row("updates", "auto_update", "Update automatically", `New changes pushed to GitHub (${u.repo}) install the next time Waver opens`, sw(s.auto_update, (v) => saveSettings({ auto_update: v })),
+      row("updates", "auto_update", "Update automatically", st.app.installed ? "Waver downloads new versions in the background and installs them when you restart it or next open it. Never during a recording." : `New changes pushed to GitHub (${u.repo}) install the next time Waver opens`, sw(s.auto_update, (v) => saveSettings({ auto_update: v })),
         h("button", { class: "btn", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Checking..."; S.state.update = await api("check_update").catch(errorToast) || S.state.update; renderSettings(); } }, "Check now"),
-        u.available ? h("button", { class: "btn primary", onclick: () => api("restart") }, "Restart to update") : null,
-        h("div", { class: "hint", style: { width: "100%" } }, u.dev ? "This folder is a developer copy (git), so it doesn't update itself. Use git pull." : u.error ? u.error : u.available ? `New version: ${u.message}` : u.latest ? `Up to date (${u.current}).` : `Version ${u.current}.`))),
+        u.available ? h("button", { class: "btn primary", onclick: () => api("apply_update").catch(errorToast) }, u.ready || !st.app.installed ? "Restart to update" : "Download and update") : null,
+        h("div", { class: "hint", style: { width: "100%" } }, u.dev ? "This folder is a developer copy (git), so it doesn't update itself. Use git pull." : u.error ? u.error : u.available ? `New version ${u.latest || ""}: ${u.message || ""}${u.ready ? " (downloaded and verified)" : ""}` : u.latest ? `You're on the newest version (${u.current}).` : "")),
+      st.app.installed ? row("updates", "repair", "Repair Waver", "Downloads Waver again and reinstalls it over itself. Your clips, edits and settings stay.", h("button", { class: "btn", onclick: async () => { if (await confirmBox("Repair Waver?", "Waver closes, reinstalls itself and opens again. This takes about a minute.", "Repair")) api("repair").then(() => toast("Repairing", "Waver will close and reopen.")).catch(errorToast); } }, "Repair")) : null),
     group("about",
-      row("about", "version", "Waver", null, h("span", { class: "mono" }, `${st.app.version} (${u.current})`)),
-      row("about", "ffmpeg", "FFmpeg", st.ffmpeg.path || "Not installed", h("span", { class: "mono" }, st.ffmpeg.version || "-"), h("button", { class: "btn small", onclick: () => api("install_ffmpeg") }, st.ffmpeg.found ? "Update" : "Install")),
+      row("about", "version", "Waver", st.app.installed ? `Installed build ${st.app.build}${st.app.commit ? ` (${st.app.commit})` : ""}` : "Running from source", h("span", { class: "mono" }, st.app.version)),
+      row("about", "ffmpeg", "Video engine", st.app.installed ? "FFmpeg, included with Waver. Nothing to install or set up." : (st.ffmpeg.path || "Not found: put ffmpeg on PATH for this developer copy"), h("span", { class: "mono" }, st.ffmpeg.version || "-")),
+      row("about", "health", "Check Waver's health", "Makes sure every part of Waver is present and works, including a short test recording", h("button", { class: "btn", onclick: showHealth }, "Check now")),
       row("about", "diagnostics", "Diagnostics", "Saves logs and settings (no clips) to your Downloads folder for bug reports", h("button", { class: "btn", onclick: () => api("diagnostics").then((p) => toast("Diagnostics saved", p)).catch(errorToast) }, "Export diagnostics")),
       row("about", "shortcuts", "App shortcuts", null, h("div", { class: "hint" }, h("kbd", {}, "Ctrl+K"), " search everything  ", h("kbd", {}, "/"), " search clips  ", h("kbd", {}, "Ctrl+1–8"), " pages  ", h("kbd", {}, "Alt+←"), " back")),
       row("about", "reset", "Reset settings", "Puts every setting back to default. Clips are not touched.", h("button", { class: "btn danger", onclick: async () => { if (await confirmBox("Reset all settings?", "Your clips, folders and edits stay as they are.", "Reset", true)) { await api("reset_settings", { keys: Object.keys(s) }); loadState(); toast("Settings reset"); } } }, "Reset all"))),
@@ -402,4 +412,48 @@ async function pickGame() {
   modal("Add a game", "Pick a running program. Waver will treat it as a game and name clips after it.", h("div", {}, apps.map((a) => h("button", { class: "pick simple", onclick: async () => {
     closeLayer(); const name = await promptBox("Game name", a.name, "Add"); if (name) saveSettings({ games: [...S.state.settings.games, { exe: a.exe, name }] });
   } }, h("div", {}, h("b", {}, a.name), h("span", {}, a.exe))))), [h("button", { class: "btn ghost", onclick: closeLayer }, "Cancel")]);
+}
+
+/* ================================================================ Smart Setup, health, Recording Doctor */
+function hwLine(hw) {
+  if (!hw) return "Not checked yet";
+  const gpu = (hw.gpus || []).map((g) => g.name).join(", ") || "No graphics card reported";
+  return `${hw.cpu} (${hw.cores} threads), ${hw.ram ? fmtBytes(hw.ram) + " RAM" : "RAM unknown"}, ${gpu}`;
+}
+function smartLabel(r) {
+  const enc = { nvenc: "NVIDIA NVENC", amf: "AMD AMF", qsv: "Intel Quick Sync", x264: "CPU (x264)" }[r.encoder] || r.encoder;
+  return `${r.resolution === "native" ? "Native" : r.resolution + "p"}, ${r.fps} FPS, ${r.codec === "h264" ? "H.264" : r.codec.toUpperCase()}, ${enc}, ${r.quality} quality`;
+}
+function smartSetupRow(row, s) {
+  const info = s.smart_setup || {}, rec = info.recommended;
+  const same = rec && Object.entries(rec.settings).every(([k, v]) => String(s[k]) === String(v) || (k === "encoder" && s.encoder === "auto"));
+  return row("video", "smart_setup", "Recommended for this PC", rec ? `${hwLine(info.hardware)}. ${rec.reasons.join(" ")}` : "Waver checks your PC when it starts.",
+    rec ? h("span", { class: "pill" + (same ? " live" : "") }, h("span", { class: "dot" }), same ? "In use" : smartLabel(rec.settings)) : null,
+    h("button", { class: "btn" + (same ? "" : " primary"), onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Checking..."; try { await api("smart_setup", { apply: true }); await loadState(); toast("Recommended settings applied", "Capture restarts with them now."); } catch (err) { errorToast(err); } renderSettings(); } }, same ? "Check again" : "Use recommended"),
+    info.known_good ? h("button", { class: "btn ghost", "data-tip": `Saved ${ago(new Date(info.known_good_at * 1000).toISOString())} after a successful test`, onclick: () => api("restore_known_good").then(() => { loadState(); toast("Restored your last working setup"); }).catch(errorToast) }, "Restore last working settings") : null);
+}
+function checklist(steps) {
+  const mark = { ok: ["check", "var(--ok)", "OK"], warn: ["info", "var(--warn)", "Check"], fail: ["x", "var(--rec)", "Problem"], info: ["info", "var(--dim)", "Note"] };
+  return h("div", { class: "checklist" }, steps.map((x) => { const [ico, col, word] = mark[x.status || (x.ok ? "ok" : "fail")];
+    return h("div", { class: "check-row" }, h("span", { class: "ck-ico", style: { color: col }, html: icon(ico), "aria-label": word }),
+      h("div", {}, h("b", {}, x.name), x.detail ? h("div", { class: "hint" }, x.detail) : null, x.fix ? h("div", { class: "fix" }, x.fix) : null)); }));
+}
+async function showHealth() {
+  modal("Checking Waver's health", "Looking at every part and making a short test recording...", h("div", { class: "loading", style: { height: "80px" } }, "Checking..."), null, { wide: true, sticky: true });
+  try {
+    const r = await api("health");
+    const bad = r.results.filter((x) => !x.ok).length;
+    modal(bad ? `${bad} thing${bad > 1 ? "s" : ""} need${bad > 1 ? "" : "s"} attention` : "Everything is working", bad ? "Repair Waver fixes missing or damaged parts. Your clips and settings stay." : `Waver ${r.version}. Every part is present and a test recording played back correctly.`,
+      checklist(r.results), [S.state.app.installed && bad ? h("button", { class: "btn", onclick: () => api("repair").catch(errorToast) }, "Repair Waver") : null, h("button", { class: "btn primary", onclick: closeLayer }, "Done")], { wide: true });
+  } catch (e) { closeLayer(); errorToast(e); }
+}
+async function recordingDoctor() {
+  modal("Testing your recording", "Recording a few seconds from every source, then checking the picture and each audio track. Takes about 10 seconds.",
+    h("div", { class: "doctor-wait" }, h("img", { src: "ui/img/wave.png", alt: "" }), h("span", {}, "Recording a test...")), null, { wide: true, sticky: true });
+  try {
+    const r = await api("recording_doctor");
+    S.doctor = r;
+    modal(r.title, r.ok ? "Clips from this setup will have a picture and every audio track. Waver saved these settings as your last working setup." : "Fix the items marked Problem, then test again.",
+      checklist(r.steps), [h("button", { class: "btn", onclick: recordingDoctor }, "Test again"), h("button", { class: "btn primary", onclick: () => { closeLayer(); if (isPage("capture")) renderCapture(); } }, "Done")], { wide: true });
+  } catch (e) { closeLayer(); errorToast(e); }
 }

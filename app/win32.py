@@ -347,11 +347,16 @@ def set_start_with_windows(enabled, command):
     key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run",
                          0, winreg.KEY_SET_VALUE)
     with key:
+        for old in ("Clipper",):  # entries left by older versions
+            try:
+                winreg.DeleteValue(key, old)
+            except FileNotFoundError:
+                pass
         if enabled:
-            winreg.SetValueEx(key, "Clipper", 0, winreg.REG_SZ, command)
+            winreg.SetValueEx(key, "Waver", 0, winreg.REG_SZ, command)
         else:
             try:
-                winreg.DeleteValue(key, "Clipper")
+                winreg.DeleteValue(key, "Waver")
             except FileNotFoundError:
                 pass
 
@@ -405,3 +410,122 @@ def windows_build():
     if not IS_WIN:
         return 0
     return sys.getwindowsversion().build
+
+
+# ------------------------------------------------------------------ Waver's own window
+def set_app_id(app_id="Waver.Waver"):
+    """Groups Waver's windows under its own taskbar button (with its icon), so it can be pinned."""
+    if IS_WIN:
+        try:
+            shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(app_id))
+        except Exception:
+            pass
+
+
+def own_windows(title=None):
+    """Top-level windows of this process (optionally with an exact title)."""
+    if not IS_WIN:
+        return []
+    pid, found = os.getpid(), []
+
+    @EnumWindowsProc
+    def callback(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and (title is None or _title(hwnd) == title):
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(callback, 0)
+    return found
+
+
+def _colorref(hex_color):
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return r | (g << 8) | (b << 16)
+
+
+def style_title_bar(hwnd, caption="#04080F", text="#EDF8FF", border="#1B3048"):
+    """Dark Midnight Tide title bar. Windows 11 takes exact colours; Windows 10 gets its dark mode.
+
+    The native frame is kept, so dragging, snapping, Snap Layouts, resizing and Alt+Space all behave normally.
+    """
+    if not IS_WIN or not hwnd:
+        return
+    set_attr = dwmapi.DwmSetWindowAttribute
+    set_attr.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    on = ctypes.c_int(1)
+    for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (19 before Windows 10 20H1)
+        if set_attr(hwnd, attr, ctypes.byref(on), ctypes.sizeof(on)) == 0:
+            break
+    for attr, colour in ((35, caption), (36, text), (34, border)):  # CAPTION, TEXT, BORDER colours (Windows 11)
+        value = wintypes.DWORD(_colorref(colour))
+        set_attr(hwnd, attr, ctypes.byref(value), ctypes.sizeof(value))
+    corner = ctypes.c_int(2)  # DWMWCP_ROUND
+    set_attr(hwnd, 33, ctypes.byref(corner), ctypes.sizeof(corner))
+
+
+def set_window_icon(hwnd, ico_path):
+    """Use Waver's icon for a window (needed when running from source, where the process is python.exe)."""
+    if not IS_WIN or not hwnd or not Path(ico_path).exists():
+        return
+    user32.LoadImageW.restype = wintypes.HANDLE
+    user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    for which, size in ((0, 16), (1, 32)):  # ICON_SMALL, ICON_BIG
+        icon = user32.LoadImageW(None, str(ico_path), 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+        if icon:
+            user32.SendMessageW(hwnd, 0x0080, which, icon)  # WM_SETICON
+
+
+def window_rect(hwnd):
+    if not IS_WIN or not hwnd:
+        return None
+    r = RECT()
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(RECT)]
+    if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return None
+    return {"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top,
+            "maximized": bool(user32.IsZoomed(hwnd)), "minimized": bool(user32.IsIconic(hwnd))}
+
+
+def point_on_screen(x, y):
+    """True if (x, y) is on a connected monitor (so a remembered position can't end up off-screen)."""
+    if not IS_WIN:
+        return True
+    user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+    user32.MonitorFromPoint.restype = wintypes.HANDLE
+    return bool(user32.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 0))  # MONITOR_DEFAULTTONULL
+
+
+def work_area(hwnd):
+    """The monitor's area minus the taskbar, for maximising a window without a frame."""
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", wintypes.DWORD)]
+
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFO)]
+    mi = MONITORINFO()
+    mi.cbSize = ctypes.sizeof(MONITORINFO)
+    user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(mi))  # MONITOR_DEFAULTTONEAREST
+    r = mi.rcWork
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+def move_window(hwnd, x, y, w, h):
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, wintypes.UINT]
+    user32.SetWindowPos(hwnd, None, int(x), int(y), int(w), int(h), 0x0004 | 0x0010)  # NOZORDER | NOACTIVATE
+
+
+def begin_resize(hwnd, edge):
+    """Start the native resize loop from an edge of a frameless window (left/right/top/bottom/topleft/...)."""
+    codes = {"left": 1, "right": 2, "top": 3, "topleft": 4, "topright": 5, "bottom": 6, "bottomleft": 7, "bottomright": 8}
+    if not IS_WIN or edge not in codes:
+        return
+    user32.ReleaseCapture()
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.PostMessageW(hwnd, 0x0112, 0xF000 + codes[edge], 0)  # WM_SYSCOMMAND, SC_SIZE + WMSZ_*

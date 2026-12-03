@@ -204,17 +204,19 @@ document.addEventListener("mousedown", () => { clearTimeout(tipTimer); if (tipEl
 
 /* ------------------------------------------------------------------ themes */
 const THEME_INFO = {
+  tide: ["Midnight Tide", ["#04080f", "#10283e", "#82bff0", "#bbdfff"]],
   obsidian: ["Obsidian", ["#090a0f", "#161922", "#818cf8", "#67e8f9"]], midnight: ["Midnight", ["#0a0f1e", "#151e3d", "#7aa2ff", "#5eead4"]],
   amoled: ["AMOLED Black", ["#000", "#0d0d11", "#a5b4fc", "#67e8f9"]], nebula: ["Nebula", ["#0c0913", "#1b1429", "#c084fc", "#f0abfc"]],
   ocean: ["Ocean", ["#051216", "#0e242c", "#22d3ee", "#5eead4"]], rose: ["Rose Quartz", ["#11090c", "#22151a", "#fb7185", "#fda4af"]],
   emerald: ["Emerald", ["#06100c", "#112119", "#34d399", "#a7f3d0"]], mono: ["Monochrome", ["#0a0a0a", "#181818", "#e5e5e5", "#a3a3a3"]],
   crt: ["Retro CRT", ["#040704", "#0d160d", "#7cff6b", "#ffb000"]], glacier: ["Glacier", ["#e9eef5", "#fff", "#5b6cf0", "#0ea5e9"]],
   arctic: ["Arctic Light", ["#f1f1f3", "#fff", "#6366f1", "#06b6d4"]],
+  contrast: ["High contrast", ["#000", "#0b0b0b", "#7cc4ff", "#ffe066"]],
 };
 function applyTheme(ui) {
   if (!ui) return;
   const root = document.documentElement;
-  root.dataset.theme = ui.theme || "obsidian";
+  root.dataset.theme = ui.theme || "tide";
   root.dataset.density = ui.density || "comfortable";
   root.dataset.motion = ui.motion || "full";
   root.dataset.cards = ui.card_size || "m";

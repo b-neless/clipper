@@ -1,24 +1,39 @@
 <!doctype html>
-<html lang="en" data-theme="obsidian">
+<html lang="en" data-theme="tide">
 <head>
   <meta charset="utf-8">
   <title>Waver</title>
-  <link rel="icon" href="ui/logo.svg">
+  <link rel="icon" href="ui/img/favicon.png">
   <link rel="stylesheet" href="ui/style.css">
 </head>
 <body>
 <div class="splash" id="splash" aria-hidden="true">
   <div>
-    <svg viewBox="0 0 32 32"><defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#67e8f9"/></linearGradient></defs>
-      <rect width="32" height="32" rx="9" fill="url(#sg)"/>
-      <path class="wave-path" d="M6.5 12.5c2.2 0 2.8 9 5 9s2.7-9 4.5-9 2.3 9 4.5 9 2.8-9 5-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="mark"><img src="ui/img/wave.png" alt=""><i class="sheen"></i></div>
     <div class="name">Waver</div>
+    <div class="tag">Capture. Create. Connect.</div>
   </div>
+</div>
+
+<header class="titlebar" id="titlebar" hidden>
+  <img class="tb-logo" src="ui/img/wave.png" alt="">
+  <span class="tb-name">Waver</span>
+  <div class="tb-drag pywebview-drag-region" id="tb-drag"><span id="tb-page"></span></div>
+  <div class="tb-buttons">
+    <button class="tb-btn" id="tb-min" aria-label="Minimise" data-tip="Minimise"><svg viewBox="0 0 24 24"><path d="M6 12.5h12"/></svg></button>
+    <button class="tb-btn" id="tb-max" aria-label="Maximise" data-tip="Maximise"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2"/></svg></button>
+    <button class="tb-btn" id="tb-full" aria-label="Full screen" data-tip="Full screen" data-key="F11"><svg viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg></button>
+    <button class="tb-btn close" id="tb-close" aria-label="Close" data-tip="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+</header>
+<div class="resize-edges" id="resize-edges" hidden>
+  <i data-edge="top"></i><i data-edge="bottom"></i><i data-edge="left"></i><i data-edge="right"></i>
+  <i data-edge="topleft"></i><i data-edge="topright"></i><i data-edge="bottomleft"></i><i data-edge="bottomright"></i>
 </div>
 
 <div class="app">
   <nav class="rail" aria-label="Main">
-    <button class="logo" data-nav="home" data-tip="Home" aria-label="Home"><svg viewBox="0 0 32 32"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#818cf8"/><stop offset="1" stop-color="#67e8f9"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/><path d="M6.5 12.5c2.2 0 2.8 9 5 9s2.7-9 4.5-9 2.3 9 4.5 9 2.8-9 5-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="logo" data-nav="home" data-tip="Home" aria-label="Home"><img src="ui/img/wave.png" alt=""></button>
     <button class="rb" data-nav="home" data-tip="Home" aria-label="Home"></button>
     <button class="rb" data-nav="library" data-tip="Clips" aria-label="Clips"></button>
     <button class="rb" data-nav="recordings" data-tip="Recordings" aria-label="Recordings"></button>

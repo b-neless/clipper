@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .util import APP_DIR, IS_WIN, run
+from .util import APP_DIR, FROZEN, IS_WIN, run
 
 log = logging.getLogger("ffmpeg")
 
@@ -29,16 +29,16 @@ def codec_args(vendor, codec="h264"):
 
 
 def find_ffmpeg():
+    """Waver's own FFmpeg, shipped inside the install folder. Users never install or configure it.
+
+    Running from source (a developer copy), a ffmpeg folder in the checkout or one on PATH is used instead.
+    """
     exe = "ffmpeg.exe" if IS_WIN else "ffmpeg"
     candidates = [APP_DIR / "ffmpeg" / "bin" / exe, APP_DIR / "ffmpeg" / exe]
-    found = shutil.which("ffmpeg")
-    if found:
-        candidates.insert(0, Path(found))
-    if IS_WIN:
-        local = Path(os.environ.get("LOCALAPPDATA", ""))
-        candidates.append(local / "Microsoft" / "WinGet" / "Links" / exe)
-        candidates += sorted((local / "Microsoft" / "WinGet" / "Packages").glob(f"Gyan.FFmpeg*/*/bin/{exe}"),
-                             reverse=True)
+    if not FROZEN:
+        found = shutil.which("ffmpeg")
+        if found:
+            candidates.append(Path(found))
     for c in candidates:
         if c and Path(c).is_file():
             return str(c)
@@ -58,7 +58,7 @@ class FFmpeg:
         if not self.path:
             return
         probe = Path(self.path).with_name("ffprobe.exe" if IS_WIN else "ffprobe")
-        self.probe_path = str(probe) if probe.exists() else shutil.which("ffprobe")
+        self.probe_path = str(probe) if probe.exists() else (None if FROZEN else shutil.which("ffprobe"))
         try:
             out = run([self.path, "-hide_banner", "-version"], timeout=10).stdout.decode(errors="ignore")
             m = re.search(r"ffmpeg version (\S+)", out)

@@ -21,7 +21,7 @@ FPS_CHOICES = [24, 30, 48, 60, 90, 120, 144]
 RESOLUTIONS = ["native", "2160", "1440", "1080", "720", "480", "360"]
 ENCODER_CHOICES = ["auto", "nvenc", "amf", "qsv", "x264"]
 CODECS = ["h264", "hevc", "av1"]
-THEMES = ["obsidian", "midnight", "amoled", "nebula", "ocean", "rose", "emerald", "mono", "crt", "glacier", "arctic"]
+THEMES = ["tide", "obsidian", "midnight", "amoled", "nebula", "ocean", "rose", "emerald", "mono", "crt", "glacier", "arctic", "contrast"]
 SOUND_PACKS = ["waver", "soft", "retro", "minimal"]
 HOTKEY_ACTIONS = {
     "clip": "Save clip",
@@ -66,7 +66,12 @@ DEFAULTS = {
     "sounds": {"enabled": True, "pack": "waver", "volume": 0.6,
                "events": {"clip": True, "screenshot": True, "bookmark": True, "record": True, "export": True, "error": True}},
     "pulse": {"enabled": False, "position": "top-right"},
-    "ui": {"theme": "obsidian", "accent": "", "density": "comfortable", "radius": 8, "motion": "full",
+    "window": {"x": None, "y": None, "w": 1480, "h": 920, "maximized": False},  # remembered between launches
+    "custom_titlebar": False,   # Waver Labs: frameless window with Waver's own window buttons
+    "update_channel": "stable",
+    "smart_setup": {},          # last hardware check + the settings it recommended
+    "settings_version": 2,
+    "ui": {"theme": "tide", "accent": "", "density": "comfortable", "radius": 8, "motion": "full",
            "font_scale": 100, "card_size": "m", "page_size": 48, "library_view": "grid", "sort": "newest",
            "group_by_date": True, "onboarded": False, "sidebar_collapsed": False},
 }
@@ -133,6 +138,15 @@ def _clean(key, value):
         return value if value in ("manual", "sessions") else "manual"
     if key == "screenshot_format":
         return value if value in ("png", "jpg") else "png"
+    if key == "window":
+        out = {k: int(value[k]) if isinstance(value.get(k), (int, float)) else None for k in ("x", "y", "w", "h")}
+        out["w"], out["h"] = max(out["w"] or 1480, 900), max(out["h"] or 920, 600)
+        out["maximized"] = bool(value.get("maximized"))
+        return out
+    if key == "smart_setup":
+        return value if isinstance(value, dict) else {}
+    if key == "update_channel":
+        return value if value in ("stable", "beta") else "stable"
     if key in ("trash_days", "discord_limit_mb"):
         return min(max(int(value), 1), 10000)
     if key == "hotkeys":
@@ -141,7 +155,7 @@ def _clean(key, value):
     if isinstance(default, dict):
         merged = _merge(default, value)
         if key == "ui":
-            merged["theme"] = merged["theme"] if merged["theme"] in THEMES else "obsidian"
+            merged["theme"] = merged["theme"] if merged["theme"] in THEMES else "tide"
             merged["radius"] = min(max(int(merged["radius"]), 0), 16)
             merged["font_scale"] = min(max(int(merged["font_scale"]), 85), 130)
             merged["page_size"] = min(max(int(merged["page_size"]), 12), 200)
@@ -165,8 +179,10 @@ class Settings:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             if "hotkey" in saved and "hotkeys" not in saved:  # Clipper 1.x had a single hotkey
                 saved["hotkeys"] = dict(DEFAULTS["hotkeys"], clip=saved["hotkey"])
-            if str(saved.get("clips_dir", "")).endswith(("Videos/Clipper", "Videos\\Clipper")):
-                pass  # keep an existing Clipper library where it is
+            if saved.get("settings_version", 1) < 2:  # Waver 2.0 -> Midnight Tide becomes the default look
+                if saved.get("ui", {}).get("theme") in (None, "obsidian"):
+                    saved.setdefault("ui", {})["theme"] = "tide"
+                saved["settings_version"] = 2
             for key, value in saved.items():
                 if key in DEFAULTS:
                     try:

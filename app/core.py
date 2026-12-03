@@ -14,7 +14,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import APP_NAME, VERSION, audio, ffmpeg_tools, updater, win32
+from . import APP_NAME, BUILD, COMMIT, VERSION, audio, ffmpeg_tools, hardware, selftest, updater, win32
 from .assets import Assets
 from .editor import Exporter
 from .games import GameDetector
@@ -23,7 +23,7 @@ from .recorder import Recorder
 from .settings import (CAPTURE_KEYS, CLIP_LENGTHS, CODECS, FPS_CHOICES, HOTKEY_ACTIONS, QUALITY_MBPS, RESOLUTIONS,
                        SOUND_PACKS, THEMES, Settings)
 from .sounds import EVENTS, Sounds
-from .util import APP_DIR, IS_WIN, data_dir, no_window
+from .util import APP_DIR, FROZEN, IS_WIN, data_dir, no_window
 
 log = logging.getLogger("app")
 
@@ -60,6 +60,7 @@ class App:
         self._live_lock = threading.Lock()
         self.api = Api(self)
         self.pulse = None           # optional in-game notification window (main.py)
+        self.tray = None            # system tray icon, when available (main.py)
 
     # ----------------------------------------------------------- lifecycle
     def boot(self):
@@ -86,6 +87,10 @@ class App:
                 kept = [i for i in self.settings["screens"] if i in valid]
                 if valid and kept != self.settings["screens"] and not self.settings["windows"]:
                     self.settings.update({"screens": kept or [valid[0]]})
+                try:
+                    self.smart_setup(apply=not self.settings["ui"]["onboarded"])
+                except Exception:
+                    log.exception("smart setup")
                 self.setup_message = "Checking for unsaved recordings..."
                 self.recorder.recover()
                 self.games.run()
@@ -114,18 +119,41 @@ class App:
         return st
 
     def _update_checker(self):
+        if FROZEN:
+            updater.clear_installed()
         time.sleep(20)
         while True:
             if self.settings["auto_update"]:
-                self.check_update()
+                self.check_update(download=True)
             if self.quit_event.wait(30 * 60):
                 return
 
-    def check_update(self):
+    def check_update(self, download=False):
         self.update = updater.check()
+        if FROZEN and download and self.update.get("available") and not self.update.get("ready"):
+            try:  # fetch it in the background so "Restart to update" is instant
+                updater.download_release()
+                self.update = updater.check()
+            except Exception as e:
+                log.warning("update download failed: %s", e)
         if self.update.get("available"):
             self.emit("update", self.update)
         return self.update
+
+    def apply_update(self):
+        """Install a downloaded update now: Waver closes, the installer runs silently and reopens Waver."""
+        if not FROZEN:
+            self.request_exit(3)
+            return
+        if self.recorder.recording:
+            raise ValueError("Finish your recording first. Waver installs updates between recordings.")
+        info = updater.pending()
+        if not info:
+            info = updater.download_release()
+        if not info:
+            raise ValueError("You're already on the newest version")
+        updater.launch_installer(info)
+        threading.Timer(0.2, self.request_exit, args=(0,)).start()
 
     def request_exit(self, code=0):
         self.exit_code = code
@@ -283,30 +311,145 @@ class App:
                         "processes": len(procs)})
         return out
 
-    def install_ffmpeg(self):
-        if not IS_WIN:
-            raise ValueError("Install FFmpeg with your package manager")
+    # ------------------------------------------------------------------ Smart Setup + Recording Doctor
+    def smart_setup(self, apply=False):
+        """Look at this PC and work out recording settings for it; apply them on first run or when asked."""
+        hw = hardware.summary(self.ff, self.screens)
+        rec = hardware.recommend(hw)
+        info = {"hardware": hw, "recommended": rec, "checked_at": time.time(),
+                "applied": bool(apply) or self.settings["smart_setup"].get("applied", False),
+                "applied_at": time.time() if apply else self.settings["smart_setup"].get("applied_at")}
+        if apply:
+            self.settings.update(rec["settings"])
+        self.settings.update({"smart_setup": info})
+        return info
+
+    def recording_doctor(self):
+        """Test my recording: checks Waver's parts, then records a few real seconds from every source and inspects them."""
+        steps = []
+
+        def step(name, status, detail="", fix=""):
+            steps.append({"name": name, "status": status, "detail": detail, "fix": fix})
+
+        parts = selftest.checks(self.ff, encode=False)
+        bad = [r for r in parts if not r["ok"]]
+        step("Waver's files and video engine", "fail" if bad else "ok",
+             "; ".join(f"{r['name']}: {r['detail']}" for r in bad) or f"FFmpeg {self.ff.version}",
+             "Settings → About & help → Repair Waver" if bad else "")
+        if not self.ff.ok:
+            return self._doctor_result(steps)
+        clips = Path(self.settings["clips_dir"])
+        try:
+            clips.mkdir(parents=True, exist_ok=True)
+            (clips / ".waver-write-test").write_text("ok")
+            (clips / ".waver-write-test").unlink()
+            free = shutil.disk_usage(clips).free
+            step("Clips folder", "ok" if free > 2e9 else "warn", f"{free / 1e9:.1f} GB free in {clips}",
+                 "" if free > 2e9 else "Free some space or pick another drive in Settings → Storage")
+        except OSError as e:
+            step("Clips folder", "fail", f"Can't write to {clips}: {e}", "Pick another clips folder in Settings → Storage")
+        started_here = False
+        if not self.recorder.running:
+            self.recorder.start()
+            started_here = True
+        if not self.recorder.runners:
+            step("Capture sources", "fail", "Nothing is selected to record", "Pick a screen or window in Capture setup")
+            return self._doctor_result(steps)
+        deadline = time.time() + 25
+        while time.time() < deadline and not all(r.state == "recording" and r.buffered_seconds() >= 4
+                                                 for r in self.recorder.runners):
+            time.sleep(0.25)
+        tmp = Path(tempfile.mkdtemp(prefix="waver-doctor-"))
+        try:
+            for r in list(self.recorder.runners):
+                self._doctor_source(r, tmp, step)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+            if started_here and self.settings["buffer_mode"] != "always":
+                threading.Thread(target=self.recorder.stop, daemon=True).start()
+        result = self._doctor_result(steps)
+        if result["ok"]:
+            keep = {k: self.settings[k] for k in CAPTURE_KEYS}
+            self.settings.update({"smart_setup": dict(self.settings["smart_setup"], known_good=keep,
+                                                      known_good_at=time.time())})
+        return result
+
+    def _doctor_source(self, r, tmp, step):
+        label = r.spec.label
+        if r.state != "recording":
+            step(f"{label}: capture", "fail", r.detail or f"The source is {r.state}",
+                 "Make sure the window isn't minimised, or pick a screen instead" if r.spec.kind == "window" else
+                 "Update your graphics driver, or try another encoder in Settings → Video")
+            return
+        ts = tmp / f"{r.spec.id}.ts"
+        if not r.snapshot(3, ts):
+            step(f"{label}: test clip", "fail", "No video arrived from the encoder", "Try another encoder in Settings → Video")
+            return
+        info = self.ff.probe(ts)
+        if not info.get("video"):
+            step(f"{label}: test clip", "fail", "The test clip has no picture", "Try another encoder in Settings → Video")
+            return
+        dec = subprocess.run([self.ff.path, "-hide_banner", "-v", "error", "-i", str(ts), "-vf", "blackdetect=d=1.5:pix_th=0.06",
+                              "-an", "-f", "null", "-"], capture_output=True, **no_window())
+        err = dec.stderr.decode(errors="ignore")
+        black = "black_start" in err
+        h = r.health or {}
+        step(f"{label}: picture", "warn" if black else "ok",
+             f"{info.get('width')}x{info.get('height')} at {round(h.get('fps') or 0)} FPS" + (", but it's all black" if black else ""),
+             "The game may block capture, or the window is minimised. Record the screen instead." if black else "")
+        speed = h.get("speed") or 0
+        if speed and speed < 0.92:
+            step(f"{label}: encoder speed", "warn", f"{speed:.2f}× real time, so clips can come out short",
+                 "Lower the resolution or FPS, or pick a GPU encoder in Settings → Video")
+        tracks = [a.name for a in self.recorder.audio_sources]
+        got = info.get("audio", [])
+        if len(got) != len(tracks):
+            step(f"{label}: audio tracks", "fail", f"Expected {len(tracks)} tracks, found {len(got)}",
+                 "Check the audio tracks in Capture setup")
+            return
+        vstart = info.get("start", 0)
+        for i, name in enumerate(tracks):
+            vol = subprocess.run([self.ff.path, "-hide_banner", "-i", str(ts), "-map", f"0:a:{i}", "-af", "volumedetect",
+                                  "-f", "null", "-"], capture_output=True, **no_window()).stderr.decode(errors="ignore")
+            peak = next((float(l.split(":")[1].split()[0]) for l in vol.splitlines() if "max_volume" in l), -91.0)
+            late = got[i].get("start", 0) - vstart
+            if late > 0.15:
+                step(f"{label}: {name}", "warn", f"Sound starts {late:.2f}s after the picture",
+                     "Usually means the PC is overloaded: lower the recording settings")
+            elif peak <= -90:
+                step(f"{label}: {name}", "info", "Recorded, but silent during the test (nothing was playing?)")
+            else:
+                step(f"{label}: {name}", "ok", f"Peak level {peak:.0f} dB")
+
+    def _doctor_result(self, steps):
+        fails = [s for s in steps if s["status"] == "fail"]
+        warns = [s for s in steps if s["status"] == "warn"]
+        title = ("Recording isn't working yet" if fails else "Recording works, with something to check" if warns
+                 else "Recording ready")
+        return {"ok": not fails, "title": title, "steps": steps, "checked_at": time.time()}
+
+    def repair(self):
+        """Reinstall Waver over itself (restores the bundled FFmpeg and every other file). Keeps clips and settings."""
+        if not FROZEN:
+            raise ValueError("This is a developer copy running from source, so there's nothing to repair. "
+                             "Put ffmpeg and ffprobe on PATH or in a ffmpeg folder next to clipper.py.")
+        if self.recorder.recording:
+            raise ValueError("Stop the recording first, so nothing is lost while Waver reinstalls itself.")
 
         def work():
-            self.setup_message = "Installing FFmpeg (this takes a minute or two)..."
-            self.emit("state", None)
-            verb = "upgrade" if self.ff.ok else "install"
-            r = subprocess.run(["winget", verb, "--id", "Gyan.FFmpeg", "-e", "--silent",
-                                "--accept-source-agreements", "--accept-package-agreements"],
-                               capture_output=True, text=True, **no_window())
-            log.info("winget %s: %s %s", verb, r.returncode, r.stdout[-500:])
-            self.recorder.stop()
-            self.ff = ffmpeg_tools.FFmpeg()
-            self.library.ff = self.ff
-            self.recorder.ff = self.ff
-            (data_dir() / "encoders.json").unlink(missing_ok=True)
-            self.booted = False
-            self.boot()
-            if not self.ff.ok:
+            try:
+                self.setup_message = "Downloading Waver to repair it..."
+                self.emit("state", None)
+                info = updater.download_release(force=True)
+                updater.launch_installer(info)
+                self.request_exit(0)
+            except Exception as e:
                 self.setup_message = ""
-                self.notify("error", "FFmpeg install didn't work", "Try running: winget install Gyan.FFmpeg")
+                self.notify("error", "Repair needs the internet", f"Couldn't download Waver ({e}). "
+                            "You can also reinstall it with the installer from the Waver releases page.")
 
         threading.Thread(target=work, daemon=True).start()
+        return True
 
     def diagnostics(self):
         """Zip of logs + settings (no clips) for bug reports, saved to Downloads."""
@@ -326,6 +469,13 @@ class App:
                                                   "windows_build": win32.windows_build(),
                                                   "status": self.recorder.status()}, indent=2, default=str))
         return str(out)
+
+
+def _launch_command(*args):
+    """How Windows should start Waver: the installed Waver.exe, or pythonw + clipper.py for a source copy."""
+    if FROZEN:
+        return " ".join([f'"{sys.executable}"', *args])
+    return " ".join([f'"{_pythonw()}"', f'"{APP_DIR / "clipper.py"}"', *args])
 
 
 def _pythonw():
@@ -349,7 +499,7 @@ class Api:
     def state(self):
         a = self.app
         return {
-            "app": {"name": APP_NAME, "version": VERSION},
+            "app": {"name": APP_NAME, "version": VERSION, "build": BUILD, "installed": FROZEN, "commit": COMMIT},
             "settings": a.settings.as_dict(),
             "status": a.status(),
             "ffmpeg": a.ff.info(),
@@ -386,8 +536,7 @@ class Api:
             a.library.set_root(a.settings["clips_dir"])
             a.emit("library", None)
         if "start_with_windows" in changed:
-            win32.set_start_with_windows(a.settings["start_with_windows"],
-                                         f'"{_pythonw()}" "{APP_DIR / "clipper.py"}" --minimized')
+            win32.set_start_with_windows(a.settings["start_with_windows"], _launch_command("--minimized"))
         if "codec" in changed and a.ff.ok:
             a.ff.detect_encoders(a.settings["codec"])
         if "sounds" in changed:
@@ -618,8 +767,29 @@ class Api:
     def pick_folder(self):
         return self.app.window.pick_folder() if self.app.window else None
 
-    def install_ffmpeg(self):
-        self.app.install_ffmpeg()
+    def repair(self):
+        return self.app.repair()
+
+    def health(self):
+        return selftest.summary(selftest.checks(self.app.ff))
+
+    def recording_doctor(self):
+        return self.app.recording_doctor()
+
+    def smart_setup(self, apply=False):
+        info = self.app.smart_setup(apply=apply)
+        if apply:
+            threading.Thread(target=self.app.recorder.restart, daemon=True).start()
+        return info
+
+    def restore_known_good(self):
+        good = self.app.settings["smart_setup"].get("known_good")
+        if not good:
+            raise ValueError("There's no saved working setup yet. Run Test my recording once it works.")
+        return self.save_settings(good)
+
+    def apply_update(self):
+        self.app.apply_update()
         return True
 
     def check_update(self):
@@ -633,6 +803,32 @@ class Api:
         if self.app.window:
             self.app.window.focus()
         return True
+
+    # ----------------------------------------------------------- window buttons (Waver title bar)
+    def _win(self, method, *args):
+        fn = getattr(self.app.window, method, None)
+        if not fn:
+            raise ValueError("This window can't do that")
+        return fn(*args)
+
+    def win_state(self):
+        fn = getattr(self.app.window, "state", None)
+        return fn() if fn else {"custom": False}
+
+    def win_minimize(self):
+        return self._win("minimize")
+
+    def win_maximize(self):
+        return self._win("toggle_maximize")
+
+    def win_fullscreen(self):
+        return self._win("toggle_fullscreen")
+
+    def win_close(self):
+        return self._win("request_close")
+
+    def win_resize(self, edge):
+        return self._win("begin_resize", edge)
 
     def hide(self):
         if self.app.window:
