@@ -14,7 +14,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import APP_NAME, BUILD, COMMIT, VERSION, audio, ffmpeg_tools, hardware, selftest, updater, win32
+from . import clip_sounds, APP_NAME, BUILD, COMMIT, VERSION, audio, ffmpeg_tools, hardware, selftest, updater, win32
 from .assets import Assets
 from .editor import Exporter
 from .games import GameDetector
@@ -44,6 +44,7 @@ class App:
         self.setup_message = "Starting up..."
         self.ff = ffmpeg_tools.FFmpeg()
         self.sounds = Sounds(self.settings)
+        self.sounds.ffmpeg = self.ff.path if self.ff.ok else None
         self.assets = Assets()
         self.library = Library(self.settings["clips_dir"], self.ff, on_change=lambda: self.emit("library", None))
         self.games = GameDetector(self.settings, self._game_changed)
@@ -570,7 +571,7 @@ class Api:
             "has_psutil": psutil is not None,
             "notifications": a.notifications[-20:],
             "choices": {"clip_lengths": CLIP_LENGTHS, "fps": FPS_CHOICES, "resolutions": RESOLUTIONS, "quality": QUALITY_MBPS,
-                        "codecs": CODECS, "themes": THEMES, "sound_packs": SOUND_PACKS, "sound_events": EVENTS,
+                        "codecs": CODECS, "themes": THEMES, "sound_packs": SOUND_PACKS, "sound_events": EVENTS, "clip_sounds": clip_sounds.catalogue(),
                         "hotkey_actions": HOTKEY_ACTIONS},
         }
 
@@ -815,6 +816,10 @@ class Api:
         path = self.app.sounds.file(event, pack)
         return f"sound/{path.parent.name}/{path.name}" if path.parent.name != "custom" else f"sound/custom/{path.name}"
 
+    def clip_sound_file(self, id):
+        path = self.app.sounds.clip_file(id)
+        return f"sound/{path.parent.name}/{path.name}"
+
     def sound_import(self, event):
         files = self.app.window.pick_files("wav") if self.app.window else None
         if not files:
@@ -905,6 +910,12 @@ class Api:
 
     def quit(self):
         threading.Timer(0.3, self.app.request_exit, args=(0,)).start()
+        return True
+
+    def show_window(self, show=True):
+        """Another launch of the same version hands over to this one (it brings the window up)."""
+        if show and self.app.window:
+            self.app.window.focus()
         return True
 
     def dismiss_notifications(self):

@@ -11,6 +11,7 @@ import threading
 import wave
 from pathlib import Path
 
+from . import clip_sounds
 from .util import IS_WIN, data_dir
 
 RATE = 44100
@@ -93,9 +94,22 @@ def _render(path, gens, length, volume):
         w.writeframes(bytes(frames))
 
 
+def _write(path, stereo, volume):
+    left, right = stereo
+    clip = lambda v: int(32767 * volume * max(-1.0, min(1.0, v)))
+    tmp = path.with_suffix(".part")
+    with wave.open(str(tmp), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(clip_sounds.RATE)
+        w.writeframes(b"".join(struct.pack("<hh", clip(a), clip(b)) for a, b in zip(left, right)))
+    tmp.replace(path)
+
+
 class Sounds:
     def __init__(self, settings):
         self.settings = settings
+        self.ffmpeg = None  # set once FFmpeg is found: clip sounds use it for their room reverb
         self._lock = threading.Lock()
 
     def folder(self, pack=None, volume=None):
@@ -104,10 +118,25 @@ class Sounds:
         vol = s["volume"] if volume is None else volume
         return data_dir() / "sounds" / f"{pack}-{int(round(vol * 100))}"
 
+    def clip_file(self, sound_id):
+        """One of the 50 clip sounds, rendered at the current volume."""
+        vol = self.settings["sounds"]["volume"]
+        folder = data_dir() / "sounds" / f"clip2-{int(round(vol * 100))}"
+        path = folder / f"{sound_id}.wav"
+        if not path.exists():
+            with self._lock:
+                if not path.exists():
+                    folder.mkdir(parents=True, exist_ok=True)
+                    _write(path, clip_sounds.render(sound_id, self.ffmpeg), vol)
+        return path
+
     def file(self, event, pack=None):
         custom = data_dir() / "sounds" / "custom" / f"{event}.wav"
         if custom.exists() and pack is None:
             return custom
+        chosen = self.settings["sounds"].get("clip_sound")
+        if event == "clip" and pack is None and chosen in clip_sounds.BY_ID:
+            return self.clip_file(chosen)
         folder = self.folder(pack)
         path = folder / f"{event}.wav"
         if not path.exists():

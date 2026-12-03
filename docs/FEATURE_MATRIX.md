@@ -14,7 +14,10 @@ How each feature was checked:
 | Changing clip length keeps the buffer (no capture restart) | recorder.py, settings.py | Auto (same FFmpeg run before and after) |
 | Buffer survives capture restarts; clips join runs of the same format | recorder.py | Auto (forced FFmpeg kill and settings restarts) |
 | Editor opens in one audio pass; filmstrip from keyframes in the background; loading screen; Play while loading waits | library.py, editor.js | Auto (timed on a real 2-minute clip; browser test with a slowed load: no "Everything is cut", playback starts when ready) |
-| Ctrl + scroll zoom on the preview (pan, fit) and on the timeline | editor.js | Auto (browser test: 191% after 3 notches, pan, Ctrl + 0; page zoom unchanged) |
+| Ctrl + scroll zoom on the preview (25%–800%, pan, fit) and on the timeline | editor.js | Auto (browser test: 191% after 3 notches, pan, Ctrl + 0, zoom out to 25%; page zoom unchanged) |
+| Full-screen preview controls (play/pause, ±5 s, scrub, mute, exit; hide when idle) | editor.js | Auto (browser test: play/pause, scrub to 75%, exit) |
+| Editor multi-select (Shift/Ctrl + click, Ctrl + A), group move and delete in one undo step | editor.js | Auto (browser test: 2 texts moved together, deleted, undone) |
+| Home: status line, clip key, live strip, actions, sources with meters; no "Getting ready" | pages.js | Seen (ui_test screenshots) |
 | Live audio meters ~30 updates/s while visible, dBFS scale | core.py, audio.py, shell.js | Auto (43 bar changes in 1 s on Home) |
 | Resize on the graphics card for NVENC; no resize when the screen is already that size; warning when the CPU resizes | ffmpeg_tools.py, recorder.py, pages.js | Command building: Auto. On a real NVIDIA PC: unrun |
 | Clip key, long-clip key, post-roll seconds, queued presses | recorder.py, win32.py | Auto (the save path). The global key itself is Windows-only, unrun |
@@ -80,12 +83,15 @@ How each feature was checked:
 | Dark native title bar tinted with DWM | Windows-only, unrun on a real desktop |
 | Custom frameless title bar (Labs, off by default) | Seen in preview; Windows behaviour unrun |
 | Sound packs and custom sounds per event | Auto (files generated). Playback via `winsound` is Windows-only, unrun |
+| 100 synthesised clip sounds (50 instruments, 50 ocean), picker with families, prev/next and preview | clip_sounds.py, ocean_sounds.py, pages.js | Auto (all 100 render; peak, stereo correlation, spectral centroid measured; spectrograms checked for clicks). Heard by the owner on the audition page. In-app playback on Windows: unrun |
 | Pulse pop-up (always on top, no focus) | Windows-only, unrun (needs pywebview) |
-| Tray menu, close to tray, start with Windows | Windows-only, unrun |
+| Tray menu, close to tray | Windows-only, unrun |
+| Start with Windows in the tray (on by default; entry rewritten at each launch; hidden pywebview window) | main.py, win32.py, settings.py | Settings default and one-time migration: Auto. Registry write/read/remove: Windows runner self-test (from 2.1.9). Starting hidden at a real sign-in: unrun |
+| A second launch of the same version brings up the running copy (quietly with `--minimized`) | instances.py, core.py | Auto (two real launches in preview: second exits in 0.2 s, first keeps running) |
 | Hotkey conflict reporting | Windows-only, unrun |
-| Installer (per-user, Start menu, desktop icon and start-with-Windows options, uninstall) | Windows runner (silent install, installed self-test, uninstall) |
+| Installer (per-user, Start menu, desktop icon option, uninstall removes the start-up entry) | Windows runner (silent install, installed self-test, uninstall) |
 | FFmpeg and all libraries bundled; nothing to install by hand | Windows runner |
-| Close older running copies (Waver or Clipper) on launch | Auto (preview, second launch closes the first). Windows process scan: unrun on a real desktop |
+| Close running copies of other versions (Waver or Clipper) on launch | Auto (preview). Windows process scan: unrun on a real desktop |
 | Update from GitHub releases with SHA-256 check; install on restart or next launch; Repair | Download + hash: Auto against the real v2.1.1 release. Silent install and relaunch: unrun on a real PC |
 | Source-copy updates (zipball with syntax check) | Auto (`tests/updater_test.py`) |
 | Diagnostics zip (logs, settings, FFmpeg logs, system info) | Seen |

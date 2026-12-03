@@ -17,11 +17,13 @@ Every item has one status:
 ## Install, update, start-up
 | Item | Status | Evidence |
 |---|---|---|
-| Windows installer (Inno Setup, per-user, Start menu, optional desktop icon and start with Windows) | Tested (runner) | Each build installs silently on the runner, self-tests the installed copy, then uninstalls cleanly |
+| Windows installer (Inno Setup, per-user, Start menu, optional desktop icon) | Tested (runner) | Each build installs silently on the runner, self-tests the installed copy, then uninstalls cleanly |
+| Start with Windows in the tray, on by default | Functional | Default, migration and the off switch surviving a restart checked in preview; the runner self-test writes, reads back and removes a test entry. Starting hidden at a real sign-in hasn't been seen on a PC |
+| Second launch of the same version shows the running window | Functional | Two real launches in preview; on Windows the window-show path is pywebview's `show()` and hasn't run on a real desktop |
 | FFmpeg and every Python dependency bundled (no manual installs) | Tested (runner) | Self-test of the packaged and installed app: all modules load, bundled FFmpeg n8.1 found, ddagrab/gfxcapture filters present, libx264 encodes, decode check passes |
 | FFmpeg download pinned and SHA-256 checked at build time | Tested (runner) | `packaging/get-ffmpeg.ps1` fails the build on a hash mismatch |
 | Waver logo as app, taskbar, tray, installer and window icon | Functional | Built into the exe and installer; window/taskbar icon on a real desktop not yet seen |
-| Closing older running copies (Waver or Clipper, any version) on launch | Functional | Second launch closed the first in preview; the process scan and kill paths are Windows code that hasn't run on a real desktop |
+| Closing running copies of other versions (Waver or Clipper) on launch | Functional | Second launch closed the first in preview; the process scan and kill paths are Windows code that hasn't run on a real desktop |
 | Update from a running Waver (installer closes only the install folder's programs; progress; serialised downloads) | Tested (runner) | Bug found from a real user's log (the installer closed itself). Build 2.1.7: the installed Waver started the new installer while running and the install finished |
 | Updates from GitHub releases with SHA-256 check | Functional | Downloaded and verified v2.1.1 from the real release; the silent install-and-relaunch step hasn't run on a real PC |
 | Repair Waver | Functional | Same path as updates with `force` |

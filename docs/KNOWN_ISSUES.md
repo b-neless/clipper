@@ -28,6 +28,7 @@ Capture restarts keep what's already recorded, but footage in a different format
 With NVIDIA, a screen recorded smaller than it is gets resized on the graphics card. With AMD, Intel and the CPU encoder, resizing still happens on the processor, which costs performance. Capture setup says when that's happening and offers full resolution instead.
 
 ## Other limits
+- **Waver starts with Windows by default (in the tray).** It uses a little memory and keeps the replay buffer running from sign-in. Turn it off in *Settings → General → Open Waver when Windows starts*, or in Windows' *Startup apps*.
 - **The custom title bar (Settings → Labs) is experimental.** It hasn't been tested on Windows. The default uses the native title bar tinted to match.
 - **Some anti-cheat games block window capture.** Record the screen instead. Waver doesn't try to get around anti-cheat.
 - **Per-app audio needs Windows 10 version 2004+.** On older builds Discord can't be split out.

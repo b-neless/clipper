@@ -83,6 +83,17 @@
             </div>
             <div class="removed-veil" id="ed-veil" hidden>This part is cut</div>
             <button class="pz-badge" id="ed-pz" hidden data-tip="Back to fit (Ctrl + 0)"></button>
+            <div class="fs-bar" id="ed-fs" hidden>
+              <input type="range" id="fs-scrub" min="0" max="1000" step="1" value="0" aria-label="Position">
+              <div class="fs-row">
+                <button class="fs-btn" id="fs-back" aria-label="Back 5 seconds"></button>
+                <button class="fs-btn big" id="fs-play" aria-label="Play"></button>
+                <button class="fs-btn" id="fs-fwd" aria-label="Forward 5 seconds"></button>
+                <span class="fs-time" id="fs-time"></span>
+                <button class="fs-btn" id="fs-mute" aria-label="Mute"></button>
+                <button class="fs-btn" id="fs-exit" aria-label="Exit full screen"></button>
+              </div>
+            </div>
             <div class="ed-loading" id="ed-loading" hidden><img id="ed-loading-img" alt=""><div class="spin" aria-hidden="true"></div><span>Opening clip</span></div>
           </div>
           <div class="transport">

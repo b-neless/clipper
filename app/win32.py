@@ -340,12 +340,15 @@ def beep():
             pass
 
 
-def set_start_with_windows(enabled, command):
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def set_start_with_windows(enabled, command, name="Waver"):
+    """Add or remove Waver's sign-in entry (HKCU Run; no admin needed)."""
     if not IS_WIN:
         return
     import winreg
-    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run",
-                         0, winreg.KEY_SET_VALUE)
+    key = winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE)
     with key:
         for old in ("Clipper",):  # entries left by older versions
             try:
@@ -353,12 +356,24 @@ def set_start_with_windows(enabled, command):
             except FileNotFoundError:
                 pass
         if enabled:
-            winreg.SetValueEx(key, "Waver", 0, winreg.REG_SZ, command)
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, command)
         else:
             try:
-                winreg.DeleteValue(key, "Waver")
+                winreg.DeleteValue(key, name)
             except FileNotFoundError:
                 pass
+
+
+def start_with_windows_command(name="Waver"):
+    """The command Windows runs at sign-in for this entry, or None."""
+    if not IS_WIN:
+        return None
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            return winreg.QueryValueEx(key, name)[0]
+    except OSError:
+        return None
 
 
 def exe_path(pid):

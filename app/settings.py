@@ -61,17 +61,17 @@ DEFAULTS = {
     "trash_days": 30,
     "discord_limit_mb": 10,
     "record_on_start": True,
-    "start_with_windows": False,
+    "start_with_windows": True,   # opens quietly in the tray at sign-in
     "close_to_tray": True,
     "auto_update": True,
-    "sounds": {"enabled": True, "pack": "waver", "volume": 0.6,
+    "sounds": {"enabled": True, "pack": "waver", "volume": 0.6, "clip_sound": "tide",
                "events": {"clip": True, "screenshot": True, "bookmark": True, "record": True, "export": True, "error": True}},
     "pulse": {"enabled": False, "position": "top-right"},
     "window": {"x": None, "y": None, "w": 1480, "h": 920, "maximized": False},  # remembered between launches
     "custom_titlebar": False,   # Waver Labs: frameless window with Waver's own window buttons
     "update_channel": "stable",
     "smart_setup": {},          # last hardware check + the settings it recommended
-    "settings_version": 2,
+    "settings_version": 3,
     "ui": {"theme": "tide", "accent": "", "density": "comfortable", "radius": 8, "motion": "full",
            "font_scale": 100, "card_size": "m", "page_size": 48, "library_view": "grid", "sort": "newest",
            "group_by_date": True, "onboarded": False, "sidebar_collapsed": False},
@@ -163,6 +163,8 @@ def _clean(key, value):
             merged["page_size"] = min(max(int(merged["page_size"]), 12), 200)
         if key == "sounds":
             merged["pack"] = merged["pack"] if merged["pack"] in SOUND_PACKS else "waver"
+            from .clip_sounds import BY_ID
+            merged["clip_sound"] = merged.get("clip_sound") if merged.get("clip_sound") in BY_ID else ""
             merged["volume"] = min(max(float(merged["volume"]), 0.0), 1.0)
         return merged
     if isinstance(default, bool):
@@ -185,6 +187,9 @@ class Settings:
                 if saved.get("ui", {}).get("theme") in (None, "obsidian"):
                     saved.setdefault("ui", {})["theme"] = "tide"
                 saved["settings_version"] = 2
+            if saved.get("settings_version", 1) < 3:  # Waver 2.2 -> start with Windows (in the tray) by default
+                saved["start_with_windows"] = True
+                saved["settings_version"] = 3
             for key, value in saved.items():
                 if key in DEFAULTS:
                     try:

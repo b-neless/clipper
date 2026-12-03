@@ -4,10 +4,15 @@
 Releases are numbered `2.1.<build>`; each push to `main` that changes the app makes a new build.
 
 **New**
+- **Starts with Windows, in the tray.** Waver now opens quietly at sign-in with no window, so the replay buffer is ready before you start a game (existing installs are switched on once; turn it off in *Settings → General*). Opening Waver from the Start menu while it's in the tray brings the window up instead of restarting it, so the buffer keeps going. The installer no longer has its own start-up checkbox; Waver keeps the entry pointing at the current install, and uninstalling removes it.
+- **100 clip sounds** to choose from in *Settings → Sounds*: 50 instruments (mallets, bells, keys, plucks, pops, tones, swooshes, game sounds) and 50 ocean sounds (drops, bubbles, waves, underwater, sonar, ripples, sea life, tide chimes). They're made in Waver with modal and FM synthesis and a stereo room reverb, then levelled so none is louder than the rest.
+- **A simpler Home**: one status line, the clip key and length, a live recording strip, Save clip / Record / Screenshot, and each source with its audio meters.
+- **Select several things in the editor** with Shift or Ctrl + click (Ctrl + A for everything): move them together, or delete them in one undo step.
+- **Zoom out to 25%** in the preview, and **full-screen controls** (play/pause, ±5 s, a scrub bar, mute, exit) that hide while you watch.
 - **Zoom into the preview** with Ctrl + scroll (up to 800%, around the mouse). Scroll or drag with the middle button to move around; Ctrl + 0, a double-click or the zoom badge fits it again. Ctrl + scroll over the timeline zooms the timeline.
 - **A real Windows app.** `Waver-Setup.exe` installs Waver for your user (no admin prompt), with the wave logo on the app, Start menu, taskbar, tray and installer. Uninstall from Settings → Apps.
 - **Nothing to install by hand.** FFmpeg (the video engine) and everything else ships inside. The FFmpeg build is pinned and its SHA-256 is checked when Waver is built.
-- **One Waver at a time.** Opening Waver closes any running copy first, including older Waver and Clipper versions, and stops leftover recording processes.
+- **One Waver at a time.** Opening Waver closes any running copy of another version first, including older Waver and Clipper versions, and stops leftover recording processes. The same version is brought to the front instead.
 - **Updates from releases.** Downloads in the background, checks the SHA-256, installs on restart or next launch, never during a recording. *Repair Waver* reinstalls the current version.
 - **Smart Setup.** Detects the graphics card, CPU, RAM, battery and which encoders actually work, and recommends settings. First-run setup offers them as "Recommended for this PC".
 - **Test my recording (Recording Doctor).** Records a few real seconds from every source and checks the picture (not black, right size), encoder speed, and each audio track (present, not silent, not starting late). Saves the last working settings so you can go back to them.
@@ -17,6 +22,8 @@ Releases are numbered `2.1.<build>`; each push to `main` that changes the app ma
 - **CPU recording lightens itself.** If the processor can't keep up in the first minute of a session, Waver steps the CPU encoder to a lighter preset (veryfast → superfast → ultrafast) and tells you, instead of saving clips that come out short.
 
 **Fixed**
+- Home said "Looking for screens" and "Getting ready" while everything was working. Those messages are gone.
+- Shift + click on a clip card outside the library started a selection.
 - **Opening a clip was slow, and pressing Play while it opened said "Everything is cut".** The editor read the clip once per audio track, again per waveform, then decoded every frame for the filmstrip. Now one pass reads all tracks and waveforms (a 2-minute 1080p60 clip with 3 tracks: 15.8 s → 1.2 s on the 2-core test machine), and the filmstrip is built from keyframes in the background. A loading screen covers the preview while it opens; Play pressed meanwhile starts playback when it's ready, and editing keys wait.
 - **Live audio meters updated once a second.** They now get levels about 30 times a second while a meter is on screen (nothing is sent otherwise), rise instantly and fall smoothly, on a dBFS scale.
 - **"Download and update" closed Waver and never installed.** The installer's first step closed "Waver.exe and everything it started", and an update is started by Waver, so the installer closed itself too. It now closes only programs running from Waver's install folder. The button also shows download progress instead of doing nothing visible for 20 seconds, and a background download and a click can no longer collide ("being used by another process"). Every Windows build now updates a running installed Waver and fails if the install doesn't finish.

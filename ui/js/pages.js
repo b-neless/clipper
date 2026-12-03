@@ -10,7 +10,7 @@ const segc = (options, current, onpick) => h("div", { class: "seg", role: "group
 function liveSources() {
   return (S.status?.sources || []).map((s) => {
     const cls = s.state === "recording" ? "recording" : s.state === "waiting" ? "waiting" : s.state === "error" ? "error" : "";
-    const txt = s.state === "recording" ? "Recording" : s.state === "waiting" ? "Waiting for it" : s.state === "error" ? "Problem" : "Starting";
+    const txt = s.state === "recording" ? "Recording" : s.state === "waiting" ? "Waiting for it" : s.state === "error" ? "Problem" : "";
     return [s, cls, txt];
   });
 }
@@ -20,85 +20,115 @@ PAGES.home = { render: renderHome, status: homeStatus };
 bus.on("status", () => isPage("home") && homeStatus());
 bus.on("library", () => isPage("home") && renderHome());
 bus.on("state", () => isPage("home") && homeStatus());
-bus.on("flash", () => { const r = $(".hero .ribbon"); if (r) { r.classList.add("flash"); setTimeout(() => r.classList.remove("flash"), 500); } });
+bus.on("flash", () => { const w = $("#home-wave"); if (w) { w.classList.add("flash"); setTimeout(() => w.classList.remove("flash"), 500); } });
 
+/* Home: what's recording, the clip key, the last few seconds of sound, your recent clips. Nothing else. */
 async function renderHome() {
   const page = pageEl("home");
   const items = S.lib.items;
-  const latest = items.find((e) => e.kind !== "screenshot");
-  const week = items.filter((e) => Date.now() - new Date(e.created) < 7 * 86400000 && e.kind === "clip").length;
   const recent = items.filter((e) => e.kind !== "screenshot").slice(0, 8);
   const hk = S.state?.settings.hotkeys || {};
-  const keys = [["Save clip", hk.clip], ["Long clip", hk.clip_long], ["Screenshot", hk.screenshot], ["Record", hk.record], ["Bookmark", hk.bookmark]].filter(([, k]) => k);
   put(page,
     h("div", { class: "home" },
-      h("div", { style: { display: "grid", gap: "18px", alignContent: "start", minWidth: 0 } },
-        h("div", { class: "hero" }, latest ? h("div", { class: "bgimg", style: { backgroundImage: `url("${BASE}thumb/${latest.id}.jpg")` } }) : null, h("div", { class: "glow" }),
-          h("div", {}, h("div", { class: "state", id: "home-state" }), h("h2", { id: "home-title" }, "Getting ready"),
-            h("div", { class: "ribbon", id: "home-ribbon" })),
-          h("div", {}, h("div", { class: "acts", id: "home-acts" }),
-            h("div", { class: "keys" }, keys.map(([l, k]) => h("span", {}, h("kbd", {}, prettyKey(k)), " ", l))))),
-        h("div", {}, h("div", { class: "page-title", style: { margin: "4px 0 12px" } }, h("h1", { style: { fontSize: "16px" } }, "Recent clips"),
-          h("div", { class: "right" }, h("button", { class: "btn ghost", onclick: () => go("library") }, "See all", ic("right")))),
-          recent.length ? h("div", { class: "grid" }, recent.map(card)) : h("div", { class: "empty", style: { margin: "0" } }, h("h2", {}, "Your clips land here"),
-            h("p", {}, `Start a game and press ${prettyKey(hk.clip)} after something good happens.`))),
-        h("div", { id: "home-projects" })),
-      h("div", { style: { display: "grid", gap: "14px", alignContent: "start" } },
-        h("div", { class: "panel" }, h("h3", {}, "At a glance"), h("div", { class: "stats" },
-          h("div", { class: "stat" }, h("b", {}, week), h("span", {}, "clips this week")),
-          h("div", { class: "stat" }, h("b", {}, items.filter((e) => e.kind === "clip").length), h("span", {}, "clips in total")),
-          h("div", { class: "stat" }, h("b", {}, items.filter((e) => e.kind === "recording").length), h("span", {}, "recordings")),
-          h("div", { class: "stat" }, h("b", {}, fmtBytes(items.reduce((s, e) => s + (e.size || 0), 0))), h("span", {}, "used by Waver")))),
-        h("div", { class: "panel" }, h("h3", {}, "Live sources", h("button", { class: "btn small ghost right", onclick: () => go("capture") }, "Set up")), h("div", { id: "home-sources", class: "row-list" })),
-        h("div", { class: "panel" }, h("h3", {}, "Notifications"), h("div", { id: "home-notes" })))));
+      h("section", { class: "hero" },
+        h("div", { class: "status", id: "home-status" }),
+        h("h1", { class: "clipkey", id: "home-title" }),
+        h("div", { class: "wave", id: "home-wave", "aria-hidden": "true" }, h("canvas", {}), h("span", { class: "now" })),
+        h("div", { class: "acts", id: "home-acts" }),
+        h("div", { class: "sources", id: "home-sources" })),
+      h("section", {},
+        h("div", { class: "row-head" }, h("h2", {}, "Recent clips"), recent.length ? h("button", { class: "btn ghost", onclick: () => go("library") }, "See all", ic("right")) : null),
+        recent.length ? h("div", { class: "grid" }, recent.map(card))
+          : h("div", { class: "empty", style: { margin: 0 } }, h("h2", {}, "Your clips land here"), h("p", {}, `Press ${prettyKey(hk.clip)} after something good happens.`))),
+      h("section", { id: "home-projects" })));
   homeStatus();
+  homeWaveResize();
+  startMeters();
   const projects = await api("projects").catch(() => []);
-  if (projects.length && isPage("home")) put($("#home-projects"), h("div", { class: "page-title", style: { margin: "4px 0 12px" } }, h("h1", { style: { fontSize: "16px" } }, "Continue editing")),
+  if (projects.length && isPage("home")) put($("#home-projects"), h("div", { class: "row-head" }, h("h2", {}, "Continue editing")),
     h("div", { class: "strip" }, projects.slice(0, 4).map((p) => h("button", { class: "row-link", onclick: () => openEditor(p.clip.id) }, h("img", { src: `${BASE}thumb/${p.clip.id}.jpg`, alt: "" }),
       h("span", { class: "t" }, h("b", {}, p.clip.title), h("span", { class: "ago", "data-t": new Date(p.saved * 1000).toISOString() }, `Edited ${ago(new Date(p.saved * 1000).toISOString())}`))))));
 }
 function homeStatus() {
   if (!$("#home-title")) return;
   const st = S.status || {}, s = S.state || {};
-  const live = st.recording && (st.sources || []).some((x) => x.state === "recording");
-  const len = st.clip_seconds || 30;
-  const buf = clipBuffered(st);
+  const srcs = st.sources || [];
+  const live = st.recording && srcs.some((x) => x.state === "recording");
+  const broken = srcs.filter((x) => x.state === "error");
+  const len = st.clip_seconds || 30, hk = s.settings?.hotkeys || {};
+  const names = srcs.filter((x) => x.state === "recording").map((x) => x.label).join(" and ");
+  let dot = "", text, action = null;
+  if (!s.ffmpeg?.found && s.booted) { dot = "bad"; text = "Waver needs a repair"; action = h("button", { class: "btn small", onclick: () => go("settings") }, "Repair"); }
+  else if (broken.length) { dot = "bad"; text = `${broken[0].label} isn't recording`; action = h("button", { class: "btn small", onclick: () => go("capture") }, "Fix"); }
+  else if (st.session) { dot = "live"; text = `Recording ${st.session.game}, ${fmtDur(st.session.elapsed)}`; }
+  else if (live) { dot = "live"; text = `Recording ${names}`; }
+  else if (s.booted && !st.recording) { text = s.settings?.buffer_mode === "games" ? "Waiting for a game" : "Replay buffer is off"; }
+  else text = "Replay buffer";
   const game = st.game?.name;
-  let title, state;
-  if (!s.ffmpeg?.found) { title = "Waver needs a repair"; state = s.app?.installed ? "Its video engine is missing: Settings → About & help → Repair" : "Developer copy: put ffmpeg on PATH"; }
-  else if (!s.booted) { title = "Getting ready"; state = s.setup_message || "Starting up"; }
-  else if (st.session) { title = `Recording ${fmtDur(st.session.elapsed)}`; state = `${st.session.game} session, ${st.session.markers} bookmarks`; }
-  else if (live && st.filling) { title = `Saving a ${fmtLen(st.filling.seconds)} clip`; state = `${fmtDur(st.filling.left)} left to record`; }
-  else if (live) {
-    title = buf >= len - 0.5 || st.clip_fill ? `Ready to clip ${fmtLen(len)}` : `${fmtDur(buf)} of ${fmtLen(len)} recorded`;
-    state = game ? `Playing ${game}` : "Replay buffer on";
-  }
-  else if (!st.recording && (st.sources || []).some((x) => x.state === "starting")) { title = "Applying your changes"; state = "Restarting capture"; }
-  else if (st.recording) { title = "Starting capture"; state = (st.sources || []).find((x) => x.detail)?.detail || "Opening sources"; }
-  else { title = s.settings?.buffer_mode === "games" ? "Waiting for a game" : "Replay buffer is off"; state = s.settings?.buffer_mode === "games" ? "Recording starts when you launch a game" : "Start it to save clips"; }
-  $("#home-title").textContent = title;
-  put($("#home-state"), h("span", { class: "pill" + (live ? " live" : "") }, h("span", { class: "dot" }), live ? (st.session ? "REC" : "Live") : "Idle"), state);
-  const rib = $("#home-ribbon");
-  const bars = Math.min(st.clip_seconds || 30, 60);
-  if (rib.children.length !== bars) put(rib, Array.from({ length: bars }, () => h("i")));
-  const filled = Math.round((st.filling ? 1 - st.filling.left / Math.max(1, st.filling.seconds) : buf / len) * bars);
-  [...rib.children].forEach((b, i) => (b.className = i >= bars - filled ? (i === bars - 1 && live ? "head" : "on") : ""));
+  put($("#home-status"), h("span", { class: "dot " + dot }), h("span", {}, text), game && live ? h("span", { class: "game" }, ic("gamepad"), game) : null, action);
+  const title = $("#home-title");
+  if (st.filling) put(title, `Saving ${fmtLen(st.filling.seconds)}, `, h("span", { class: "dim" }, `${fmtDur(st.filling.left)} to go`));
+  else put(title, h("kbd", { class: "big" }, prettyKey(hk.clip) || "F8"), ` saves the last ${fmtLen(len)}`);
   const acts = $("#home-acts");
-  const restarting = !st.recording && (st.sources || []).some((x) => x.state === "starting");
-  if (!acts.dataset.k || acts.dataset.k !== `${live}${!!st.session}${st.recording}${restarting}`) {
-    acts.dataset.k = `${live}${!!st.session}${st.recording}${restarting}`;
-    put(acts, live ? [h("button", { class: "btn primary", onclick: () => api("clip_now") }, ic("film"), `Save last ${fmtLen(st.clip_seconds || 30)}`),
-      h("button", { class: "btn", onclick: () => api("clip_now", { kind: "clip_long" }) }, `Save last ${fmtLen(st.clip_long_seconds || 120)}`),
-      h("button", { class: "btn", onclick: () => api("screenshot") }, ic("shot"), "Screenshot"),
-      st.session ? h("button", { class: "btn rec", onclick: () => api("record", { on: false }) }, ic("stop"), "Stop recording") : h("button", { class: "btn", onclick: () => api("record", { on: true }) }, ic("record"), "Record")]
-      : restarting ? [h("button", { class: "btn", onclick: () => go("capture") }, ic("capture"), "Capture setup")]
-      : [h("button", { class: "btn primary", disabled: !s.ffmpeg?.found, onclick: () => api("set_recording", { on: true }) }, ic("record"), "Start replay buffer"), h("button", { class: "btn", onclick: () => go("capture") }, ic("capture"), "Capture setup")]);
+  const key = `${live}${!!st.session}${st.recording}${!!st.filling}${len}${st.clip_long_seconds}`;
+  if (acts.dataset.k !== key) {
+    acts.dataset.k = key;
+    const on = st.recording || live;
+    put(acts,
+      st.filling ? h("button", { class: "btn primary", onclick: () => api("save_now") }, "Save now")
+        : on ? h("button", { class: "btn primary", onclick: () => api("clip_now") }, ic("film"), "Save clip")
+        : h("button", { class: "btn primary", disabled: !s.ffmpeg?.found, onclick: () => api("set_recording", { on: true }) }, ic("record"), "Start replay buffer"),
+      st.session ? h("button", { class: "btn rec", onclick: () => api("record", { on: false }) }, ic("stop"), "Stop recording")
+        : h("button", { class: "btn", disabled: !on, onclick: () => api("record", { on: true }) }, ic("record"), "Record"),
+      h("button", { class: "btn", disabled: !on, onclick: () => api("screenshot") }, ic("shot"), "Screenshot"),
+      hk.clip_long ? h("span", { class: "hint" }, h("kbd", {}, prettyKey(hk.clip_long)), ` saves ${fmtLen(st.clip_long_seconds || 120)}`) : null);
   }
-  put($("#home-sources"), [...liveSources().map(([x, cls, txt]) => h("div", { class: "row-link", style: { cursor: "default" } }, h("span", { class: "ic", html: icon(x.kind === "screen" ? "monitor" : "window"), style: { width: "18px", color: "var(--dim)" } }),
-    h("span", { class: "t" }, h("b", {}, x.label), h("span", {}, x.health?.fps ? `${Math.round(x.health.fps)} FPS, ${x.health.encoder}` : x.detail || "")), h("span", { class: "rec-state " + cls }, txt))),
-    ...(st.tracks || []).map((t, i) => h("div", { class: "barrow", style: { gridTemplateColumns: "90px 1fr", "--c": trackColor(t.name, i), padding: "4px 6px" } }, h("span", {}, t.name), h("div", { class: "track" }, h("i", { "data-meter": t.id, style: { width: `${((Meters.shown[t.id] || 0) * 100).toFixed(1)}%` } }))))]);
-  const notes = S.notes.slice(-4).reverse();
-  put($("#home-notes"), notes.length ? notes.map((n) => h("div", { class: "note-item " + (n.kind || "") }, h("span", { class: "bar" }), h("div", {}, h("b", {}, n.title), h("span", {}, n.text)))) : h("div", { class: "hint" }, "Nothing new. Warnings about recording show up here."));
+  const tracks = st.tracks || [];
+  put($("#home-sources"),
+    ...srcs.map((x) => h("span", { class: "src" + (x.state === "recording" ? "" : " off") }, ic(x.kind === "screen" ? "monitor" : "window"), x.label,
+      x.health?.fps ? h("span", { class: "dim" }, `${Math.round(x.health.fps)} FPS`) : null)),
+    ...tracks.map((t, i) => h("span", { class: "trk", style: { "--c": trackColor(t.name, i) } }, t.name,
+      h("span", { class: "m" }, h("i", { "data-meter": t.id, style: { width: `${((Meters.shown[t.id] || 0) * 100).toFixed(1)}%` } })))),
+    h("button", { class: "btn ghost small", onclick: () => go("capture") }, "Capture setup"));
+}
+
+/* The strip under the clip key: how loud your audio has been over the clip length, right edge = now.
+   It fills in from the moment Home is open (Waver doesn't keep a level history in the background). */
+const HomeWave = { bins: [], at: 0, step: 0.25 };
+function homeWaveResize() {
+  const c = $("#home-wave canvas");
+  if (!c) return;
+  const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  drawHomeWave();
+}
+addEventListener("resize", () => isPage("home") && homeWaveResize());
+Meters.onFrame = (now) => {
+  const c = $("#home-wave canvas");
+  if (!c) return;
+  const len = S.status?.clip_seconds || 30, n = Math.min(160, Math.max(90, Math.round(len / HomeWave.step)));
+  const fresh = now - Meters.at < 400;
+  const v = fresh ? Math.max(0, ...Object.values(Meters.target).map(meterPos)) : 0;
+  const binMs = (len / n) * 1000;
+  if (HomeWave.bins.length !== n) { HomeWave.bins = new Array(n).fill(null); HomeWave.at = now; }
+  while (now - HomeWave.at >= binMs) { HomeWave.bins.shift(); HomeWave.bins.push(null); HomeWave.at += binMs; }
+  const last = HomeWave.bins.length - 1;
+  HomeWave.bins[last] = Math.max(HomeWave.bins[last] ?? 0, v);
+  drawHomeWave();
+};
+function drawHomeWave() {
+  const c = $("#home-wave canvas");
+  if (!c || !c.width) return;
+  const g = c.getContext("2d"), W = c.width, H = c.height, bins = HomeWave.bins, n = bins.length || 1;
+  const cs = getComputedStyle(c);
+  g.clearRect(0, 0, W, H);
+  const bw = W / n, mid = H / 2;
+  for (let i = 0; i < n; i++) {
+    const v = bins[i];
+    const hgt = v == null ? 2 : Math.max(2, v * (H - 6));
+    g.fillStyle = v == null ? cs.getPropertyValue("--wave-empty") : cs.getPropertyValue("--wave-on");
+    g.fillRect(i * bw + bw * 0.18, mid - hgt / 2, Math.max(1, bw * 0.64), hgt);
+  }
 }
 
 /* ================================================================ CAPTURE */
@@ -369,6 +399,7 @@ function renderSettings(arg) {
     group("sounds",
       row("sounds", "sounds_on", "Interface sounds", "Short, original sounds made for Waver", sw(s.sounds.enabled, (v) => saveSettings({ sounds: { enabled: v } }))),
       row("sounds", "pack", "Sound pack", null, segc(c.sound_packs.map((p) => [p, p[0].toUpperCase() + p.slice(1)]), s.sounds.pack, (v) => { saveSettings({ sounds: { pack: v } }); playSound("clip", v); })),
+      row("sounds", "clip_sound", "Clip sound", null, clipSoundPicker(s, c)),
       row("sounds", "volume", "Volume", null, h("input", { type: "range", min: 0, max: 1, step: 0.05, value: s.sounds.volume, style: { width: "220px" }, "aria-label": "Sound volume", onchange: (e) => saveSettings({ sounds: { volume: +e.target.value } }) })),
       ...soundRows),
     group("overlay",
@@ -429,6 +460,24 @@ function hwLine(hw) {
 function smartLabel(r) {
   const enc = { nvenc: "NVIDIA NVENC", amf: "AMD AMF", qsv: "Intel Quick Sync", x264: "CPU (x264)" }[r.encoder] || r.encoder;
   return `${r.resolution === "native" ? "Native" : r.resolution + "p"}, ${r.fps} FPS, ${r.codec === "h264" ? "H.264" : r.codec.toUpperCase()}, ${enc}, ${r.quality} quality`;
+}
+/* 50 clip sounds to try: pick from the list, or step through them with the arrows (each one plays). */
+function clipSoundPicker(s, c) {
+  const list = c.clip_sounds || [];
+  const cur = s.sounds.clip_sound || "";
+  const pick = (id) => { saveSettings({ sounds: { clip_sound: id } }); if (id) playClipSound(id); else playSound("clip", s.sounds.pack); };
+  const ids = ["", ...list.map((x) => x.id)];
+  const step = (d) => pick(ids[(ids.indexOf(cur) + d + ids.length) % ids.length]);
+  const families = [...new Set(list.map((x) => x.family))];
+  const sel = h("select", { "aria-label": "Clip sound", onchange: (e) => pick(e.target.value) },
+    h("option", { value: "", selected: !cur }, "Pack sound"),
+    ...families.map((f) => h("optgroup", { label: f }, ...list.filter((x) => x.family === f).map((x) =>
+      h("option", { value: x.id, selected: x.id === cur }, `${list.indexOf(x) + 1}. ${x.name}`)))));
+  return h("div", { style: { display: "flex", gap: "6px", alignItems: "center" } },
+    h("button", { class: "icon-btn", "aria-label": "Previous sound", onclick: () => step(-1) }, ic("left")),
+    sel,
+    h("button", { class: "icon-btn", "aria-label": "Next sound", onclick: () => step(1) }, ic("right")),
+    h("button", { class: "btn", onclick: () => (cur ? playClipSound(cur) : playSound("clip", s.sounds.pack)) }, "Play"));
 }
 function smartSetupRow(row, s) {
   const info = s.smart_setup || {}, rec = info.recommended;

@@ -163,7 +163,7 @@ function card(e) {
   const el = h("article", { class: "card" + (sel ? " sel" : "") + (S.fresh?.has(e.id) ? " fresh" : ""), tabindex: "0", draggable: "true", "aria-label": e.title,
       onclick: (ev) => {
         if (ev.target.closest("button")) return;
-        if (LV.sel.size || ev.ctrlKey || ev.shiftKey) return toggleSel(e, ev);
+        if (S.page === "library" && (LV.sel.size || ev.ctrlKey || ev.metaKey || ev.shiftKey)) return toggleSel(e, ev);
         isShot ? viewScreenshot(e) : openEditor(e.id);
       },
       onkeydown: (ev) => { if (ev.key === "Enter") (isShot ? viewScreenshot(e) : openEditor(e.id)); if (ev.key === " ") { ev.preventDefault(); toggleSel(e, ev); } if (ev.key === "Delete") deleteItems([e.id]); },

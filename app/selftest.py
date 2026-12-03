@@ -94,9 +94,27 @@ def summary(results):
             "results": results, "problems": len(bad)}
 
 
+def _startup_entry_test():
+    """Release build only: write, read back and remove a throwaway sign-in entry (the Waver one is left alone)."""
+    from . import win32
+    results, cmd = [], '"C:\\Program Files\\Waver\\Waver.exe" --minimized'
+    try:
+        win32.set_start_with_windows(True, cmd, name="WaverSelfTest")
+        wrote = win32.start_with_windows_command("WaverSelfTest")
+        win32.set_start_with_windows(False, cmd, name="WaverSelfTest")
+        gone = win32.start_with_windows_command("WaverSelfTest") is None
+        _check(results, "Start with Windows entry", wrote == cmd and gone, f"wrote {wrote!r}, removed {gone}")
+    except Exception as e:
+        _check(results, "Start with Windows entry", False, e)
+    return results
+
+
 def main(argv):
     """`--self-test [path]`: writes the report as JSON (stdout isn't available in the windowed app)."""
-    report = summary(checks())
+    results = checks()
+    if IS_WIN:
+        results += _startup_entry_test()
+    report = summary(results)
     text = json.dumps(report, indent=2)
     if argv:
         Path(argv[0]).write_text(text, encoding="utf-8")

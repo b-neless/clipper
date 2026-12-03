@@ -257,6 +257,7 @@ function meterTick(now) {
     Meters.shown[id] = v;
     el.style.width = `${(v * 100).toFixed(1)}%`;
   }
+  if (Meters.onFrame) Meters.onFrame(now);
   if (now - Meters.beat > 2000) { Meters.beat = now; api("meters").catch(() => {}); }
   Meters.raf = requestAnimationFrame(meterTick);
 }

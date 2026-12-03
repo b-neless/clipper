@@ -117,6 +117,27 @@ def _kill(pid):
         run(["taskkill", "/F", "/T", "/PID", str(pid)], timeout=15)
 
 
+def hand_off(version, show=True):
+    """If this same version of Waver is already running, ask it to show its window (unless `show` is False).
+
+    Returns True when the running copy answered, so this launch should just exit. A copy that's a different
+    version, or doesn't answer, is replaced by replace_running() as before."""
+    try:
+        info = json.loads((data_dir() / "instance.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    pid, url = int(info.get("pid") or 0), info.get("url")
+    if not (pid and url) or pid in _own_family() or info.get("version") != version or not _alive(pid):
+        return False
+    try:
+        req = urllib.request.Request(url.rstrip("/") + "/api/show_window", data=json.dumps({"show": bool(show)}).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.loads(r.read()).get("result") is True
+    except Exception:
+        return False
+
+
 def replace_running(grace=15.0):
     """Close every other running Waver/Clipper. Returns how many were closed."""
     family = _own_family()

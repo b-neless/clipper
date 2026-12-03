@@ -52,7 +52,6 @@ WelcomeLabel2=Waver keeps your best gaming moments ready to save, edit and share
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"
-Name: "startup"; Description: "Open Waver when Windows starts, so the replay buffer is always ready"; Flags: unchecked
 
 [InstallDelete]
 ; clear the previous version's program files first, so no stale code is left behind (user data lives elsewhere)
@@ -68,15 +67,14 @@ Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\Waver"; Filename: "{app}\Waver.exe"; AppUserModelID: "Waver.Waver"
 Name: "{autodesktop}\Waver"; Filename: "{app}\Waver.exe"; Tasks: desktopicon; AppUserModelID: "Waver.Waver"
 
-[Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Waver"; ValueData: """{app}\Waver.exe"" --minimized"; Tasks: startup; Flags: uninsdeletevalue
-
 [Run]
 Filename: "{app}\Waver.exe"; Description: "Open Waver"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Waver.exe"; Flags: nowait; Check: RelaunchAfterUpdate
 
 [UninstallRun]
+; Waver itself keeps its sign-in entry (Settings > Open Waver when Windows starts), so uninstalling removes it.
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM Waver.exe"; Flags: runhidden; RunOnceId: "StopWaver"
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v Waver /f"; Flags: runhidden; RunOnceId: "RemoveStartup"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"

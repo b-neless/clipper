@@ -12,7 +12,7 @@ import webbrowser
 from pathlib import Path
 
 from . import VERSION, instances, updater, win32
-from .core import App
+from .core import App, _launch_command
 from .server import Server
 from .util import APP_DIR, FROZEN, IS_WIN, RES_DIR, data_dir, setup_logging
 
@@ -255,7 +255,9 @@ def open_window(app, server, tray, minimized=False):
     try:
         import webview
         custom = bool(app.settings["custom_titlebar"]) and IS_WIN
-        opts = dict(min_size=(1000, 640), background_color="#04080F", minimized=minimized, **_window_geometry(app))
+        opts = dict(min_size=(1000, 640), background_color="#04080F", **_window_geometry(app))
+        if minimized:  # started with Windows: live in the tray, or minimised to the taskbar if there's no tray
+            opts["hidden" if tray else "minimized"] = True
         if custom:
             opts.update(frameless=True, easy_drag=False)
         elif app.settings["window"]["maximized"]:
@@ -288,6 +290,7 @@ def open_window(app, server, tray, minimized=False):
     except Exception:
         log.exception("pywebview failed; using Edge app window")
     edge = _find_edge() if IS_WIN else None
+    minimized = minimized and bool(tray)  # without a tray there'd be no way to open it
     if edge:
         w = ProcessWindow(app, url)
         app.window = w
@@ -387,7 +390,11 @@ def run():
         return 0
     if updater.startup_install():  # a verified newer version is waiting: install it, it reopens Waver
         return 0
-    try:  # opening Waver replaces any copy that's already running, old versions included
+    quiet = "--minimized" in sys.argv
+    if instances.hand_off(VERSION, show=not quiet):  # this version is already running: bring it up instead
+        log.info("Waver %s is already running; %s", VERSION, "left it in the tray" if quiet else "showed its window")
+        return 0
+    try:  # opening Waver replaces any other copy that's running (older versions, source copies)
         instances.replace_running()
     except Exception:
         log.exception("couldn't close the running copy")
@@ -397,11 +404,15 @@ def run():
     server = Server(app, RES_DIR / "ui")
     app.server = server
     server.start()
-    INSTANCE_FILE.write_text(json.dumps({"url": server.url, "pid": os.getpid()}))
+    INSTANCE_FILE.write_text(json.dumps({"url": server.url, "pid": os.getpid(), "version": VERSION}))
+    try:  # keep the sign-in entry pointing at this copy (installs move, settings change)
+        win32.set_start_with_windows(app.settings["start_with_windows"], _launch_command("--minimized"))
+    except Exception:
+        log.exception("couldn't update the start-with-Windows entry")
     threading.Thread(target=app.boot, daemon=True, name="boot").start()
     tray = start_tray(app) if IS_WIN else None
     try:
-        open_window(app, server, tray, minimized="--minimized" in sys.argv)
+        open_window(app, server, tray, minimized=quiet)
     except KeyboardInterrupt:
         pass
     finally:

@@ -52,6 +52,10 @@ const I = {
   down: '<path d="M6 9l6 6 6-6"/>',
   up: '<path d="M6 15l6-6 6 6"/>',
   left: '<path d="M15 18l-6-6 6-6"/>',
+  pause: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  back5: '<path d="M11 17l-5-5 5-5"/><path d="M18 17l-5-5 5-5"/>',
+  fwd5: '<path d="M13 17l5-5-5-5"/><path d="M6 17l5-5-5-5"/>',
+  shrink: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
   right: '<path d="M9 6l6 6-6 6"/>',
   sort: '<path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/>',
   folder: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -233,4 +237,5 @@ function applyTheme(ui) {
 }
 
 /* ------------------------------------------------------------------ interface sounds (previews only; the app plays real ones) */
+function playClipSound(id) { api("clip_sound_file", { id }).then((url) => { const a = new Audio(BASE + url); a.play().catch(() => {}); }).catch(() => {}); }
 function playSound(event, pack) { api("sound_file", { event, pack }).then((url) => { const a = new Audio(BASE + url); a.play().catch(() => {}); }).catch(() => {}); }

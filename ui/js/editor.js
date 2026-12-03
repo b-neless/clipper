@@ -45,7 +45,7 @@ async function openEditor(id) {
   Ed.pieces = [{ a: 0, b: a.duration, off: false, speed: 1 }];
   Ed.inT = 0; Ed.outT = a.duration;
   Ed.tracks = a.tracks.map((t, i) => ({ index: t.index, name: t.name, file: t.file, peaks: t.peaks, color: trackColor(t.name, i), volume: 1, muted: false, mutes: [] }));
-  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.exp = defaultExport(); Ed.sel = null; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
+  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
   Ed.saveAs = `${a.title} edit`;
   if (a.project?.snap) { try { Ed.restore(a.project.snap); } catch { /* fresh edit */ } }
   $("#t-zoom").value = 1;
@@ -113,8 +113,8 @@ function changed() {
   if (!$("#insp").contains(document.activeElement) || document.activeElement.tagName === "BUTTON") renderInspector();
   updateTools();
 }
-function undo() { if (!Ed.hist.length) return; Ed.fut.push(Ed.snapshot()); Ed.restore(Ed.hist.pop()); Ed.sel = null; changed(); buildHeads(); toast("Undone", null, { kind: "info", ms: 1200 }); }
-function redo() { if (!Ed.fut.length) return; Ed.hist.push(Ed.snapshot()); Ed.restore(Ed.fut.pop()); Ed.sel = null; changed(); buildHeads(); toast("Redone", null, { kind: "info", ms: 1200 }); }
+function undo() { if (!Ed.hist.length) return; Ed.fut.push(Ed.snapshot()); Ed.restore(Ed.hist.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); toast("Undone", null, { kind: "info", ms: 1200 }); }
+function redo() { if (!Ed.fut.length) return; Ed.hist.push(Ed.snapshot()); Ed.restore(Ed.fut.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); toast("Redone", null, { kind: "info", ms: 1200 }); }
 
 function keptSegs() {
   const out = [];
@@ -221,14 +221,15 @@ Ed.pz = 1; Ed.px = 0; Ed.py = 0;
 function applyPreviewZoom() {
   const box = $("#ed-box"), badge = $("#ed-pz");
   box.style.transformOrigin = "0 0";
-  box.style.transform = Ed.pz > 1 ? `translate(${Ed.px}px, ${Ed.py}px) scale(${Ed.pz})` : "";
+  const off = Math.abs(Ed.pz - 1) > 0.001;
+  box.style.transform = off ? `translate(${Ed.px}px, ${Ed.py}px) scale(${Ed.pz})` : "";
   $("#ed-screen").classList.toggle("zoomed", Ed.pz > 1);
-  badge.hidden = Ed.pz <= 1;
+  badge.hidden = !off;
   badge.textContent = `${Math.round(Ed.pz * 100)}%`;
 }
 function clampPan() {
   const box = $("#ed-box"), wrap = $("#ed-screen"), z = Ed.pz;
-  if (z <= 1) { Ed.px = Ed.py = 0; return; }
+  if (Math.abs(z - 1) < 0.001) { Ed.px = Ed.py = 0; return; }
   const W = box.offsetWidth * z, H = box.offsetHeight * z, WW = wrap.clientWidth, WH = wrap.clientHeight;
   const L0 = box.offsetLeft, T0 = box.offsetTop;
   const left = W > WW ? clamp(L0 + Ed.px, WW - W, 0) : (WW - W) / 2;
@@ -237,7 +238,8 @@ function clampPan() {
 }
 function zoomPreviewAt(z, cx, cy) {
   const box = $("#ed-box"), r = box.getBoundingClientRect();
-  z = clamp(z, 1, 8);
+  z = clamp(z, 0.25, 8);
+  if (Math.abs(z - 1) < 0.04) z = 1;  // snaps to fit on the way through
   const u = (cx - r.left) / Ed.pz, v = (cy - r.top) / Ed.pz;  // the point under the mouse stays put
   const L0 = r.left - Ed.px, T0 = r.top - Ed.py;
   Ed.pz = z;
@@ -416,10 +418,10 @@ const assetName = (id) => (id || "").split("/").pop().replace(/\.[^.]+$/, "");
 function renderTL() {
   if (!Ed.a || !$("#tl-pieces")) return;
   const sel = Ed.sel;
-  put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (sel?.type === "piece" && sel.i === i ? " sel" : ""), "data-piece": i,
+  put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
     style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } }, (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
     Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })));
-  const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (sel?.type === type && sel.id === item.id ? " sel" : ""), "data-blk": type, "data-id": item.id,
+  const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : ""), "data-blk": type, "data-id": item.id,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null);
   put($("#tl-text"), Ed.texts.map((x) => block("text", x, x.text || "Text", "text")));
@@ -444,7 +446,8 @@ function renderTL() {
 }
 function updateTools() {
   const s = Ed.sel, p = s?.type === "piece" ? Ed.pieces[s.i] : null;
-  $("#t-delete-label").textContent = p?.off ? "Restore part" : s?.type === "piece" ? "Cut part" : s?.type === "mute" ? "Unmute part" : s ? "Delete" : "Cut part";
+  const n = selection().length;
+  $("#t-delete-label").textContent = n > 1 ? `Delete ${n}` : p?.off ? "Restore part" : s?.type === "piece" ? "Cut part" : s?.type === "mute" ? "Unmute part" : s ? "Delete" : "Cut part";
   $("#t-delete").disabled = !s || s.type === "track";
   $("#t-undo").disabled = !Ed.hist.length; $("#t-redo").disabled = !Ed.fut.length;
 }
@@ -468,6 +471,23 @@ function wireTimeline() {
       return drag(e, (ev) => { const tt = tOf(canvasX(ev)); if (which === "in") Ed.inT = clamp(tt, 0, Ed.outT - 0.2); else Ed.outT = clamp(tt, Ed.inT + 0.2, Ed.D); renderTL(); seek(which === "in" ? Ed.inT : Ed.outT); },
         (_, moved) => { if (moved) edit(null, { before }); });
     }
+    const pieceHit = e.target.closest("[data-piece]");
+    if ((e.shiftKey || e.ctrlKey || e.metaKey) && (blk || pieceHit)) {
+      toggleSelected(blk ? { type: blk.dataset.blk, id: blk.dataset.id } : { type: "piece", i: +pieceHit.dataset.piece });
+      renderTL(); updateTools();
+      return;
+    }
+    if (blk && Ed.multi.length && isSelected({ type: blk.dataset.blk, id: blk.dataset.id })) {
+      const items = selection().filter((x) => x.type !== "piece").map((x) => findItem(x.type, x.id)).filter(Boolean);
+      const starts = items.map((o) => o.start), before = Ed.snapshot();
+      const lo = Math.min(...starts), hi = Math.max(...items.map((o) => o.end ?? o.start + (o.dur || 1)));
+      return drag(e, (ev, dx) => {
+        const dt = clamp((dx / Ed.W) * Ed.D, -lo, Ed.D - hi);
+        items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; o.start = starts[k] + dt; if (o.end != null) o.end = o.start + len; });
+        renderTL();
+      }, (_, moved) => { if (moved) edit(null, { before }); else seek(t); });
+    }
+    if (blk || muteEl) Ed.multi = [];
     if (blk || muteEl) {
       const type = blk ? blk.dataset.blk : "mute";
       const ti = muteEl ? +muteEl.closest(".lane").dataset.track : null, mi = muteEl ? +muteEl.dataset.mute : null;
@@ -500,8 +520,8 @@ function wireTimeline() {
         });
     }
     const pieceEl = e.target.closest("[data-piece]");
-    if (pieceEl) { Ed.sel = { type: "piece", i: +pieceEl.dataset.piece }; renderTL(); updateTools(); if (Ed.tab === "part") renderInspector(); }
-    else if (lane?.dataset.lane) { Ed.sel = null; renderTL(); updateTools(); }
+    if (pieceEl) { Ed.multi = []; Ed.sel = { type: "piece", i: +pieceEl.dataset.piece }; renderTL(); updateTools(); if (Ed.tab === "part") renderInspector(); }
+    else if (lane?.dataset.lane) { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
     seek(t);
     drag(e, (ev) => seek(tOf(canvasX(ev))), () => {});
   };
@@ -513,9 +533,40 @@ function splitAt(t) {
   if (i < 0) return toast("Can't split here", "Move the playhead inside a part, away from its edges.", { kind: "error", ms: 3000 });
   edit(() => { const p = Ed.pieces[i]; Ed.pieces.splice(i, 1, { ...p, b: t }, { ...p, a: t }); Ed.sel = { type: "piece", i: i + 1 }; });
 }
+/* Selection: Ed.sel is the item the inspector shows; Shift/Ctrl-click adds more to Ed.multi. */
+const selKey = (s) => (s.type === "piece" ? `piece:${s.i}` : s.type === "mute" ? `mute:${s.t}:${s.i}` : `${s.type}:${s.id}`);
+function selection() { return [Ed.sel, ...(Ed.multi || [])].filter(Boolean); }
+function isSelected(s) { const k = selKey(s); return selection().some((x) => selKey(x) === k); }
+function toggleSelected(s) {
+  const k = selKey(s);
+  if (!Ed.sel) { Ed.sel = s; return; }
+  if (selKey(Ed.sel) === k) { Ed.sel = Ed.multi.shift() || null; return; }
+  const i = Ed.multi.findIndex((x) => selKey(x) === k);
+  if (i >= 0) Ed.multi.splice(i, 1); else Ed.multi.push(s);
+}
+function selectAll() {
+  const all = [...Ed.pieces.map((_, i) => ({ type: "piece", i })), ...Ed.texts.map((x) => ({ type: "text", id: x.id })),
+    ...Ed.overlays.map((x) => ({ type: "img", id: x.id })), ...Ed.sfx.map((x) => ({ type: "sfx", id: x.id }))];
+  Ed.sel = all[0] || null; Ed.multi = all.slice(1); renderTL(); updateTools();
+}
 function deleteSel() {
   const s = Ed.sel;
   if (!s) return;
+  if (Ed.multi.length) {
+    const sel = selection(), pieces = sel.filter((x) => x.type === "piece").map((x) => Ed.pieces[x.i]);
+    const restore = pieces.length && pieces.every((p) => p.off);
+    if (!restore && pieces.length && Ed.pieces.every((p) => p.off || pieces.includes(p)))
+      return toast("Keep at least one part", "Leave one part of the clip uncut.", { kind: "error" });
+    edit(() => {
+      pieces.forEach((p) => (p.off = !restore));
+      for (const [type, key] of [["text", "texts"], ["img", "overlays"], ["sfx", "sfx"]]) {
+        const ids = new Set(sel.filter((x) => x.type === type).map((x) => x.id));
+        if (ids.size) Ed[key] = Ed[key].filter((x) => !ids.has(x.id));
+      }
+      Ed.sel = null; Ed.multi = [];
+    });
+    return;
+  }
   if (s.type === "piece") {
     const p = Ed.pieces[s.i];
     if (!p.off && Ed.pieces.filter((x) => !x.off).length === 1) return toast("Keep at least one part", "Split the clip first (S), then cut the part you don't want.", { kind: "error" });
@@ -571,6 +622,50 @@ $("#tp-fwd").onclick = () => { pause(); seek(video.currentTime + frameStep()); }
 $("#tp-loop").onclick = (e) => { Ed.loop = !Ed.loop; e.currentTarget.classList.toggle("on", Ed.loop); };
 $("#tp-mute").onclick = (e) => { Ed.previewMuted = !Ed.previewMuted; e.currentTarget.classList.toggle("on", Ed.previewMuted); e.currentTarget.innerHTML = icon(Ed.previewMuted ? "muted" : "volume"); };
 $("#tp-full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $("#ed-screen").requestFullscreen().then(() => setTimeout(fitVideo, 100)).catch(() => {}));
+
+/* Full screen: play/pause, frame steps, a scrub bar, time, volume and exit, over the picture. They fade out after
+   2.5 s without the mouse moving and come back when it moves. Click the picture to play or pause. */
+{
+  const bar = $("#ed-fs"), scrub = $("#fs-scrub");
+  let hideT = 0, dragging = false;
+  const show = () => { bar.classList.add("on"); $("#ed-screen").classList.remove("idle"); clearTimeout(hideT); hideT = setTimeout(() => { if (!dragging && Ed.playing) { bar.classList.remove("on"); $("#ed-screen").classList.add("idle"); } }, 2500); };
+  const sync = () => {
+    if (!document.fullscreenElement || !Ed.a) return;
+    $("#fs-play").innerHTML = icon(Ed.playing ? "pause" : "play");
+    $("#fs-play").setAttribute("aria-label", Ed.playing ? "Pause" : "Play");
+    $("#fs-time").textContent = `${fmt(video.currentTime)} / ${fmt(Ed.D)}`;
+    if (!dragging) scrub.value = Ed.D ? (video.currentTime / Ed.D) * 1000 : 0;
+    scrub.style.setProperty("--p", `${scrub.value / 10}%`);
+  };
+  document.addEventListener("fullscreenchange", () => {
+    const on = document.fullscreenElement === $("#ed-screen");
+    bar.hidden = !on;
+    $("#ed-screen").classList.remove("idle");
+    if (on) {
+      $("#fs-back").innerHTML = icon("back5"); $("#fs-fwd").innerHTML = icon("fwd5"); $("#fs-exit").innerHTML = icon("shrink");
+      $("#fs-mute").innerHTML = icon(Ed.previewMuted ? "muted" : "volume");
+      show(); sync();
+    }
+    setTimeout(() => { fitVideo(); clampPan(); applyPreviewZoom(); }, 60);
+  });
+  $("#ed-screen").addEventListener("mousemove", () => document.fullscreenElement && show());
+  video.addEventListener("timeupdate", sync);
+  video.addEventListener("play", () => { sync(); show(); });
+  video.addEventListener("pause", () => { sync(); show(); });
+  $("#fs-play").onclick = () => { Ed.playing ? pause() : play(); setTimeout(sync, 50); };
+  $("#fs-back").onclick = () => { seek(video.currentTime - 5); sync(); };
+  $("#fs-fwd").onclick = () => { seek(video.currentTime + 5); sync(); };
+  $("#fs-exit").onclick = () => document.exitFullscreen();
+  $("#fs-mute").onclick = () => { $("#tp-mute").click(); $("#fs-mute").innerHTML = icon(Ed.previewMuted ? "muted" : "volume"); };
+  scrub.addEventListener("input", () => { dragging = true; seek((scrub.value / 1000) * Ed.D); scrub.style.setProperty("--p", `${scrub.value / 10}%`); $("#fs-time").textContent = `${fmt(video.currentTime)} / ${fmt(Ed.D)}`; });
+  scrub.addEventListener("change", () => { dragging = false; show(); });
+  $("#ed-screen").addEventListener("click", (e) => {
+    if (!document.fullscreenElement || e.target.closest("#ed-fs, #ed-pz, img, .text-item, #ed-crop")) return;
+    Ed.playing ? pause() : play();
+    setTimeout(sync, 50);
+  });
+  setInterval(() => document.fullscreenElement && sync(), 250);
+}
 document.addEventListener("fullscreenchange", () => setTimeout(fitVideo, 60));
 $("#ed-back").onclick = () => back();
 $("#ed-title").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
@@ -717,7 +812,7 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"],
+  ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"],
   ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
@@ -739,6 +834,7 @@ addEventListener("keydown", (e) => {
     const r = $("#ed-screen").getBoundingClientRect();
     zoomPreviewAt(Ed.pz * (k === "-" ? 1 / 1.25 : 1.25), r.left + r.width / 2, r.top + r.height / 2);
   }
+  else if (ctrl && k === "a") { e.preventDefault(); selectAll(); }
   else if (ctrl) return;
   else if (k === "s") splitAt(video.currentTime);
   else if (k === "delete" || k === "backspace") deleteSel();
@@ -754,7 +850,7 @@ addEventListener("keydown", (e) => {
   else if (k === "arrowright") { e.preventDefault(); pause(); seek(video.currentTime + (e.shiftKey ? 1 : frameStep())); }
   else if (k === "home") seek(keptSegs()[0]?.a ?? 0);
   else if (k === "end") seek(Ed.outT - 0.05);
-  else if (k === "escape") { Ed.sel = null; renderTL(); updateTools(); }
+  else if (k === "escape") { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
   else if (k === "+" || k === "=") { $("#t-zoom").value = Math.min(16, Ed.zoom * 1.5); $("#t-zoom").oninput({ target: $("#t-zoom") }); }
   else if (k === "-") { $("#t-zoom").value = Math.max(1, Ed.zoom / 1.5); $("#t-zoom").oninput({ target: $("#t-zoom") }); }
 });
