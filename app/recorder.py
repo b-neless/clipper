@@ -10,6 +10,7 @@ and writes 1-second .ts pieces into a rolling buffer.
 * Nothing is announced as saved until the output file has been probed and verified.
 """
 
+import collections
 import json
 import logging
 import math
@@ -41,6 +42,11 @@ class VideoSpec:
 ENCODER_FAILURE = re.compile(r"OpenEncodeSession|nvenc|NVENC|Cannot load nvcuda|No capable devices found|"
                              r"amf|AMF|qsv|QSV|MFX|Error while opening encoder|Could not open encoder|InitializeEncoder", re.S)
 
+
+# CPU (x264/x265) presets from best-looking to lightest. Waver steps down one at a time when the processor
+# can't keep up early in a session, instead of quietly saving clips that come out short.
+CPU_PRESETS = ["veryfast", "superfast", "ultrafast"]
+CPU_ENCODERS = {"libx264", "libx265"}
 
 NO_GPU_CAPTURE = re.compile(r"D3D11VA device|DXGI.*fail|fail.*DXGI|DuplicateOutput|Failed to create.*D3D11", re.I)
 
@@ -78,6 +84,8 @@ class SourceRunner:
         self.health = {}
         self.encoder = ""
         self.gpu_failures = 0
+        self.cpu_step = None
+        self.slow_reports = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True, name=f"rec-{spec.id}")
 
@@ -146,7 +154,12 @@ class SourceRunner:
             cmd += ["-map", f"{i + 1}:a"]
         if filters:
             cmd += ["-vf", ",".join(filters)]
-        cmd += ffmpeg_tools.codec_args(enc, codec)
+        args = ffmpeg_tools.codec_args(enc, codec)
+        self.cpu_step = None
+        if args[1] in CPU_ENCODERS and "-preset" in args:
+            self.cpu_step = self.rec.cpu_step
+            args[args.index("-preset") + 1] = CPU_PRESETS[self.cpu_step]
+        cmd += args
         cmd += ["-b:v", f"{mbps}M", "-maxrate", f"{mbps * 3 // 2}M", "-bufsize", f"{mbps * 2}M",
                 "-fps_mode", "cfr", "-r", str(fps),
                 "-g", str(fps * SEGMENT_SECONDS),
@@ -159,12 +172,19 @@ class SourceRunner:
                 "-segment_wrap", str(wrap), "-segment_list", str(self.seg_list),
                 "-segment_list_type", "csv", str(self.dir / "seg%04d.ts")]
         self.health = {"encoder": ffmpeg_tools.VENDORS[enc]["label"], "codec": codec, "bitrate_target": mbps,
-                       "fps_target": fps, "fps": 0.0, "speed": 0.0, "drop": 0, "dup": 0, "kbps": 0.0, "warnings": []}
+                       "fps_target": fps, "fps": 0.0, "speed": 0.0, "drop": 0, "dup": 0, "kbps": 0.0, "warnings": [],
+                       "preset": CPU_PRESETS[self.cpu_step] if self.cpu_step is not None else None}
+        self.slow_reports = 0
         return cmd
 
     def _read_progress(self, proc):
-        """FFmpeg's own -progress numbers: real FPS, encoder speed, dropped frames."""
+        """FFmpeg's own -progress numbers: real FPS, encoder speed, dropped frames.
+
+        FFmpeg's `speed` is averaged since the process started, so start-up lag drags it down for a long time.
+        Encoder speed here is measured over the last few seconds instead: output time gained / wall time passed.
+        """
         last_drop, slow = 0, 0
+        marks = collections.deque(maxlen=6)
         for raw in proc.stdout:
             line = raw.decode(errors="ignore").strip()
             key, _, val = line.partition("=")
@@ -175,8 +195,12 @@ class SourceRunner:
                     h["frame_at"] = time.time()
                 elif key == "fps":
                     h["fps"] = float(val)
-                elif key == "speed" and val.endswith("x"):
-                    h["speed"] = float(val[:-1] or 0)
+                elif key == "out_time_us" and val.lstrip("-").isdigit():
+                    marks.append((time.time(), int(val) / 1e6))
+                    if len(marks) >= 3 and marks[-1][0] - marks[0][0] >= 2:
+                        h["speed"] = round((marks[-1][1] - marks[0][1]) / (marks[-1][0] - marks[0][0]), 3)
+                elif key == "speed" and val.endswith("x") and len(marks) < 3:
+                    h["speed"] = float(val[:-1] or 0)  # FFmpeg's own average until there's a window to measure
                 elif key == "drop_frames":
                     h["drop"] = int(val)
                 elif key == "dup_frames":
@@ -185,6 +209,8 @@ class SourceRunner:
                     h["kbps"] = float(val[:-7])
                 elif key == "progress":
                     warnings = []
+                    if self.started_at and time.time() - self.started_at > 6:
+                        self.slow_reports = self.slow_reports + 1 if h["speed"] and h["speed"] < 0.88 else 0
                     if self.started_at and time.time() - self.started_at > 8:
                         slow = slow + 1 if h["speed"] and h["speed"] < 0.92 else 0
                         if slow >= 4:
@@ -225,7 +251,7 @@ class SourceRunner:
                 threading.Thread(target=self._read_progress, args=(self.proc,), daemon=True).start()
                 launched = time.time()
                 self.state, self.detail = "starting", "Waiting for the first frames"
-                stall = None
+                stall, retune = None, False
                 while self.proc.poll() is None and not self._stop.wait(0.5):
                     h = self.health
                     if self.state == "starting":
@@ -240,6 +266,16 @@ class SourceRunner:
                         log.warning("%s: %s; restarting it", self.spec.id, stall)
                         self.proc.terminate()
                         break
+                    if self._should_lighten():
+                        retune = True
+                        log.warning("%s: CPU encoder at %.2fx with preset %s; restarting with %s", self.spec.id,
+                                    h.get("speed") or 0, CPU_PRESETS[self.cpu_step], CPU_PRESETS[self.rec.cpu_step])
+                        self.proc.terminate()
+                        try:
+                            self.proc.wait(5)
+                        except subprocess.TimeoutExpired:
+                            self.proc.kill()
+                        break
                     if self.started_at and time.time() - self.started_at > 20:
                         backoff = 2
             finally:
@@ -249,6 +285,9 @@ class SourceRunner:
             if self._stop.is_set():
                 break
             self.started_at = None
+            if retune:  # not a failure: start again straight away with the lighter preset
+                backoff = 2
+                continue
             text = (self.dir / "ffmpeg.log").read_text(errors="ignore")
             tail = text.strip().splitlines()[-3:]
             log.warning("%s stopped (%s): %s", self.spec.id, self.proc.returncode, " | ".join(tail) or stall)
@@ -266,6 +305,24 @@ class SourceRunner:
                                          f"{self.detail}. Restarting it."})
             self._stop.wait(backoff)
             backoff = min(backoff * 2, 30)
+
+    def _should_lighten(self):
+        """Early in a session only, so a buffer the player may want is never thrown away for this."""
+        if self.cpu_step is None or self.state != "recording" or not self.started_at:
+            return False
+        if time.time() - self.started_at > 60 or self.slow_reports < 4:
+            return False
+        if self.cpu_step < self.rec.cpu_step:  # another source already stepped down: follow it
+            return True
+        return self.rec.lighten_cpu(self.cpu_step)
+
+    def settled(self):
+        """Recording long enough for its numbers to mean something (used by the Recording Doctor)."""
+        if self.state != "recording" or self.buffered_seconds() < 4:
+            return False
+        if self.cpu_step is None or self.cpu_step >= len(CPU_PRESETS) - 1:
+            return True
+        return time.time() - self.started_at >= 12
 
     def buffered_seconds(self):
         if self.state != "recording" or not self.started_at:
@@ -449,6 +506,21 @@ class Recorder:
         self._queue = []
         self.failed_encoders = set()   # encoders that wouldn't start this session; skipped until settings change
         self.compat_screens = set()    # screen indexes recorded with GDI because Desktop Duplication can't work here
+        self.cpu_step = 0              # index into CPU_PRESETS, shared by every source
+        self._cpu_key = None
+        self._cpu_lock = threading.Lock()
+
+    def lighten_cpu(self, from_step):
+        """One source found the CPU encoder too slow at `from_step`: step every source down once."""
+        with self._cpu_lock:
+            if from_step != self.cpu_step or self.cpu_step >= len(CPU_PRESETS) - 1:
+                return from_step < self.cpu_step
+            self.cpu_step += 1
+        self.app.notify("info", "Lighter CPU recording",
+                        f"The processor couldn't record fast enough, so Waver switched to a lighter encoding setting "
+                        f"({CPU_PRESETS[self.cpu_step]}). The picture is a little softer at the same file size. "
+                        "A GPU encoder or a lower resolution avoids this.")
+        return True
 
     def compat_rect(self, index):
         if index not in self.compat_screens:
@@ -499,6 +571,10 @@ class Recorder:
             if self.runners or not self.ff.ok:
                 return
             self.failed_encoders = set()
+            key = (self.settings["encoder"], self.settings["codec"], self.settings["resolution"], self.settings["fps"],
+                   len(self.video_specs()))
+            if key != self._cpu_key:  # new settings: try the best-looking preset again
+                self._cpu_key, self.cpu_step = key, 0
             if IS_WIN:
                 self.audio_sources = audio.build_sources(self.settings)
             else:

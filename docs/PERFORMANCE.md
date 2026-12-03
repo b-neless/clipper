@@ -10,6 +10,14 @@ Measured on 2026-12-03 in the development container. This is a 2-core Linux VM w
 | Export: 10 s clip to 9:16 with text, sound effect, muted range, 0.5× part | Finished correctly. Output duration matched the editor's final length (12.1 s). Export time wasn't timed |
 | Waver's own process (Python, HTTP server, UI events) | Not separately profiled. Most CPU goes to FFmpeg encoding |
 
+## Install and build (measured on GitHub Actions)
+| | |
+|---|---|
+| Installer size | 71.4 MB (`Waver-Setup.exe`, LZMA2) |
+| Biggest part | FFmpeg 8.1 shared build (DLLs plus `ffmpeg.exe` and `ffprobe.exe`; `ffplay` is left out) |
+| Full release workflow | 3 to 3.5 minutes per build (builds 2.1.2 and 2.1.3), including two self-tests, the doctor, and an install/uninstall round trip |
+| Update download | 2.3 s for v2.1.1 from the development container (fast connection; home speeds will differ) |
+
 ## Where the numbers come from
 The Performance page only shows measured values:
 - **Recording FPS, encoder speed, dropped and repeated frames** come from FFmpeg's `-progress` output for each source.

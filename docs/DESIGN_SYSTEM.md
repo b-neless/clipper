@@ -1,32 +1,46 @@
 # Design system
 
-The look follows the PROJECT WAVER brief ("Obsidian") and the Insights Capture library layout the brief referenced: a dark, quiet frame with one periwinkle accent. Colour is reserved for what's live (recording), what's yours (track colours) and what you can act on.
+The look follows the PROJECT WAVER brief: **Midnight Tide**, a deep-ocean frame lit by the luminous blue wave in the logo. Colour is reserved for what's live (recording), what's yours (track colours) and what you can act on (Glacier blue).
 
 All values live as CSS custom properties at the top of `ui/style.css`. Themes only override tokens. Components never hard-code colours.
 
-## Colour tokens (Obsidian)
+## Palette (from the brief)
+Abyss `#04080F`, Midnight `#091421`, Deep Ocean `#10283E`, Marine `#204862`, Tidal Blue `#478BC0`, Glacier `#82BFF0`, Moonlight `#BBDFFF`, Sea Foam `#EDF8FF`. Recording `#FF637D`, success `#53D8AD`, warning `#E9B96E`.
+
+## Colour tokens (Midnight Tide, the default)
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#090A0F` | App background |
-| `--panel` | `#101218` | Cards, panels, inspector |
-| `--surface` | `#161922` | Inputs, inner tiles |
-| `--raised` | `#1D2230` | Menus, toasts, selection bar |
-| `--hover` | `#232838` | Hover fill |
-| `--line` | `#292E3B` | Borders, dividers |
-| `--text` | `#F3F5FA` | Primary text |
-| `--dim` | `#929AAA` | Secondary text |
-| `--faint` | `#7A8294` | Tertiary text, metadata |
-| `--accent` | `#818CF8` | Primary actions, focus, selection |
-| `--accent-2` | `#67E8F9` | Live / fresh highlights |
-| `--rec` | `#FF5A6E` | Recording, errors, destructive |
-| `--ok` | `#34D399` | Success |
-| `--warn` | `#FBBF24` | Warnings, favourites |
+| `--bg` | `#04080F` (Abyss) | App background, with a faint Tidal Blue and Marine glow (`--atmo`) |
+| `--panel` | `#091421` (Midnight) | Cards, panels, inspector, native title bar caption |
+| `--surface` | `#0D1B2B` | Inputs, inner tiles |
+| `--raised` | `#12243A` | Menus, toasts, selection bar |
+| `--hover` | `#172C45` | Hover fill |
+| `--line` | `#1B3048` | Borders, dividers, window border |
+| `--text` | `#EDF8FF` (Sea Foam) | Primary text, title bar text |
+| `--dim` | `#93A9C2` | Secondary text |
+| `--faint` | `#7B93AD` | Tertiary text, metadata |
+| `--accent` | `#82BFF0` (Glacier) | Primary actions, focus, selection |
+| `--accent-2` | `#BBDFFF` (Moonlight) | Live / fresh highlights |
+| `--on-accent` | `#04080F` | Text on accent buttons |
+| `--rec` | `#FF637D` | Recording, errors, destructive |
+| `--ok` | `#53D8AD` | Success |
+| `--warn` | `#E9B96E` | Warnings, favourites |
 
-Track colours stay the same everywhere (library dots, meters, timeline): Game `#67E8F9`, Discord `#A5B4FC`, Mic `#FBBF24`, extra apps `#34D399`/`#F472B6`. Timeline item colours: text `#FBBF24`, images `#C084FC`, sound effects `#FB923C`.
+Contrast, measured with the WCAG formula: `--text` 14.5–18.6:1, `--dim` 6.5–8.3:1 and `--faint` 4.9–6.3:1 on `--bg`, `--panel`, `--surface` and `--raised`; accent buttons 10.2:1.
+
+The previous default, **Obsidian** (`#090A0F` background, periwinkle `#818CF8` accent), is still available as a theme.
+
+## Logo
+- Source: `brand/wave-source.png` (the luminous blue wave supplied by the owner). `python brand/make_brand.py` regenerates every size: `waver.ico` (16–256 px), tray icons, 256/512/1024 PNG tiles, white and light-background versions, installer wizard images and the UI's `ui/img/wave.png`.
+- The app icon is the wave on a rounded tile shading from Deep Ocean to Abyss, with a soft Glacier glow behind the crest and a thin Tidal Blue edge so it reads on light and dark taskbars. At 32 px and below the faint strokes are dropped and the wave is brightened and enlarged so it stays a clear shape.
+- The splash draws the wave once with a light sweep (the one orchestrated motion moment).
+- Confirm rights to the artwork before commercial distribution (see KNOWN_ISSUES).
+
+Track colours stay the same everywhere (library dots, meters, timeline). In Midnight Tide: Game `#5EC8F2`, Discord `#A5B4FC`, Mic `#E9B96E`, extra apps `#53D8AD`/`#F472B6`. Timeline items: text `#E9B96E`, images `#C4A5FC`, sound effects `#FB923C`. Other themes adjust these through the `--t-*` tokens.
 
 ## Themes
-Obsidian (default), Midnight, AMOLED Black, Nebula, Ocean, Rose Quartz, Emerald, Monochrome, Retro CRT (scanlines and a mono font), Glacier (light) and Arctic Light (light). Users can also set a custom accent colour on any theme.
+Midnight Tide (default), Obsidian, Midnight, AMOLED Black, Nebula, Ocean, Rose Quartz, Emerald, Monochrome, Retro CRT (scanlines and a mono font), Glacier (light), Arctic Light (light) and High contrast (black, white text, bright accents, visible borders). Users can also set a custom accent colour on any theme.
 
 ## Type
 - UI: Geist, falling back to Inter, then Segoe UI Variable. Body 13.5px/1.45. Page titles 22px/650, section headings 15–16px/650. Hero title 30px/700 with −0.8px tracking.

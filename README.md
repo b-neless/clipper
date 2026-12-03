@@ -2,7 +2,7 @@
 
 A local-first game clipper and clip editor for Windows. Waver keeps the last moments of your game in a replay buffer. Press **F8** after something good happens and the clip is saved, ready to trim, edit and share. There's no account, no ads and no uploads, and your clips are plain MP4 files in a normal folder.
 
-> **Status:** version 2.0. The Windows capture code (screens, windows, per-app audio, hotkeys, tray) has been written against the documented Windows APIs, but this release was built and tested on Linux in *preview mode*, which records test pictures and tones. Please read [Known issues](docs/KNOWN_ISSUES.md) before relying on it for something you can't replay.
+> **Status:** version 2.1. Waver is a normal Windows app now: one installer with everything inside (no Python, no FFmpeg to install). Every build is installed, started and self-tested on a Windows machine by GitHub Actions before it's released. Real screen and game capture on a gaming PC hasn't been confirmed yet, because the build machine has no graphics card. Read [Known issues](docs/KNOWN_ISSUES.md) before relying on it for something you can't replay.
 
 ## What it does
 
@@ -34,27 +34,22 @@ A local-first game clipper and clip editor for Windows. Waver keeps the last mom
 
 **Everywhere**
 - Command palette (Ctrl+K) for pages, settings, themes and clips.
-- Eleven themes, plus density, corner radius, motion, font size and accent colour.
+- Thirteen themes (Midnight Tide by default, plus a high-contrast one), plus density, corner radius, motion, font size and accent colour.
 - Sound packs for clip, screenshot and other events, or your own sounds.
 - An optional "Pulse" pop-up confirms a save without stealing focus.
 - Tray icon, start with Windows, keep recording when the window is closed.
-- Auto-update from this GitHub repo.
+- Installs like any Windows app, updates itself from GitHub releases, and can repair itself.
+- Checks your PC at first run (graphics card, encoders that actually work, CPU, RAM, battery) and recommends settings. *Test my recording* records a few real seconds from every source and checks the picture and each audio track.
 
-## Install (one time)
+## Install
 
-1. Install **Python 3.10 or newer** from [python.org](https://www.python.org/downloads/). Tick **"Add python.exe to PATH"**.
-2. Install **FFmpeg 8.1 or newer** from a terminal. Window capture needs 8.1. If you skip this step, Waver offers an *Install FFmpeg* button.
-   ```
-   winget install Gyan.FFmpeg
-   ```
-3. Download this repo (**Code → Download ZIP**) and unzip it anywhere, for example `Documents\Waver`.
-4. In that folder, run:
-   ```
-   python clipper.py
-   ```
-   The first start installs the Python packages it needs, which takes about a minute. A short setup asks for a quality preset, your clip key, audio tracks and a theme.
+1. Download **[Waver-Setup.exe](https://github.com/b-neless/clipper/releases/latest/download/Waver-Setup.exe)** (about 70 MB).
+2. Open it. Windows may show *"Windows protected your PC"* because the installer isn't code-signed yet. Click **More info → Run anyway**.
+3. Waver installs for your user only (no admin prompt), adds a Start menu entry and opens. A short setup checks your PC, suggests settings and can record a 3-second test to prove capture works.
 
-After that, double-click **Waver.bat** to open it without a console window.
+That's all. FFmpeg, the video engine Waver uses to record and export, is built in, as is everything else Waver needs. Uninstall from *Settings → Apps* like any other app; your clips stay in `Videos\Waver`.
+
+Opening Waver while it's already running (or while an older Waver or Clipper is running) closes the old copy first, so there's only ever one.
 
 ## Default keys
 
@@ -74,14 +69,22 @@ Change them in *Settings → Hotkeys*. A key another app already uses is reporte
 - Library data (names, favourites, folders, edits): `Videos\Waver\.waver\`. It can be rebuilt by rescanning, and deleting it loses no video.
 - Settings and logs: `%APPDATA%\Waver\` (`waver.log`). *Settings → About & help → Save diagnostics* zips the logs for a bug report. The zip contains no clips.
 
-## Updating and making changes
+## Updates
 
-Waver updates itself from the `main` branch of `b-neless/clipper`.
+Every push to `main` that changes the app is built on a Windows machine by GitHub Actions, self-tested, installed, tested again, then published as a [release](https://github.com/b-neless/clipper/releases).
 
-- Copies downloaded as a ZIP check for updates at start-up and every 30 minutes. They install a new version on the next start, or right away with *Restart to update*.
-- A git clone (a folder containing `.git`) never auto-updates, so it can't overwrite your work. Use `git pull` there.
-- An update with a Python syntax error is refused, so one bad push can't break every copy.
-- If the repo is made private, set a GitHub token in the `CLIPPER_GITHUB_TOKEN` environment variable on each PC.
+- Waver checks for a new release at start-up and every 30 minutes, downloads it in the background and checks its SHA-256 against the published hash.
+- It installs when you click *Restart to update*, or the next time Waver starts. It never installs during a recording.
+- *Settings → Updates → Repair Waver* downloads and reinstalls the current version if files go missing. Clips and settings are kept.
+- Turn checking off in *Settings → Updates*.
+
+## Building from source
+
+```
+pip install pywebview pystray pillow psutil pyaudiowpatch pyinstaller
+python clipper.py                  # run from source (uses ffmpeg on PATH)
+```
+The release build is `.github/workflows/release.yml`: it downloads the pinned FFmpeg build (`packaging/ffmpeg.lock.json`, hash-checked), runs PyInstaller with `packaging/waver.spec`, then Inno Setup with `packaging/waver.iss`. See [Development handoff](docs/DEVELOPMENT_HANDOFF.md).
 
 ## Docs
 
@@ -95,10 +98,13 @@ Waver updates itself from the `main` branch of `b-neless/clipper`.
 | [Design system](docs/DESIGN_SYSTEM.md) | Colours, type, components |
 | [Competitor research](docs/COMPETITOR_RESEARCH.md) | Evidence behind the decisions |
 | [Performance](docs/PERFORMANCE.md), [Testing](docs/TESTING.md), [Security](docs/SECURITY.md) | |
-| [Roadmap](docs/ROADMAP.md), [Changelog](docs/CHANGELOG.md), [Handoff](docs/DEVELOPMENT_HANDOFF.md) | |
+| [Roadmap](docs/ROADMAP.md), [Changelog](docs/CHANGELOG.md), [Handoff](docs/DEVELOPMENT_HANDOFF.md), [Technical debt](docs/TECHNICAL_DEBT.md) | |
+| [Third-party notices](THIRD_PARTY_NOTICES.md) | FFmpeg (GPL) and the other parts shipped inside the installer |
 
 ## Troubleshooting
 
+- **"Compatibility capture is on."** Windows wouldn't let Waver use the graphics card for screen capture (common on laptops with two GPUs, over Remote Desktop and in virtual machines), so Waver records the screen a slower way. Update your graphics driver.
+- **Something's broken after an update.** *Settings → Updates → Repair Waver*.
 - **The clip key does nothing in game.** Another app (the NVIDIA overlay, Discord) may own the key, so pick another one. If the game runs as administrator, run Waver as administrator too.
 - **A window records black.** It may be minimized, or the game's anti-cheat may block window capture. Record the screen instead.
 - **No Discord track.** Separate app audio needs Windows 10 version 2004 or newer.

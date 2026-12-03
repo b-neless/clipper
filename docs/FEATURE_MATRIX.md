@@ -3,7 +3,8 @@
 How each feature was checked:
 - **Auto**: exercised by `tests/backend_test.py` or `tests/ui_test.py` in preview mode (Linux, FFmpeg test sources), with the output files probed.
 - **Seen**: exercised in preview mode and checked by eye in screenshots.
-- **Windows-only, unrun**: the code path only runs on Windows and has not been run on a Windows machine yet. It was written against documented APIs, but treat it as untested.
+- **Windows runner**: ran on GitHub's Windows Server 2025 runner during the release build (a VM with no graphics card, no microphone and no interactive user).
+- **Windows-only, unrun**: the code path only runs on Windows and hasn't run on Windows yet (not even the runner). It was written against documented APIs, but treat it as untested.
 
 ## Capture
 | Feature | Where | Verified |
@@ -11,11 +12,14 @@ How each feature was checked:
 | Replay buffer, 1-second pieces, configurable length (5 s – 10 min + custom) | recorder.py | Auto |
 | Clip key, long-clip key, post-roll seconds, queued presses | recorder.py, win32.py | Auto (the save path). The global key itself is Windows-only, unrun |
 | Several screens, one video each | recorder.py | Auto (two test sources) |
-| Single app window via `gfxcapture`, wait and re-attach when the app closes | recorder.py | Windows-only, unrun |
-| Screen capture via `ddagrab` | ffmpeg_tools.py | Windows-only, unrun |
-| Separate tracks: Game & PC (excludes Discord), Discord, Mic, extra apps | audio.py, wasapi.py | Track layout and sync: Auto (tones). WASAPI process loopback: Windows-only, unrun |
+| Single app window via `gfxcapture`, wait and re-attach when the app closes | recorder.py | Filter present in the bundled FFmpeg: Windows runner. Capturing a real window: Windows-only, unrun |
+| Screen capture via `ddagrab` | ffmpeg_tools.py | Windows runner: fails with a clear message because there's no GPU (expected). Real capture: unrun |
+| Compatibility screen capture via `gdigrab` when `ddagrab` can't get the GPU | recorder.py, core.py, win32.py | Windows runner (2.1.4): recorded 960×720 at 27 FPS with three audio tracks |
+| Encoder speed measured over the last few seconds; lighter CPU preset when it can't keep up | recorder.py | Auto (forced overload) |
+| "Starting" until real frames arrive, stall watchdog, plain-language errors | recorder.py | Auto + Windows runner (error message) |
+| Separate tracks: Game & PC (excludes Discord), Discord, Mic, extra apps | audio.py, wasapi.py | Track layout and sync: Auto (tones). Game & PC process loopback opens: Windows runner. Discord and Mic with real devices: unrun |
 | Silence padding so every track exists and stays in sync | audio.py | Auto |
-| Encoder test at boot (NVENC/AMF/QSV/x264 × H.264/HEVC/AV1) | ffmpeg_tools.py | x264: Auto. GPU encoders: Windows-only, unrun |
+| Encoder test at boot (NVENC/AMF/QSV/x264 × H.264/HEVC/AV1), fallback when one fails | ffmpeg_tools.py, recorder.py | x264: Auto + Windows runner. GPU encoders: unrun (no GPU) |
 | Full recording (manual) with bookmarks | recorder.py | Auto |
 | Automatic session recording per game | core.py, games.py | Logic only: Seen with the preview "Demo Game" |
 | Crash recovery of unfinished recordings | recorder.py | Auto |
@@ -60,13 +64,22 @@ How each feature was checked:
 ## App
 | Feature | Verified |
 |---|---|
-| First-run setup (preset, key, audio, theme) | Seen |
+| First-run setup (recommended-for-this-PC preset, key, audio, optional recording test) | Auto (ui_test) |
+| Smart Setup: GPU, CPU, RAM, battery, tested encoders → recommended settings | Auto (preview) + Windows runner (CPU, RAM, x264) |
+| Recording Doctor: real seconds per source, picture and per-track audio checks, last good settings | Auto (ui_test) + Windows runner (headless) |
+| Health check (self-test from the app) and `Waver.exe --self-test` | Windows runner (packaged and installed) |
 | Command palette (pages, settings, themes, clips, smart filters) | Seen |
-| 11 themes, accent, density, radius, motion, font size, card size | Seen (3 themes in screenshots) |
+| 13 themes (Midnight Tide default, high contrast), accent, density, radius, motion, font size, card size | Seen (several themes in screenshots) |
+| Dark native title bar tinted with DWM | Windows-only, unrun on a real desktop |
+| Custom frameless title bar (Labs, off by default) | Seen in preview; Windows behaviour unrun |
 | Sound packs and custom sounds per event | Auto (files generated). Playback via `winsound` is Windows-only, unrun |
 | Pulse pop-up (always on top, no focus) | Windows-only, unrun (needs pywebview) |
 | Tray menu, close to tray, start with Windows | Windows-only, unrun |
 | Hotkey conflict reporting | Windows-only, unrun |
-| Auto-update from GitHub with syntax check, restart to update | Unit-tested earlier (`updater` against a fake zip). Not run against the live repo, which doesn't exist yet |
+| Installer (per-user, Start menu, desktop icon and start-with-Windows options, uninstall) | Windows runner (silent install, installed self-test, uninstall) |
+| FFmpeg and all libraries bundled; nothing to install by hand | Windows runner |
+| Close older running copies (Waver or Clipper) on launch | Auto (preview, second launch closes the first). Windows process scan: unrun on a real desktop |
+| Update from GitHub releases with SHA-256 check; install on restart or next launch; Repair | Download + hash: Auto against the real v2.1.1 release. Silent install and relaunch: unrun on a real PC |
+| Source-copy updates (zipball with syntax check) | Auto (`tests/updater_test.py`) |
 | Diagnostics zip (logs, settings, FFmpeg logs, system info) | Seen |
-| Install FFmpeg via winget | Windows-only, unrun |
+| ~~Install FFmpeg via winget~~ | Removed in 2.1: FFmpeg ships inside the installer |

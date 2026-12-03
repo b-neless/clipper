@@ -1,7 +1,13 @@
 # Known issues
 
-## Untested on Windows
-Version 2.0 was built and tested on Linux in preview mode. Everything that talks to Windows (capture, per-app audio, hotkeys, tray, clipboard) is written but has not run on a Windows PC. The first real run may turn up bugs. If something fails, use *Settings → About & help → Save diagnostics* and send the zip.
+## Real game capture isn't confirmed yet
+Every release is installed and tested on a Windows machine by GitHub Actions, but that machine is a virtual server with no graphics card. It proves the app installs, starts, finds its built-in FFmpeg, encodes video and opens system audio. It can't prove that screen or game capture works on a gaming PC. The first run on a real PC may turn up bugs. Run *Test my recording* (Capture setup, or Ctrl+K) and, if it fails, *Settings → About & help → Save diagnostics* and send the zip.
+
+## The installer isn't code-signed
+Windows SmartScreen says *"Windows protected your PC"* the first time. Click **More info → Run anyway**. Signing needs a paid code-signing certificate, which hasn't been bought (it needs the owner's authorisation and an identity check). Until then, the release page publishes a SHA-256 hash for each installer, and Waver checks that hash before installing an update.
+
+## Compatibility capture is slower
+When Windows won't give Waver the graphics card for Desktop Duplication (laptops with two GPUs, Remote Desktop, virtual machines, some old drivers), Waver records that screen with GDI instead. GDI copies every frame through the CPU, so it costs more CPU and may not hold 60 FPS at high resolutions. GDI can also show black for some full-screen exclusive games. Capture setup says when it's in use. Updating the graphics driver is the usual fix.
 
 ## When the encoder can't keep up
 If the Performance page says *"The encoder can't keep up"* (encoder speed below about 0.92×), FFmpeg is falling behind real time. While that's happening:
@@ -9,14 +15,18 @@ If the Performance page says *"The encoder can't keep up"* (encoder speed below 
 - a source can be **missing from a save** if it has no finished pieces;
 - audio can **start late** in a clip or drift from the picture.
 
-This was reproduced on a 2-core test machine running three CPU (x264) encodes at once. Waver pads late audio with silence in the editor and in exports, so edits stay in sync. The fix for the recording itself is lighter settings: a GPU encoder, a lower resolution or FPS, or fewer sources.
+With CPU encoding, Waver steps down to a lighter preset by itself in the first minute of a session (it restarts the buffer once to do that, and tells you). After the first minute it only warns, so it never throws away a buffer you might want. Waver pads late audio with silence in the editor and in exports, so edits stay in sync. The fix for the recording itself is lighter settings: a GPU encoder, a lower resolution or FPS, or fewer sources. *Use recommended settings* (Ctrl+K) picks settings from a real encoder test on your PC.
+
+## Logo and licences
+- **Logo rights.** The wave logo was supplied by the owner. Confirm you hold the rights to it (or that it's original) before selling or widely distributing Waver.
+- **FFmpeg is GPL.** The installer ships a GPL build of FFmpeg (BtbN, pinned in `packaging/ffmpeg.lock.json`). Distributing it means following the GPL: the licence and a source link are in `ffmpeg\LICENSE.txt` and `ffmpeg\SOURCE.json` inside the install folder, and in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md). A closed-source commercial Waver would need an LGPL FFmpeg build instead, which drops libx264 (CPU encoding would then need another encoder).
 
 ## Other limits
-- **Window capture needs FFmpeg 8.1 or newer.** With older builds, app windows are greyed out in Capture setup.
+- **The custom title bar (Settings → Labs) is experimental.** It hasn't been tested on Windows. The default uses the native title bar tinted to match.
 - **Some anti-cheat games block window capture.** Record the screen instead. Waver doesn't try to get around anti-cheat.
 - **Per-app audio needs Windows 10 version 2004+.** On older builds Discord can't be split out.
-- **HEVC and AV1 exports** depend on the PC having those encoders. Waver only offers what it has tested.
-- **The editor's colour preview is approximate.** See IMPLEMENTATION_STATUS.
+- **HEVC and AV1** depend on the PC having those encoders. Waver only offers what it has tested.
+- **The editor's colour preview is approximate.** Exports use FFmpeg filters; the preview uses CSS.
 - **Most players only play the first audio track** of a "Keep tracks" export. Use "Mix into one" for anything you post.
-- **The library database is per clips folder.** Moving the clips folder in Settings starts a new library there. The old one stays with the old folder.
-- **Auto-update needs the `b-neless/clipper` repo to exist** and be public, or `CLIPPER_GITHUB_TOKEN` to be set.
+- **The library database is per clips folder.** Moving the clips folder starts a new library there.
+- **Running from source** (`python clipper.py`) still needs Python and FFmpeg on PATH. That's for development only; the installer has neither requirement.

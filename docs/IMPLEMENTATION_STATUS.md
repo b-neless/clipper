@@ -1,27 +1,56 @@
-# Implementation status (v2.0.0, 2026-12-03)
+# Implementation status (v2.1, 2026-12-03)
 
-## Done and exercised in preview mode
-- Recorder: buffer, clips, long clips, post-roll, multi-source, recordings with bookmarks, screenshots, crash recovery, health stats with measured bitrate.
-- Library: scan and rebuild, folders, favourites, notes, thumbnails, trash with restore and expiry, cleanup plan, storage stats, import.
-- Editor and exporter: every feature in the editor table of [FEATURE_MATRIX](FEATURE_MATRIX.md), with output files probed for size, duration and stream count.
-- UI: every page renders with real data, with no console errors in the Playwright walk-through (`tests/ui_test.py`).
-- Auto-update: install, deleted-file removal, path-escape refusal, syntax-check refusal, opt-out, dev-checkout skip, offline (`tests/updater_test.py`).
+Every item has one status:
 
-## Written, not yet run on Windows
-This is the biggest risk. The code follows documented APIs, but none of it has run on a real PC yet:
-- Screen capture (`ddagrab`) and window capture (`gfxcapture`, needs FFmpeg 8.1+).
-- WASAPI process loopback for the Discord and Game & PC split (`app/wasapi.py`, ctypes COM).
-- Mic capture via `pyaudiowpatch`.
-- Global hotkeys (`RegisterHotKey`), conflict reporting.
-- Tray icon, close to tray, start with Windows, Pulse pop-up window, file and folder pickers.
-- Copy file to clipboard, Recycle Bin, Show in Explorer.
-- GPU encoders (NVENC, AMF, QSV) and their detection.
-- Game detection from real processes.
+| Status | Means |
+|---|---|
+| Not started | No code |
+| Planned | Designed or specified, no code |
+| In development | Code exists but isn't finished or wired up |
+| Functional | Works end to end in preview mode (Linux, FFmpeg test sources) |
+| Tested | Functional, plus run on Windows: the GitHub Actions Windows runner or a real PC (says which) |
+| Production-ready | Tested on real gaming PCs across vendors with no open blocking issues |
+| Blocked | Can't progress without something outside the code |
 
-## Partial
-- **Automatic game-session recording** works from the game-start and game-end events, but has only been driven by the preview's fake game.
-- **Sound playback** for UI sounds uses `winsound`, so there are no UI sounds outside Windows. The editor preview plays sounds in the browser on any OS.
-- **Colour looks in the editor preview** are CSS filter approximations. The export uses FFmpeg filters, so the two can differ slightly. The UI says so.
+**Nothing is Production-ready yet.** The Windows runner is a Windows Server 2025 virtual machine with no graphics card, so it proves packaging, start-up, FFmpeg, encoding and audio set-up, but not real screen or game capture.
 
-## Not built (and not claimed in the UI)
-See [ROADMAP](ROADMAP.md): automatic highlight detection, cloud sharing, a mobile app, multi-clip timelines with transitions, a webcam overlay, chapters for long recordings, localisation.
+## Install, update, start-up
+| Item | Status | Evidence |
+|---|---|---|
+| Windows installer (Inno Setup, per-user, Start menu, optional desktop icon and start with Windows) | Tested (runner) | Each build installs silently on the runner, self-tests the installed copy, then uninstalls cleanly |
+| FFmpeg and every Python dependency bundled (no manual installs) | Tested (runner) | Self-test of the packaged and installed app: all modules load, bundled FFmpeg n8.1 found, ddagrab/gfxcapture filters present, libx264 encodes, decode check passes |
+| FFmpeg download pinned and SHA-256 checked at build time | Tested (runner) | `packaging/get-ffmpeg.ps1` fails the build on a hash mismatch |
+| Waver logo as app, taskbar, tray, installer and window icon | Functional | Built into the exe and installer; window/taskbar icon on a real desktop not yet seen |
+| Closing older running copies (Waver or Clipper, any version) on launch | Functional | Second launch closed the first in preview; the process scan and kill paths are Windows code that hasn't run on a real desktop |
+| Updates from GitHub releases with SHA-256 check | Functional | Downloaded and verified v2.1.1 from the real release; the silent install-and-relaunch step hasn't run on a real PC |
+| Repair Waver | Functional | Same path as updates with `force` |
+| Self-test (`Waver.exe --self-test`) | Tested (runner) | Runs on every build |
+| Smart Setup (hardware detection, recommended settings) | Tested (runner) | Detects CPU, RAM and working encoders on the runner (x264 only, no GPU); GPU vendors not yet seen on real hardware |
+| Recording Doctor (records real seconds, checks picture and each audio track) | Tested (runner) | Runs headless on every build; on the runner it correctly reports that Desktop Duplication can't get a graphics card |
+| Midnight Tide title bar (dark native caption tinted with DWM) | Functional | DWM calls are documented Windows 11 APIs; not seen on a real desktop |
+| Custom frameless title bar (Labs) | In development | Off by default; drag, snap and resize paths not tested on Windows |
+
+## Capture
+| Item | Status | Evidence |
+|---|---|---|
+| Replay buffer, clips, long clips, post-roll, recordings, bookmarks, screenshots, crash recovery | Functional | `tests/backend_test.py` |
+| Frame-confirmed recording state, stall watchdog, plain-language FFmpeg errors | Tested (runner) | The runner's doctor shows the plain-language GPU message instead of "Unknown error occurred" |
+| Screen capture with Desktop Duplication (`ddagrab`) | Blocked | Needs a PC with a graphics card; fails on the GPU-less runner as expected |
+| Compatibility screen capture (GDI) when Desktop Duplication fails | Tested (runner) | Build 2.1.4: Desktop Duplication failed (no GPU), Waver switched to GDI and the doctor recorded 960×720 at 27 FPS with all three audio tracks |
+| Encoder speed over the last few seconds; automatic lighter CPU preset early in a session | Functional | Forced overload in preview: stepped down once, notified once, then kept up at 0.97–1.00×. Runner result in the latest build's doctor annotation |
+| Window capture (`gfxcapture`) | Functional | Filter present in the bundled FFmpeg; not run against a real game window |
+| Game & PC audio (WASAPI process loopback) | Tested (runner) | Starts and reports "ok" in the runner's doctor |
+| Discord audio split | Functional | Correctly reports "Discord isn't running" on the runner; not run with Discord open |
+| Microphone | Functional | Correctly reports "No device found" on the runner (no mic) |
+| Encoder detection and automatic fallback when an encoder fails | Tested (runner) for x264 | NVENC, AMF and Quick Sync need real hardware |
+| Global hotkeys, tray, Pulse pop-up, clipboard, Recycle Bin | Functional | Windows-only code, not run on a real desktop |
+| Game detection | Functional | Preview fakes a game; Microsoft Store apps are no longer treated as games |
+
+## Library, editor, export
+| Item | Status | Evidence |
+|---|---|---|
+| Library (folders, favourites, notes, trash, cleanup, smart search, storage) | Functional | `tests/backend_test.py`, `tests/ui_test.py` |
+| Editor and exports (all formats in [FEATURE_MATRIX](FEATURE_MATRIX.md)) | Functional | Output files probed for size, duration and streams |
+
+## Not started (needs a backend, accounts and your authorisation)
+Everything in the PROJECT WAVER ecosystem sections that needs servers: accounts, profiles, cloud clips and share links, messaging, voice, communities, streaming, mobile apps, AI features that need a hosted model, and moderation. None of it is shown in the app. See [ROADMAP](ROADMAP.md).

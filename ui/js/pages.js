@@ -281,7 +281,7 @@ async function renderPerf() {
             metric("Recording FPS", s.fps ? s.fps.toFixed(0) : "-", `/ ${s.fps_target || "-"}`, spark(hist, Math.max(s.fps_target || 60, ...hist))),
             metric("Encoder speed", s.speed ? `${s.speed.toFixed(2)}×` : "-", null, h("div", { class: "hint" }, "1.00× means it keeps up in real time")),
             metric("Dropped frames", s.drop ?? 0, null, h("div", { class: "hint" }, `${s.dup ?? 0} repeated (normal when the screen is still)`)),
-            metric("Bitrate", s.kbps ? (s.kbps / 1000).toFixed(1) : "-", `/ ${s.bitrate_target || "-"} Mbps`, h("div", { class: "hint" }, `${s.encoder || ""} ${s.codec ? s.codec.toUpperCase() : ""}`))),
+            metric("Bitrate", s.kbps ? (s.kbps / 1000).toFixed(1) : "-", `/ ${s.bitrate_target || "-"} Mbps`, h("div", { class: "hint" }, `${s.encoder || ""} ${s.codec ? s.codec.toUpperCase() : ""}${s.preset ? `, ${s.preset} preset` : ""}`))),
           (s.warnings || []).map((w) => h("div", { class: "note", style: { marginTop: "10px" } }, h("span", {}, w))));
       }) : h("div", { class: "note info" }, h("span", {}, "The recorder isn't running. Start the replay buffer to see live numbers.")),
       h("div", { class: "section" }, h("header", {}, h("h2", {}, "This PC")),

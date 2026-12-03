@@ -365,9 +365,8 @@ class App:
         if not self.recorder.runners:
             step("Capture sources", "fail", "Nothing is selected to record", "Pick a screen or window in Capture setup")
             return self._doctor_result(steps)
-        deadline = time.time() + 25
-        while time.time() < deadline and not all(r.state == "recording" and r.buffered_seconds() >= 4
-                                                 for r in self.recorder.runners):
+        deadline = time.time() + 45  # CPU encoding gets time to step down to a preset it can keep up with
+        while time.time() < deadline and not all(r.settled() for r in self.recorder.runners):
             time.sleep(0.25)
         tmp = Path(tempfile.mkdtemp(prefix="waver-doctor-"))
         try:

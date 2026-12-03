@@ -1,10 +1,13 @@
 # Architecture
 
-Waver is a Python program with a web UI. The program runs a small HTTP server bound to `127.0.0.1`. The UI is plain HTML, CSS and JavaScript shown in a native window (pywebview), falling back to an Edge `--app` window and then the default browser. FFmpeg does all capture, encoding and exporting.
+Waver is a Python program with a web UI. The program runs a small HTTP server bound to `127.0.0.1`. The UI is plain HTML, CSS and JavaScript shown in a native window (pywebview on WebView2), falling back to an Edge `--app` window and then the default browser. FFmpeg does all capture, encoding and exporting.
+
+Users get it as `Waver.exe` (PyInstaller, one folder) inside an Inno Setup installer, with FFmpeg in `ffmpeg\bin\` next to it. Developers can still run `python clipper.py`.
 
 ```
-clipper.py (supervisor: auto-update, restart on exit code 3)
-   └─ app/main.py ── window (pywebview / Edge app / browser), tray (pystray), Pulse pop-up, single instance
+Waver.exe (packaging/entry.py)  or  clipper.py (source supervisor: zipball updates, restart on exit code 3)
+   └─ app/main.py ── --self-test / --doctor modes, pending update install, close older copies,
+        │            window (pywebview / Edge app / browser) with tinted title bar, tray (pystray), Pulse pop-up
         └─ app/core.py  App ── owns everything below, and Api (every UI call)
              ├─ settings.py    settings.json with defaults, nested merge, migration from Clipper
              ├─ server.py      ThreadingHTTPServer: /<token>/api/<name>, /events (SSE), media, thumbs, cache, assets
@@ -17,13 +20,17 @@ clipper.py (supervisor: auto-update, restart on exit code 3)
              ├─ editor.py      builds FFmpeg filter graphs for edits, trims, montages; one-at-a-time export queue
              ├─ assets.py      sound effects and images for the editor (12 built-in sounds are synthesized)
              ├─ sounds.py      UI sound packs (synthesized WAV)
-             ├─ ffmpeg_tools.py finds FFmpeg, tests encoders, probes files
-             ├─ updater.py     GitHub zipball update with a syntax check
-             └─ bootstrap.py   installs missing Python packages on first run
+             ├─ ffmpeg_tools.py finds FFmpeg (bundled first), tests encoders, capture sources, probes files
+             ├─ updater.py     installed: GitHub release installer + SHA-256; source: zipball + syntax check
+             ├─ instances.py   closes running Waver/Clipper copies and orphaned recording FFmpegs
+             ├─ selftest.py    checks modules, UI files, FFmpeg filters and a real encode/decode
+             ├─ hardware.py    CPU, GPUs, RAM, battery → recommended settings
+             └─ bootstrap.py   source runs only: installs missing Python packages
 ```
 
 ## Capture pipeline
-- **Sources.** Every selected screen uses FFmpeg's `ddagrab` (Desktop Duplication). Every selected window uses FFmpeg 8.1's `gfxcapture` (Windows.Graphics.Capture). Each source runs in its own FFmpeg process (`SourceRunner`), restarts with backoff if it fails, and waits for a window to reappear if its app closes.
+- **Sources.** Every selected screen uses FFmpeg's `ddagrab` (Desktop Duplication). If that fails twice with a graphics-device error, or no screen answers at start-up, the screen switches to `gdigrab` (GDI) for the rest of the session, using monitor rectangles from `EnumDisplayMonitors` (the process is per-monitor DPI aware). Every selected window uses FFmpeg 8.1's `gfxcapture` (Windows.Graphics.Capture). Each source runs in its own FFmpeg process (`SourceRunner`), restarts with backoff if it fails, and waits for a window to reappear if its app closes.
+- **State.** A source shows *Starting* until FFmpeg's `-progress` reports frames, then *Recording*. No frames within 15 s, or frames stopping for 10 s, restarts it with a stall message. FFmpeg errors are turned into one plain sentence (`explain_ffmpeg_error`). An encoder that won't start is skipped for the session and the next working one is used.
 - **Time base.** Every process starts with `-copyts -use_wallclock_as_timestamps 1 -itsoffset -t0`, so video timestamps are seconds since the same instant `t0`.
 - **Audio.** Each track (Game & PC, Discord, Mic, extra apps) is an `AudioSource`. A `TrackSink` per source per FFmpeg process serves raw 48 kHz s16 stereo over a local TCP socket. The sink fills gaps with silence based on capture time, so tracks always exist and stay in step with `t0`.
   - *Game & PC* is a process-loopback capture of the whole system, excluding Discord's process tree.
@@ -60,6 +67,13 @@ clipper.py (supervisor: auto-update, restart on exit code 3)
 - `pulse.html`: the small confirmation pop-up window.
 
 Events go from server to UI over SSE: `state`, `status`, `saving`, `clip_saved`, `recording_saving`, `recording_saved`, `screenshot`, `bookmark`, `export`, `notify`, `library`, `update`, `health`.
+
+## Packaging, updates and health
+- **Build** (`.github/workflows/release.yml`, Windows runner): fetch the pinned FFmpeg (`packaging/get-ffmpeg.ps1`, hash from `ffmpeg.lock.json`), write `app/_build.json` (version, build number, commit), PyInstaller (`packaging/waver.spec`), self-test the exe, run the headless Recording Doctor, build the installer (`packaging/waver.iss`), install it silently, self-test the installed copy, uninstall, then publish a GitHub release with `Waver-Setup.exe` and its `.sha256`. Results are posted as check-run annotations.
+- **Paths.** `APP_DIR` is the folder of `Waver.exe`; `RES_DIR` is PyInstaller's `_internal` (UI, brand, build info). User data stays in `%APPDATA%\Waver`, clips in `Videos\Waver`.
+- **Updates.** Every 30 minutes the app reads the latest release, downloads the installer to `%APPDATA%\Waver\updates`, checks its SHA-256 against the published file and records it in `pending.json`. *Restart to update* (or the next launch) runs it with `/VERYSILENT /RELAUNCH=1`. The installer closes Waver first (`CloseApplications=force` plus `taskkill`) and starts it again. Two failed attempts and Waver stops trying that version.
+- **One copy.** At start-up `instances.replace_running()` asks every copy listed in `instance.json` (Waver's and old Clipper's) to quit through its API, waits, then ends leftover Waver/Clipper processes and orphaned FFmpeg buffer processes.
+- **Health.** `selftest.checks()` (also `Waver.exe --self-test`), `App.smart_setup()` and `App.recording_doctor()` (also `Waver.exe --doctor`). The doctor saves the settings that last passed as `known_good`.
 
 ## Preview mode
 On anything that isn't Windows, sources are FFmpeg test patterns (`testsrc2` and `smptehdbars`) and the audio tracks are generated tones (`app/demo.py`). The full app, including saving, the library, the editor and exports, runs the same code paths. This is how Waver is tested in CI-like environments.

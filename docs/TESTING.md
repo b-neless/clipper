@@ -10,16 +10,33 @@ All tests run in **preview mode**. On any OS other than Windows, Waver records F
 
 `ui_test.py` needs `pip install playwright` and a Chrome or Chromium binary (set `WAVER_CHROME` if it isn't at `/usr/bin/google-chrome`).
 
-## Results for v2.0.0 (2026-12-03, Linux container)
-- backend_test: all exports finished. Vertical edit 404×720 at 7.17 s (expected 7.2). Square fit-under-0.3 MB came out at 268 KB with 3 tracks. Montage 12.2 s.
-- ui_test: no console errors. Export duration 12.1 s matched the editor's final length exactly.
-- updater_test: every case behaved as expected.
+## Windows build checks (every release)
+`.github/workflows/release.yml` runs on GitHub's `windows-latest` runner (Windows Server 2025, a virtual machine with no graphics card):
+1. `Waver.exe --self-test` on the packaged folder: Python modules, UI files, data folder, bundled FFmpeg and FFprobe versions, the `ddagrab` and `gfxcapture` filters, libx264, then a 2-second encode that is probed and fully decoded. Any failure stops the release.
+2. `Waver.exe --doctor`: boots the whole app headless, runs Smart Setup and the Recording Doctor against real Windows capture and audio, and posts the result. This step is informational, because the runner has no GPU and no microphone.
+3. Builds the installer, installs it silently, runs the self-test again from the installed copy, checks the Start menu shortcut, and uninstalls.
+4. Publishes the release only if all of that passed.
 
-## Manual checklist for the first Windows run
-1. Run `python clipper.py` and complete setup. Check that FFmpeg and the encoders are listed in *Settings → Video*.
-2. Capture setup: check that both screens show live previews and that an app window can be added. Watch the meters move for Game, Discord (join a call) and Mic.
-3. In a game, press F8 and confirm the toast appears. Open the clip and check that the picture is right, the three tracks are present, and Discord isn't in the Game track.
-4. Press Ctrl+Shift+F8, then Ctrl+F8 twice, then stop. Check the recording has two bookmarks.
-5. Copy a clip and paste it into Discord.
-6. Close the window and check that the tray icon still saves clips. Then quit from the tray.
-7. Performance page: encoder speed should be ≥ 1.00× at your settings.
+Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/<sha>/check-runs`, then `gh api repos/b-neless/clipper/check-runs/<id>/annotations`.
+
+### What the runner has shown (builds 2.1.1 to 2.1.3)
+- Packaged and installed self-tests pass: every module, FFmpeg n8.1, both capture filters present, libx264, test encode, probe and decode.
+- The installer installs to `%LOCALAPPDATA%\Programs\Waver`, creates the Start menu entry and uninstalls cleanly.
+- Recording Doctor: *Game & PC* audio opens with WASAPI process loopback; Discord reports "isn't running"; Mic reports "No device found"; encoders found: x264. Screen 1 fails with the plain-language "Windows wouldn't let Waver use the graphics card" message, which is the expected result on a machine without a GPU. Build 2.1.4 adds compatibility capture for exactly this case.
+- Build 2.1.4 (compatibility capture): Desktop Duplication failed, Waver switched Screen 1 to GDI, and the doctor recorded **960×720 at 27 FPS with all three audio tracks** (Game & PC with real signal, Discord and Mic as silent tracks). This was the first real screen recording on Windows. Encoder speed showed 0.81×, which turned out to be FFmpeg's since-start average dragged down by start-up lag; later builds measure speed over the last few seconds.
+
+## Preview results (2026-12-03, Linux container)
+- backend_test: all exports finished. Vertical edit 404×720 at 7.17 s (expected 7.2). Montage 12.1 s.
+- ui_test: no console errors. Onboarding with the doctor, smart search, shortcuts sheet and editor export all ran. Export duration 12.04 s against the editor's 12.1 s.
+- updater_test: every case behaved as expected. A real download of release v2.1.1 was verified against its published SHA-256 in 2.3 s.
+
+## Manual checklist for the first real PC
+1. Download and run `Waver-Setup.exe`. Check the Start menu entry, taskbar icon and tray icon show the wave logo.
+2. First-run setup: the "Recommended for this PC" card should name your graphics card. Tick *Test my recording*. Every step should pass (Mic and Discord may say they're not available).
+3. Capture setup: both screens show live previews; add an app window; watch the meters move for Game, Discord (join a call) and Mic. There should be no "Compatibility capture" note on a desktop with a working driver.
+4. In a game, press F8 and confirm the toast appears. Open the clip: the picture is right, the three tracks are present, and Discord isn't in the Game track.
+5. Press Ctrl+Shift+F8, then Ctrl+F8 twice, then stop. The recording has two bookmarks.
+6. Copy a clip and paste it into Discord.
+7. Close the window; the tray icon still saves clips. Open Waver again from the Start menu: the old copy closes and a new one opens.
+8. Performance page: encoder speed ≥ 1.00× at your settings.
+9. After the next push, check *Settings → Updates* finds and installs the new build and Waver comes back on its own.
