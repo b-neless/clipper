@@ -37,6 +37,7 @@ class AudioSource:
         self.id, self.name = track_id, name
         self.state, self.detail = "starting", ""
         self.level = 0.0
+        self._meter = 0.0  # loudest sample since the meters last looked
         self._subs = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -62,6 +63,7 @@ class AudioSource:
         if samples:
             peak = max(max(samples), -min(samples)) / 32768
             self.level = max(peak, self.level * 0.85)
+            self._meter = max(self._meter, peak)
         with self._lock:
             subs = list(self._subs)
         for q in subs:
@@ -91,6 +93,11 @@ class AudioSource:
 
     def run(self):
         raise NotImplementedError
+
+    def meter(self):
+        """Peak since the last call (0..1 of full scale), for live meters."""
+        v, self._meter = self._meter, 0.0
+        return v if self.state == "ok" else 0.0
 
     def info(self):
         self.level *= 0.9 if self.state == "ok" else 0

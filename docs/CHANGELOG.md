@@ -4,6 +4,7 @@
 Releases are numbered `2.1.<build>`; each push to `main` that changes the app makes a new build.
 
 **New**
+- **Zoom into the preview** with Ctrl + scroll (up to 800%, around the mouse). Scroll or drag with the middle button to move around; Ctrl + 0, a double-click or the zoom badge fits it again. Ctrl + scroll over the timeline zooms the timeline.
 - **A real Windows app.** `Waver-Setup.exe` installs Waver for your user (no admin prompt), with the wave logo on the app, Start menu, taskbar, tray and installer. Uninstall from Settings → Apps.
 - **Nothing to install by hand.** FFmpeg (the video engine) and everything else ships inside. The FFmpeg build is pinned and its SHA-256 is checked when Waver is built.
 - **One Waver at a time.** Opening Waver closes any running copy first, including older Waver and Clipper versions, and stops leftover recording processes.
@@ -16,6 +17,8 @@ Releases are numbered `2.1.<build>`; each push to `main` that changes the app ma
 - **CPU recording lightens itself.** If the processor can't keep up in the first minute of a session, Waver steps the CPU encoder to a lighter preset (veryfast → superfast → ultrafast) and tells you, instead of saving clips that come out short.
 
 **Fixed**
+- **Opening a clip was slow, and pressing Play while it opened said "Everything is cut".** The editor read the clip once per audio track, again per waveform, then decoded every frame for the filmstrip. Now one pass reads all tracks and waveforms (a 2-minute 1080p60 clip with 3 tracks: 15.8 s → 1.2 s on the 2-core test machine), and the filmstrip is built from keyframes in the background. A loading screen covers the preview while it opens; Play pressed meanwhile starts playback when it's ready, and editing keys wait.
+- **Live audio meters updated once a second.** They now get levels about 30 times a second while a meter is on screen (nothing is sent otherwise), rise instantly and fall smoothly, on a dBFS scale.
 - **"Download and update" closed Waver and never installed.** The installer's first step closed "Waver.exe and everything it started", and an update is started by Waver, so the installer closed itself too. It now closes only programs running from Waver's install folder. The button also shows download progress instead of doing nothing visible for 20 seconds, and a background download and a click can no longer collide ("being used by another process"). Every Windows build now updates a running installed Waver and fails if the install doesn't finish.
 - **Capture restarts no longer empty the replay buffer.** A glitch, a game switching to full screen or a settings change used to throw away everything recorded. Each capture run now keeps its own pieces, and a clip joins the runs (a clean cut where the restart was). Only a change of format (resolution, frame rate, encoder, audio tracks) drops older footage.
 - **Lag in games when recording a bigger screen at 1080p.** Every frame was copied from the graphics card to the processor to be resized, then sent back. With an NVIDIA card Waver now resizes on the graphics card (tested at start-up), skips resizing when the screen is already that size, recommends full resolution where the graphics card can't resize, and warns on Capture setup when resizing still happens on the processor.
@@ -31,6 +34,7 @@ Releases are numbered `2.1.<build>`; each push to `main` that changes the app ma
 - Older settings files moved to the new Midnight Tide theme when they used the old default.
 
 **Removed**
+- Explanation notes about recent changes on Capture setup and Home, long toast texts, and release notes in update pop-ups and Settings.
 - The *Install FFmpeg* button and any instructions to install Python or FFmpeg.
 
 ## 2.0.0 (2026-12-03): Clipper becomes Waver

@@ -24,11 +24,22 @@ async function openEditor(id) {
   Ed.close();
   Ed.active = true;
   Ed.id = id;
-  put($("#tl-canvas"), h("div", { class: "loading", style: { height: "180px" } }, "Getting the clip ready..."));
+  Ed.a = null; Ed.pieces = []; Ed.D = 0; Ed.wantPlay = false;
+  Ed.pz = 1; Ed.px = 0; Ed.py = 0; applyPreviewZoom();
+  setLoading(true, id);
+  put($("#tl-canvas"), h("div", { class: "loading", style: { height: "180px" } }));
   put($("#tl-heads"));
   put($("#insp"));
+  // The video starts loading straight away, while Waver prepares the audio tracks and waveforms.
+  video.src = `${BASE}media/${id}`;
+  const videoReady = new Promise((res) => {
+    if (video.readyState >= 2) return res();
+    video.addEventListener("loadeddata", res, { once: true });
+    video.addEventListener("error", res, { once: true });
+    setTimeout(res, 20000);
+  });
   let a;
-  try { a = await api("editor_load", { id }); } catch (e) { errorToast(e); go("library"); return; }
+  try { a = await api("editor_load", { id }); } catch (e) { setLoading(false); errorToast(e); go("library"); return; }
   if (Ed.id !== id) return;
   Ed.a = a; Ed.D = a.duration;
   Ed.pieces = [{ a: 0, b: a.duration, off: false, speed: 1 }];
@@ -40,7 +51,6 @@ async function openEditor(id) {
   $("#t-zoom").value = 1;
   $("#ed-title").value = a.title;
   $("#ed-saved").textContent = a.project ? "Edits restored" : "";
-  video.src = `${BASE}media/${id}`;
   video.playbackRate = 1; $("#tp-rate").value = "1";
   Ed.audios = Ed.tracks.map((t) => { const au = new Audio(`${BASE}cache/${id}/${t.file}`); au.preload = "auto"; return au; });
   video.onloadedmetadata = () => fitVideo();
@@ -49,6 +59,20 @@ async function openEditor(id) {
   renderInspector(Ed.tab);
   const gen = ++Ed.gen;
   requestAnimationFrame(() => frame(gen));
+  await videoReady;
+  if (Ed.id !== id) return;
+  fitVideo();
+  setLoading(false);
+  if (Ed.wantPlay) { Ed.wantPlay = false; play(); }
+  if (!a.strip) api("editor_strip", { id }).then((name) => { if (Ed.id === id && Ed.a && name) { Ed.a.strip = name; buildTimeline(); } }).catch(() => {});
+}
+function setLoading(on, id) {
+  Ed.loading = on;
+  const el = $("#ed-loading");
+  el.hidden = !on;
+  document.querySelectorAll(".ed-top button:not(#ed-back), .ed-top input, .tl-tools button").forEach((b) => b.toggleAttribute("data-wait", on));
+  if (on) { const img = $("#ed-loading-img"); img.onerror = () => img.removeAttribute("src"); img.src = `${BASE}thumb/${id}.jpg`; }
+  $("#tp-play").disabled = false;
 }
 
 Ed.close = function () {
@@ -116,6 +140,7 @@ function ensureAudio() {
 }
 function setGain(i, g) { if (Ed.previewMuted) g = 0; if (Ed.gains[i]) Ed.gains[i].gain.value = g; else if (Ed.audios[i]) Ed.audios[i].volume = clamp(g, 0, 1); }
 function seek(t) {
+  if (!Ed.a) return;
   t = clamp(t, 0, Ed.D);
   video.currentTime = t;
   Ed.audios.forEach((au) => { try { au.currentTime = t; } catch { /* loading */ } });
@@ -123,6 +148,7 @@ function seek(t) {
   if (!Ed.playing) drawPlayhead(t);
 }
 async function play() {
+  if (Ed.loading || !Ed.a) { Ed.wantPlay = true; return; }  // still opening: plays as soon as it's ready
   const segs = keptSegs();
   if (!segs.length) return toast("Everything is cut", "Restore a part to play it.", { kind: "error" });
   ensureAudio();
@@ -187,7 +213,71 @@ function fitVideo() {
   video.style.width = Math.floor(vw * s) + "px"; video.style.height = Math.floor(vh * s) + "px";
   applyLook(); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime);
 }
-addEventListener("resize", () => { if (Ed.active && Ed.a) { fitVideo(); buildTimeline(); } });
+addEventListener("resize", () => { if (Ed.active && Ed.a) { fitVideo(); clampPan(); applyPreviewZoom(); buildTimeline(); } });
+
+/* Zoom into the preview: Ctrl + scroll zooms around the mouse (up to 800%); scroll, Shift + scroll or dragging
+   with the middle button (or the left button on the picture) moves around; Ctrl + 0 or the badge fits it again. */
+Ed.pz = 1; Ed.px = 0; Ed.py = 0;
+function applyPreviewZoom() {
+  const box = $("#ed-box"), badge = $("#ed-pz");
+  box.style.transformOrigin = "0 0";
+  box.style.transform = Ed.pz > 1 ? `translate(${Ed.px}px, ${Ed.py}px) scale(${Ed.pz})` : "";
+  $("#ed-screen").classList.toggle("zoomed", Ed.pz > 1);
+  badge.hidden = Ed.pz <= 1;
+  badge.textContent = `${Math.round(Ed.pz * 100)}%`;
+}
+function clampPan() {
+  const box = $("#ed-box"), wrap = $("#ed-screen"), z = Ed.pz;
+  if (z <= 1) { Ed.px = Ed.py = 0; return; }
+  const W = box.offsetWidth * z, H = box.offsetHeight * z, WW = wrap.clientWidth, WH = wrap.clientHeight;
+  const L0 = box.offsetLeft, T0 = box.offsetTop;
+  const left = W > WW ? clamp(L0 + Ed.px, WW - W, 0) : (WW - W) / 2;
+  const top = H > WH ? clamp(T0 + Ed.py, WH - H, 0) : (WH - H) / 2;
+  Ed.px = left - L0; Ed.py = top - T0;
+}
+function zoomPreviewAt(z, cx, cy) {
+  const box = $("#ed-box"), r = box.getBoundingClientRect();
+  z = clamp(z, 1, 8);
+  const u = (cx - r.left) / Ed.pz, v = (cy - r.top) / Ed.pz;  // the point under the mouse stays put
+  const L0 = r.left - Ed.px, T0 = r.top - Ed.py;
+  Ed.pz = z;
+  Ed.px = cx - u * z - L0; Ed.py = cy - v * z - T0;
+  clampPan(); applyPreviewZoom();
+}
+function fitPreview() { Ed.pz = 1; Ed.px = Ed.py = 0; applyPreviewZoom(); }
+$("#ed-pz").onclick = fitPreview;
+$("#ed-screen").addEventListener("wheel", (e) => {
+  if (!Ed.a) return;
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();  // also stops the whole window zooming
+    zoomPreviewAt(Ed.pz * Math.exp(-clamp(e.deltaY, -120, 120) * 0.0018), e.clientX, e.clientY);
+  } else if (Ed.pz > 1) {
+    e.preventDefault();
+    if (e.shiftKey) Ed.px -= e.deltaY || e.deltaX; else { Ed.px -= e.deltaX; Ed.py -= e.deltaY; }
+    clampPan(); applyPreviewZoom();
+  }
+}, { passive: false });
+$("#ed-screen").addEventListener("mousedown", (e) => {
+  const onPicture = e.button === 0 && (e.target === video || e.target.id === "ed-screen" || e.target.id === "ed-text-layer" || e.target.closest("#ed-text-layer"));
+  if (Ed.pz <= 1 || !(e.button === 1 || onPicture)) return;
+  e.preventDefault();
+  const sx = e.clientX, sy = e.clientY, px = Ed.px, py = Ed.py;
+  $("#ed-screen").classList.add("panning");
+  const move = (ev) => { Ed.px = px + ev.clientX - sx; Ed.py = py + ev.clientY - sy; clampPan(); applyPreviewZoom(); };
+  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); $("#ed-screen").classList.remove("panning"); };
+  addEventListener("mousemove", move); addEventListener("mouseup", up);
+});
+$("#ed-screen").addEventListener("dblclick", (e) => { if (Ed.pz > 1 && (e.target === video || e.target.id === "ed-screen")) fitPreview(); });
+/* Ctrl + scroll on the timeline zooms the timeline around the mouse. */
+$("#tl-scroll").addEventListener("wheel", (e) => {
+  if (!Ed.a || !(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  const sc = $("#tl-scroll"), x = e.clientX - sc.getBoundingClientRect().left, t = ((sc.scrollLeft + x) / Ed.W) * Ed.D;
+  Ed.zoom = clamp(Ed.zoom * Math.exp(-clamp(e.deltaY, -120, 120) * 0.003), 1, 16);
+  $("#t-zoom").value = Ed.zoom;
+  buildTimeline();
+  sc.scrollLeft = xOf(t) - x;
+}, { passive: false });
 function frameRect() {
   const w = video.clientWidth, hh = video.clientHeight;
   const ar = ASPECTS[Ed.exp?.aspect]?.[1];
@@ -216,7 +306,7 @@ $("#ed-crop").addEventListener("mousedown", (e) => {
   e.preventDefault();
   const before = Ed.snapshot(), sx = e.clientX, sy = e.clientY, cx = Ed.exp.crop_x, cy = Ed.exp.crop_y;
   const r = frameRect(), roomX = video.clientWidth - r.w, roomY = video.clientHeight - r.h;
-  const move = (ev) => { if (roomX > 1) Ed.exp.crop_x = clamp(cx + (ev.clientX - sx) / roomX, 0, 1); if (roomY > 1) Ed.exp.crop_y = clamp(cy + (ev.clientY - sy) / roomY, 0, 1); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); };
+  const move = (ev) => { if (roomX > 1) Ed.exp.crop_x = clamp(cx + (ev.clientX - sx) / Ed.pz / roomX, 0, 1); if (roomY > 1) Ed.exp.crop_y = clamp(cy + (ev.clientY - sy) / Ed.pz / roomY, 0, 1); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); };
   const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); edit(null, { before }); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 });
@@ -246,7 +336,7 @@ function renderOverlayLayer(t) {
     img.addEventListener("mousedown", (e) => {
       e.preventDefault(); Ed.sel = { type: "img", id: o.id }; renderTL(); renderInspector("part");
       const before = Ed.snapshot(), sx = e.clientX, sy = e.clientY, ox = o.x, oy = o.y;
-      const move = (ev) => { o.x = clamp(ox + (ev.clientX - sx) / r.w, 0, 1); o.y = clamp(oy + (ev.clientY - sy) / r.h, 0, 1); img.style.left = o.x * 100 + "%"; img.style.top = o.y * 100 + "%"; };
+      const move = (ev) => { o.x = clamp(ox + (ev.clientX - sx) / Ed.pz / r.w, 0, 1); o.y = clamp(oy + (ev.clientY - sy) / Ed.pz / r.h, 0, 1); img.style.left = o.x * 100 + "%"; img.style.top = o.y * 100 + "%"; };
       const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); edit(null, { before }); };
       addEventListener("mousemove", move); addEventListener("mouseup", up);
     });
@@ -627,7 +717,7 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"],
+  ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"],
   ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
@@ -635,13 +725,20 @@ function showShortcuts() {
 }
 $("#t-keys").onclick = showShortcuts;
 addEventListener("keydown", (e) => {
-  if (S.page !== "editor" || !Ed.a || e.target.closest("input, textarea, select") || $("#layer").children.length) return;
+  if (S.page !== "editor" || e.target.closest("input, textarea, select") || $("#layer").children.length) return;
+  if (!Ed.a || Ed.loading) { if (e.key === " ") { e.preventDefault(); Ed.wantPlay = !Ed.wantPlay; } return; }
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (e.key === "?") { e.preventDefault(); showShortcuts(); return; }
   if (k === " ") { e.preventDefault(); Ed.playing ? pause() : play(); }
   else if (ctrl && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (ctrl && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
   else if (ctrl && k === "e") { e.preventDefault(); startExport(); }
+  else if (ctrl && k === "0") { e.preventDefault(); fitPreview(); }
+  else if (ctrl && (k === "=" || k === "+" || k === "-")) {
+    e.preventDefault();
+    const r = $("#ed-screen").getBoundingClientRect();
+    zoomPreviewAt(Ed.pz * (k === "-" ? 1 / 1.25 : 1.25), r.left + r.width / 2, r.top + r.height / 2);
+  }
   else if (ctrl) return;
   else if (k === "s") splitAt(video.currentTime);
   else if (k === "delete" || k === "backspace") deleteSel();

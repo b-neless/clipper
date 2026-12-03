@@ -13,6 +13,9 @@ How each feature was checked:
 | Clips always the chosen length (records the rest after the key when the buffer is short), Save now, setting to turn it off | recorder.py, shell.js | Auto: a 20 s clip pressed 6 s after start saved 20.2 s; Save now and the off setting checked |
 | Changing clip length keeps the buffer (no capture restart) | recorder.py, settings.py | Auto (same FFmpeg run before and after) |
 | Buffer survives capture restarts; clips join runs of the same format | recorder.py | Auto (forced FFmpeg kill and settings restarts) |
+| Editor opens in one audio pass; filmstrip from keyframes in the background; loading screen; Play while loading waits | library.py, editor.js | Auto (timed on a real 2-minute clip; browser test with a slowed load: no "Everything is cut", playback starts when ready) |
+| Ctrl + scroll zoom on the preview (pan, fit) and on the timeline | editor.js | Auto (browser test: 191% after 3 notches, pan, Ctrl + 0; page zoom unchanged) |
+| Live audio meters ~30 updates/s while visible, dBFS scale | core.py, audio.py, shell.js | Auto (43 bar changes in 1 s on Home) |
 | Resize on the graphics card for NVENC; no resize when the screen is already that size; warning when the CPU resizes | ffmpeg_tools.py, recorder.py, pages.js | Command building: Auto. On a real NVIDIA PC: unrun |
 | Clip key, long-clip key, post-roll seconds, queued presses | recorder.py, win32.py | Auto (the save path). The global key itself is Windows-only, unrun |
 | Several screens, one video each | recorder.py | Auto (two test sources) |

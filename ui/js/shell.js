@@ -63,7 +63,7 @@ function clipBuffered(st) {
 function clipTip(st, buf) {
   const len = st.clip_seconds || 30;
   if (buf >= len - 0.5) return `Clip key saves the last ${fmtLen(len)}`;
-  return st.clip_fill ? `Clip key saves ${fmtLen(len)}. ${fmtDur(buf)} recorded so far, so Waver records the rest after you press it.`
+  return st.clip_fill ? `Clip key saves ${fmtLen(len)}`
     : `Clip key saves what's recorded, up to ${fmtLen(len)} (${fmtDur(buf)} so far)`;
 }
 function savingToast(data) {
@@ -74,7 +74,7 @@ function savingToast(data) {
     const end = Date.now() + data.wait * 1000;
     const tick = () => {
       const left = Math.max(0, (end - Date.now()) / 1000);
-      t.sub.textContent = `${fmtDur(data.have)} was recorded before you pressed. Recording ${fmtDur(left)} more so it's the full length.`;
+      t.sub.textContent = `${fmtDur(left)} to go`;
       if (left > 0 && t.el.isConnected) setTimeout(tick, 500);
     };
     tick();
@@ -90,7 +90,7 @@ function updateProgress(d) {
   S.updating = d.stage === "download" || d.stage === "install";
   const pct = d.total ? Math.floor((d.done / d.total) * 100) : 0;
   const text = d.stage === "download" ? (d.total ? `Downloading ${pct}% of ${fmtBytes(d.total)}` : "Starting the download")
-    : d.stage === "install" ? `Installing ${d.version || ""}. Waver closes for a few seconds and opens again by itself.` : "";
+    : d.stage === "install" ? "Installing. Waver reopens by itself." : "";
   if (S.updating) {
     if (!updToast || !updToast.el.isConnected) updToast = toast("Updating Waver", text, { kind: "info", ms: 600000 });
     updToast.sub.textContent = text;
@@ -139,7 +139,7 @@ function commands() {
     ["Import videos", "upload", () => api("import_dialog").then(loadLibrary), "import add files"],
     ["Open clips folder", "folder", () => api("show_in_folder"), "explorer folder"],
     ["Export diagnostics", "info", () => api("diagnostics").then((p) => toast("Diagnostics saved", p)), "logs help bug"],
-    ["Check for updates", "refresh", () => api("check_update").then((u) => toast(u.available ? `Waver ${u.latest || ""} is available` : "You're up to date", u.message || "")), "update"],
+    ["Check for updates", "refresh", () => api("check_update").then((u) => toast(u.available ? `Waver ${u.latest || ""} is available` : "You're up to date", "")), "update"],
     ["Test my recording", "record", () => recordingDoctor(), "recording doctor test check capture broken black audio"],
     ["Check Waver's health", "shield", () => showHealth(), "health repair missing ffmpeg diagnostics"],
     ["Use recommended settings for this PC", "zap", () => api("smart_setup", { apply: true }).then(() => { loadState(); toast("Recommended settings applied"); }).catch(errorToast), "auto smart setup optimise quality"],
@@ -239,11 +239,35 @@ async function loadLibrary(fresh) {
   S.fresh = new Set(fresh || []);
   bus.emit("library", S.lib);
 }
+/* Live audio meters: levels arrive about 30 times a second while a meter is on screen; the bars rise at once and
+   fall smoothly, drawn on a dBFS scale (-60 dBFS empty, 0 dBFS full). Nothing runs when no meter is visible. */
+const Meters = { target: {}, shown: {}, at: 0, raf: 0, last: 0, beat: 0 };
+const meterPos = (v) => (v > 0 ? clamp((20 * Math.log10(v) + 60) / 60, 0, 1) : 0);
+function meterTick(now) {
+  Meters.raf = 0;
+  const els = document.querySelectorAll("[data-meter]");
+  if (!els.length || document.hidden) { Meters.last = 0; return; }
+  const dt = Meters.last ? Math.min(0.1, (now - Meters.last) / 1000) : 0;
+  Meters.last = now;
+  const fresh = now - Meters.at < 400;
+  for (const el of els) {
+    const id = el.dataset.meter, tgt = fresh ? meterPos(Meters.target[id] || 0) : 0;
+    let v = Meters.shown[id] || 0;
+    v = tgt > v ? v + (tgt - v) * Math.min(1, dt * 35) : Math.max(tgt, v - dt * 0.8);
+    Meters.shown[id] = v;
+    el.style.width = `${(v * 100).toFixed(1)}%`;
+  }
+  if (now - Meters.beat > 2000) { Meters.beat = now; api("meters").catch(() => {}); }
+  Meters.raf = requestAnimationFrame(meterTick);
+}
+function startMeters() { if (!Meters.raf && !document.hidden) Meters.raf = requestAnimationFrame(meterTick); }
+document.addEventListener("visibilitychange", startMeters);
 function connect() {
   const es = new EventSource(BASE + "events");
   es.onmessage = (e) => {
     const { event, data } = JSON.parse(e.data);
-    if (event === "status") { S.status = data; renderPill(); bus.emit("status", data); }
+    if (event === "levels") { Object.assign(Meters.target, data); Meters.at = performance.now(); startMeters(); }
+    else if (event === "status") { S.status = data; renderPill(); bus.emit("status", data); startMeters(); }
     else if (event === "state") loadState();
     else if (event === "library") loadLibrary();
     else if (event === "saving") { if (!(data.fill > 0.5)) $("#rec-pill-text").textContent = "Saving"; savingToast(data); }
@@ -254,7 +278,7 @@ function connect() {
     else if (event === "recording_saved") { loadLibrary(data.entries.map((x) => x.id)); toast("Recording saved", `${data.entries.length} video${data.entries.length > 1 ? "s" : ""} in Recordings`, { thumb: `${BASE}thumb/${data.entries[0].id}.jpg?t=${Date.now()}`, actions: [{ label: "Open", primary: true, run: () => openEditor(data.entries[0].id) }] }); }
     else if (event === "export") bus.emit("export", data);
     else if (event === "window") bus.emit("window", data);
-    else if (event === "update") { S.state.update = data; if (data.ready || !S.state.app.installed) toast(`Waver ${data.latest || ""} is ready`, data.message, { kind: "info", ms: 12000, actions: [{ label: "Restart to update", primary: true, run: () => startUpdate().catch(errorToast) }] }); }
+    else if (event === "update") { S.state.update = data; if (data.ready || !S.state.app.installed) toast(`Waver ${data.latest || ""} is ready`, "", { kind: "info", ms: 12000, actions: [{ label: "Restart to update", primary: true, run: () => startUpdate().catch(errorToast) }] }); }
     else if (event === "update_progress") updateProgress(data);
     else if (event === "notify") { S.notes.push({ ...data, seen: false }); renderBell(); toast(data.title, data.text, { kind: data.kind === "error" ? "error" : "info" }); }
     else if (event === "health") { const now = Date.now(); if (!S.lastHealth || now - S.lastHealth > 15000) { S.lastHealth = now; toast("Recording problem", data.text, { kind: "error", ms: 8000 }); } }

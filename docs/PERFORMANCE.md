@@ -18,6 +18,15 @@ Measured on 2026-12-03 in the development container. This is a 2-core Linux VM w
 | Full release workflow | 3 to 3.5 minutes per build (builds 2.1.2 and 2.1.3), including two self-tests, the doctor, and an install/uninstall round trip |
 | Update download | 2.3 s for v2.1.1 from the development container (fast connection; home speeds will differ) |
 
+## Opening a clip in the editor (measured)
+A real 2-minute 1080p60 Waver clip with 3 audio tracks, on the 2-core Linux test machine, first open (nothing cached):
+
+| | Before | Now |
+|---|---|---|
+| Audio tracks + waveforms | 5.0 s (6 reads of the file) | 1.2 s (1 read) |
+| Filmstrip | 10.8 s, before the editor showed | 3.7 s, in the background (keyframes only) |
+| Editor usable after | 15.8 s | 1.2 s |
+
 ## Where the numbers come from
 The Performance page only shows measured values:
 - **Recording FPS, encoder speed, dropped and repeated frames** come from FFmpeg's `-progress` output for each source.

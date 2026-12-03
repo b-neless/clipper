@@ -71,7 +71,7 @@ function homeStatus() {
   else if (live && st.filling) { title = `Saving a ${fmtLen(st.filling.seconds)} clip`; state = `${fmtDur(st.filling.left)} left to record`; }
   else if (live) {
     title = buf >= len - 0.5 || st.clip_fill ? `Ready to clip ${fmtLen(len)}` : `${fmtDur(buf)} of ${fmtLen(len)} recorded`;
-    state = (game ? `Playing ${game}` : "Replay buffer on") + (buf < len - 0.5 && st.clip_fill ? `. ${fmtDur(buf)} recorded so far; a clip now records the rest after you press` : "");
+    state = game ? `Playing ${game}` : "Replay buffer on";
   }
   else if (!st.recording && (st.sources || []).some((x) => x.state === "starting")) { title = "Applying your changes"; state = "Restarting capture"; }
   else if (st.recording) { title = "Starting capture"; state = (st.sources || []).find((x) => x.detail)?.detail || "Opening sources"; }
@@ -96,7 +96,7 @@ function homeStatus() {
   }
   put($("#home-sources"), [...liveSources().map(([x, cls, txt]) => h("div", { class: "row-link", style: { cursor: "default" } }, h("span", { class: "ic", html: icon(x.kind === "screen" ? "monitor" : "window"), style: { width: "18px", color: "var(--dim)" } }),
     h("span", { class: "t" }, h("b", {}, x.label), h("span", {}, x.health?.fps ? `${Math.round(x.health.fps)} FPS, ${x.health.encoder}` : x.detail || "")), h("span", { class: "rec-state " + cls }, txt))),
-    ...(st.tracks || []).map((t, i) => h("div", { class: "barrow", style: { gridTemplateColumns: "90px 1fr", "--c": trackColor(t.name, i), padding: "4px 6px" } }, h("span", {}, t.name), h("div", { class: "track" }, h("i", { style: { width: `${Math.round(Math.min(1, t.level * 1.6) * 100)}%` } }))))]);
+    ...(st.tracks || []).map((t, i) => h("div", { class: "barrow", style: { gridTemplateColumns: "90px 1fr", "--c": trackColor(t.name, i), padding: "4px 6px" } }, h("span", {}, t.name), h("div", { class: "track" }, h("i", { "data-meter": t.id, style: { width: `${((Meters.shown[t.id] || 0) * 100).toFixed(1)}%` } }))))]);
   const notes = S.notes.slice(-4).reverse();
   put($("#home-notes"), notes.length ? notes.map((n) => h("div", { class: "note-item " + (n.kind || "") }, h("span", { class: "bar" }), h("div", {}, h("b", {}, n.title), h("span", {}, n.text)))) : h("div", { class: "hint" }, "Nothing new. Warnings about recording show up here."));
 }
@@ -112,11 +112,7 @@ function renderCapture() {
   if (st.platform !== "windows") notes.push(h("div", { class: "note info" }, h("span", {}, h("b", {}, "Preview mode. "), "This isn't Windows, so Waver records test pictures and tones instead of your screen.")));
   if (!st.ffmpeg.found) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Waver's video engine is missing. "), st.app.installed ? "Repair Waver to put it back. Your clips and settings stay." : "This developer copy needs ffmpeg on PATH."), st.app.installed ? h("button", { class: "btn", onclick: () => api("repair").catch(errorToast) }, "Repair Waver") : null));
   else if (!st.ffmpeg.windows) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Recording single windows isn't available in this copy's video engine. "), "Screens work. ", st.app.installed ? "Repair Waver to restore it." : "Use FFmpeg 8.1 or newer."), st.app.installed ? h("button", { class: "btn", onclick: () => api("repair").catch(errorToast) }, "Repair Waver") : null));
-  const cpuResize = (S.status?.sources || []).find((x) => x.health?.resize === "cpu" && x.health?.gpu_encoder);
-  if (cpuResize) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Resizing is slowing your games down. "), `${cpuResize.label} is resized to ${s.resolution}p on the processor, because this PC's graphics card couldn't do it. Every frame is copied off the graphics card and back, which can cause stutter. Recording at your screen's own resolution avoids it.`),
-    h("button", { class: "btn", onclick: () => saveSettings({ resolution: "native" }) }, "Record at full resolution")));
-  if (st.screens.some((x) => x.compat)) notes.push(h("div", { class: "note info" }, h("span", {}, h("b", {}, "Compatibility capture is on. "), "Windows wouldn't give Waver the graphics card for screen capture, so screens are recorded a slower way that uses more CPU. Updating your graphics driver usually fixes this; Remote Desktop and virtual machines always use it.")));
-  if (!st.per_app_audio) notes.push(h("div", { class: "note" }, h("span", {}, h("b", {}, "Separate Discord audio needs Windows 10 version 2004 or newer. "), "Game and voice chat share one track here.")));
+  if (!st.per_app_audio) notes.push(h("div", { class: "note" }, h("span", {}, "Separate Discord audio needs Windows 10 version 2004 or newer.")));
   const screens = st.screens.length ? st.screens : s.screens.map((i) => ({ index: i, label: `Screen ${i + 1}` }));
   const track = (id, name, desc, key, extra, i) => {
     const on = key ? s[key] : true;
@@ -176,7 +172,7 @@ function renderCapture() {
   captureTimer = setInterval(() => { if (!isPage("capture")) return clearInterval(captureTimer); $$(".screen .shot img").forEach((img) => { img.src = `${BASE}live/screen/${img.closest("[data-screen]").dataset.screen}.jpg?t=${Date.now()}`; }); }, 4000);
 }
 function captureLive() {
-  for (const t of S.status?.tracks || []) { const m = $(`[data-meter="${CSS.escape(t.id)}"]`); if (m) m.style.width = `${Math.round(Math.min(1, t.level * 1.6) * 100)}%`; }
+  startMeters();
   const map = Object.fromEntries(liveSources().map(([x, cls, txt]) => [x.id, [cls, txt]]));
   $$("[data-state]").forEach((el) => { const [cls, txt] = map[el.dataset.state] || ["", ""]; el.className = "rec-state " + cls; el.textContent = txt; });
 }
@@ -335,7 +331,7 @@ function renderSettings(arg) {
       row("clips", "clip_seconds", "Clip length", "How far back the clip key goes", segc(c.clip_lengths.filter((v) => v <= 300).map((v) => [v, fmtLen(v)]), s.clip_seconds, (v) => saveSettings({ clip_seconds: v })),
         h("input", { type: "number", min: 5, max: 1800, value: s.clip_seconds, style: { width: "80px" }, "aria-label": "Custom clip length", onchange: (e) => saveSettings({ clip_seconds: +e.target.value }) }), h("span", { class: "hint" }, "seconds")),
       row("clips", "clip_long_seconds", "Long clip length", "For the long clip key", segc([[60, "1m"], [120, "2m"], [180, "3m"], [300, "5m"], [600, "10m"]], s.clip_long_seconds, (v) => saveSettings({ clip_long_seconds: v }))),
-      row("clips", "clip_fill", "Always save the full length", "If Waver has been recording for less than your clip length (it just started, or capture restarted), it keeps recording after you press the key until the clip is the full length. Off: saves what's there straight away.", sw(s.clip_fill, (v) => saveSettings({ clip_fill: v }), { label: "Always save the full length" })),
+      row("clips", "clip_fill", "Always save the full length", "", sw(s.clip_fill, (v) => saveSettings({ clip_fill: v }), { label: "Always save the full length" })),
       row("clips", "post_roll", "Keep recording after the key", "Adds the next few seconds to the clip, for when you press it early", segc([[0, "Off"], [3, "3s"], [5, "5s"], [10, "10s"]], s.post_roll, (v) => saveSettings({ post_roll: v }))),
       row("clips", "record_mode", "Full recordings", "Record whole game sessions automatically, or only with the record key", segc([["manual", "When I press record"], ["sessions", "Every game session"]], s.record_mode, (v) => saveSettings({ record_mode: v }))),
       row("clips", "buffer_mode", "Replay buffer", null, segc([["always", "Always on"], ["games", "Only while playing"]], s.buffer_mode, (v) => saveSettings({ buffer_mode: v }))),
@@ -389,7 +385,7 @@ function renderSettings(arg) {
       row("updates", "auto_update", "Update automatically", st.app.installed ? "Waver downloads new versions in the background and installs them when you restart it or next open it. Never during a recording." : `New changes pushed to GitHub (${u.repo}) install the next time Waver opens`, sw(s.auto_update, (v) => saveSettings({ auto_update: v })),
         h("button", { class: "btn", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Checking..."; S.state.update = await api("check_update").catch(errorToast) || S.state.update; renderSettings(); } }, "Check now"),
         u.available ? (() => { const label = u.ready || !st.app.installed ? "Restart to update" : "Download and update"; return h("button", { class: "btn primary", "data-update-btn": "", "data-label": label, disabled: !!S.updating, onclick: startUpdate }, S.updating ? "Updating..." : label); })() : null,
-        h("div", { class: "hint", style: { width: "100%" } }, u.dev ? "This folder is a developer copy (git), so it doesn't update itself. Use git pull." : u.error ? u.error : u.available ? `New version ${u.latest || ""}: ${u.message || ""}${u.ready ? " (downloaded and verified)" : ""}` : u.latest ? `You're on the newest version (${u.current}).` : "")),
+        h("div", { class: "hint", style: { width: "100%" } }, u.dev ? "This folder is a developer copy (git), so it doesn't update itself. Use git pull." : u.error ? u.error : u.available ? `New version ${u.latest || ""}` : u.latest ? `You're on the newest version (${u.current}).` : "")),
       st.app.installed ? row("updates", "repair", "Repair Waver", "Downloads Waver again and reinstalls it over itself. Your clips, edits and settings stay.", h("button", { class: "btn", onclick: async () => { if (await confirmBox("Repair Waver?", "Waver closes, reinstalls itself and opens again. This takes about a minute.", "Repair")) api("repair").then(() => toast("Repairing", "Waver will close and reopen.")).catch(errorToast); } }, "Repair")) : null),
     group("about",
       row("about", "version", "Waver", st.app.installed ? `Installed build ${st.app.build}${st.app.commit ? ` (${st.app.commit})` : ""}` : "Running from source", h("span", { class: "mono" }, st.app.version)),

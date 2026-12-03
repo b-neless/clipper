@@ -41,6 +41,7 @@ class Library:
         self.ff = ff
         self.on_change = on_change or (lambda: None)
         self._lock = threading.RLock()
+        self._strip_locks = {}
         self.set_root(root)
 
     # ------------------------------------------------------------- storage
@@ -463,6 +464,7 @@ class Library:
         cache = self.cache_dir(eid)
         names = entry.get("tracks") or []
         tracks = []
+        self._prepare_audio(src, info, cache)  # every track and its waveform in one pass over the file
         for a in info.get("audio", []):
             i = a["index"]
             audio_file = cache / f"a{i}.m4a"
@@ -478,16 +480,68 @@ class Library:
             tracks.append({"index": i, "name": (names[i] if i < len(names) else "") or a["title"] or f"Track {i + 1}",
                            "file": audio_file.name, "peaks": self._peaks(src, i, dur, cache)})
         strip = cache / "strip.jpg"
-        frames = int(min(80, max(8, dur / 1.5)))
-        if not strip.exists():
-            run([self.ff.path, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vf",
-                 f"fps={frames}/{dur:.3f},scale=-2:72,tile={frames}x1", "-frames:v", "1", "-q:v", "5", str(strip)],
-                timeout=300)
+        frames = self._strip_frames(dur)
+        # The filmstrip is made separately (editor_strip) so the editor opens without waiting for it.
         return {"id": eid, "title": entry["title"], "game": entry["game"], "duration": dur,
                 "width": info.get("width"), "height": info.get("height"), "fps": info.get("fps") or 60,
                 "codec": info.get("codec"), "tracks": tracks, "markers": entry.get("markers", []),
                 "strip": "strip.jpg" if strip.exists() else None, "strip_frames": frames,
                 "project": self.project_load(eid)}
+
+    def _prepare_audio(self, src, info, cache):
+        """Extract every audio track the editor needs plus raw samples for its waveform, reading the clip once.
+
+        (One FFmpeg run per track and another per waveform used to read a 2-minute clip six times.)
+        """
+        need = [a for a in info.get("audio", [])
+                if not (cache / f"a{a['index']}.m4a").exists() or not (cache / f"peaks{a['index']}.json").exists()]
+        if not need:
+            return
+        cmd = [self.ff.path, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src)]
+        for a in need:
+            i = a["index"]
+            late = abs(a.get("start", 0) - info.get("start", 0)) > 0.05
+            cmd += ["-map", f"0:a:{i}", "-vn"]
+            cmd += (["-af", "aresample=async=1:first_pts=0", "-c:a", "aac", "-b:a", "192k"] if late else ["-c:a", "copy"])
+            cmd += [str(cache / f"a{i}.part.m4a")]
+            cmd += ["-map", f"0:a:{i}", "-vn", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "4000",
+                    "-f", "s16le", str(cache / f"peaks{i}.raw")]
+        r = run(cmd, timeout=600)
+        for a in need:
+            i = a["index"]
+            part, raw = cache / f"a{i}.part.m4a", cache / f"peaks{i}.raw"
+            if r.returncode == 0 and part.exists() and part.stat().st_size > 0:
+                part.replace(cache / f"a{i}.m4a")
+                if raw.exists():
+                    (cache / f"peaks{i}.json").write_text(json.dumps(self._peaks_from(raw.read_bytes())))
+            part.unlink(missing_ok=True)
+            raw.unlink(missing_ok=True)
+        # Anything that failed here (an odd audio codec) falls back to the per-track path below.
+
+    @staticmethod
+    def _strip_frames(dur):
+        return int(min(80, max(8, dur / 1.5)))
+
+    def editor_strip(self, eid):
+        """The timeline filmstrip. Decodes keyframes only (Waver clips have one every second), not every frame."""
+        cache = self.cache_dir(eid)
+        strip = cache / "strip.jpg"
+        lock = self._strip_locks.setdefault(eid, threading.Lock())
+        with lock:
+            if strip.exists():
+                return strip.name
+            src = self.path(eid)
+            info = self.ff.probe(src)
+            dur = min(info.get("duration") or 1, info.get("video_end") or 1e9)
+            frames = self._strip_frames(dur)
+            # tpad repeats the last frame so the strip reaches the end (keyframes-only input can stop a bit early)
+            vf = f"tpad=stop_mode=clone:stop_duration=3,fps={frames}/{dur:.3f},scale=-2:72,tile={frames}x1"
+            r = run([self.ff.path, "-hide_banner", "-loglevel", "error", "-y", "-skip_frame", "nokey", "-i", str(src),
+                     "-an", "-vf", vf, "-frames:v", "1", "-q:v", "5", str(strip)], timeout=300)
+            if r.returncode != 0 or not strip.exists():
+                run([self.ff.path, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-an", "-vf", vf,
+                     "-frames:v", "1", "-q:v", "5", str(strip)], timeout=300)
+            return strip.name if strip.exists() else None
 
     def _peaks(self, src, index, dur, cache, per_second=100):
         f = cache / f"peaks{index}.json"
@@ -495,13 +549,17 @@ class Library:
             return json.loads(f.read_text())
         r = run([self.ff.path, "-hide_banner", "-loglevel", "error", "-i", str(src), "-map", f"0:a:{index}",
                  "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "4000", "-f", "s16le", "-"], timeout=300)
-        samples = array.array("h", r.stdout[: len(r.stdout) // 2 * 2])
+        peaks = self._peaks_from(r.stdout, per_second)
+        f.write_text(json.dumps(peaks))
+        return peaks
+
+    @staticmethod
+    def _peaks_from(raw, per_second=100):
+        samples = array.array("h", raw[: len(raw) // 2 * 2])
         step = max(1, 4000 // per_second)
         peaks = []
         for i in range(0, len(samples), step):
             chunk = samples[i:i + step]
             peaks.append(round(max(max(chunk), -min(chunk)) / 32768, 3))
         top = max(max(peaks, default=0), 0.25)
-        peaks = [round(min(1.0, p / top), 3) for p in peaks]
-        f.write_text(json.dumps(peaks))
-        return peaks
+        return [round(min(1.0, p / top), 3) for p in peaks]

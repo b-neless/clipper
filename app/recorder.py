@@ -670,10 +670,7 @@ class Recorder:
             if from_step != self.cpu_step or self.cpu_step >= len(CPU_PRESETS) - 1:
                 return from_step < self.cpu_step
             self.cpu_step += 1
-        self.app.notify("info", "Lighter CPU recording",
-                        f"The processor couldn't record fast enough, so Waver switched to a lighter encoding setting "
-                        f"({CPU_PRESETS[self.cpu_step]}). The picture is a little softer at the same file size. "
-                        "A GPU encoder or a lower resolution avoids this.")
+        log.info("CPU encoding stepped down to %s", CPU_PRESETS[self.cpu_step])
         return True
 
     def screen_size(self, index):
@@ -697,9 +694,7 @@ class Recorder:
             if sc["index"] == spec.index:
                 sc["compat"] = True
         log.warning("%s: Desktop Duplication unavailable (%s); using GDI capture", spec.label, detail)
-        self.app.notify("warning", f"{spec.label}: compatibility capture",
-                        "Windows wouldn't give Waver the graphics card for screen capture, so it's using a slower method that "
-                        "always works. Updating the graphics driver usually fixes this.")
+        self.app.notify("warning", f"{spec.label}: slower capture", "Update your graphics driver to fix this.")
 
     def encoder_failed(self, enc, detail):
         """A GPU encoder wouldn't start: record with the next working one and tell the user (never silently)."""

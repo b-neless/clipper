@@ -61,8 +61,22 @@ class App:
         self.api = Api(self)
         self.pulse = None           # optional in-game notification window (main.py)
         self.tray = None            # system tray icon, when available (main.py)
+        self.meters_until = 0.0     # live levels are sent until then (the UI renews it while a meter shows)
+        threading.Thread(target=self._meter_loop, daemon=True, name="meters").start()
 
     # ----------------------------------------------------------- lifecycle
+    def _meter_loop(self):
+        """Live audio levels about 30 times a second, only while a meter is on screen (the UI keeps asking)."""
+        while True:
+            if time.time() < self.meters_until and self.recorder.audio_sources:
+                try:
+                    self.emit("levels", {a.id: round(a.meter(), 4) for a in list(self.recorder.audio_sources)})
+                except Exception:
+                    pass
+                time.sleep(1 / 30)
+            else:
+                time.sleep(0.3)
+
     def boot(self):
         """Slow start-up work, done after the window is already showing."""
         try:
@@ -182,9 +196,7 @@ class App:
             except Exception as e:
                 log.warning("update failed: %s", e)
                 self.emit("update_progress", {"stage": "error", "error": str(e)})
-                self.notify("error", "The update didn't download",
-                            f"{e}. Check your internet connection and try again, or download Waver-Setup.exe "
-                            "from the Waver releases page.")
+                self.notify("error", "The update didn't download", "Check your internet connection and try again.")
             finally:
                 self._updating = False
 
@@ -738,6 +750,14 @@ class Api:
     # ------------------------------------------------------------ editor
     def editor_load(self, id):
         return self.app.library.editor_assets(id)
+
+    def editor_strip(self, id):
+        return self.app.library.editor_strip(id)
+
+    def meters(self):
+        """A meter is visible: keep sending live levels for a few more seconds."""
+        self.app.meters_until = time.time() + 4
+        return True
 
     def project_save(self, id, data):
         self.app.library.project_save(id, data)
