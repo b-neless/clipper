@@ -1,0 +1,3 @@
+# Installed automatically the first time Clipper starts.
+pywebview>=5.0
+pyaudiowpatch>=0.2.12; sys_platform == "win32"
