@@ -22,7 +22,7 @@ Every item has one status:
 | FFmpeg download pinned and SHA-256 checked at build time | Tested (runner) | `packaging/get-ffmpeg.ps1` fails the build on a hash mismatch |
 | Waver logo as app, taskbar, tray, installer and window icon | Functional | Built into the exe and installer; window/taskbar icon on a real desktop not yet seen |
 | Closing older running copies (Waver or Clipper, any version) on launch | Functional | Second launch closed the first in preview; the process scan and kill paths are Windows code that hasn't run on a real desktop |
-| Update from a running Waver (installer closes only the install folder's programs; progress; serialised downloads) | Functional | Bug found from a real user's log (the installer closed itself). Runner result: see the update-test annotation of build 2.1.7 or later |
+| Update from a running Waver (installer closes only the install folder's programs; progress; serialised downloads) | Tested (runner) | Bug found from a real user's log (the installer closed itself). Build 2.1.7: the installed Waver started the new installer while running and the install finished |
 | Updates from GitHub releases with SHA-256 check | Functional | Downloaded and verified v2.1.1 from the real release; the silent install-and-relaunch step hasn't run on a real PC |
 | Repair Waver | Functional | Same path as updates with `force` |
 | Self-test (`Waver.exe --self-test`) | Tested (runner) | Runs on every build |

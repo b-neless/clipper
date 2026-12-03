@@ -20,11 +20,12 @@ All tests run in **preview mode**. On any OS other than Windows, Waver records F
 
 Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/<sha>/check-runs`, then `gh api repos/b-neless/clipper/check-runs/<id>/annotations`.
 
-### What the runner has shown (builds 2.1.1 to 2.1.5)
+### What the runner has shown (builds 2.1.1 to 2.1.7)
 - Packaged and installed self-tests pass: every module, FFmpeg n8.1, both capture filters present, libx264, test encode, probe and decode.
 - The installer installs to `%LOCALAPPDATA%\Programs\Waver`, creates the Start menu entry and uninstalls cleanly.
 - Recording Doctor: *Game & PC* audio opens with WASAPI process loopback; Discord reports "isn't running"; Mic reports "No device found"; encoders found: x264. Screen 1 fails with the plain-language "Windows wouldn't let Waver use the graphics card" message, which is the expected result on a machine without a GPU. Build 2.1.4 adds compatibility capture for exactly this case.
 - Build 2.1.4 (compatibility capture): Desktop Duplication failed, Waver switched Screen 1 to GDI, and the doctor recorded **960×720 at 27 FPS with all three audio tracks** (Game & PC with real signal, Discord and Mic as silent tracks). This was the first real screen recording on Windows. Encoder speed showed 0.81×, which turned out to be FFmpeg's since-start average dragged down by start-up lag; later builds measure speed over the last few seconds.
+- Build 2.1.7: **update test passed** (a running installed Waver started the installer, which closed Waver and finished). Doctor: "Recording ready", 1.00× encoder speed, with the new per-run buffer folders.
 - Build 2.1.5: Recording Doctor says **"Recording ready"**. Screen 1 via GDI at 960×720, 29 FPS, encoder speed 1.00× (measured over the last few seconds), 0 dropped frames, x264 veryfast (no step-down needed), all three audio tracks present.
 
 ## Preview results (2026-12-03, Linux container)
