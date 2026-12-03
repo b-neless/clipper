@@ -55,7 +55,13 @@ try:
             if not pg.query_selector(".onb"): break
         if pg.query_selector(".onb"):
             pg.click(".onb .foot .btn.primary"); time.sleep(0.6)
-        print("onboarded:", pg.evaluate("S.state.settings.ui.onbed"))
+        print("onboarded:", pg.evaluate("S.state.settings.ui.onboarded"))
+        # onboarding ends with "Test my recording" (Recording Doctor)
+        wait_js(pg, "document.querySelector('.modal h3') && !/Testing/.test(document.querySelector('.modal h3').textContent)", 90)
+        time.sleep(0.5)
+        shot(pg, "recording_doctor")
+        print("doctor:", pg.inner_text(".modal h3"), "|", pg.evaluate("S.doctor && S.doctor.steps.map(s => s.status + ':' + s.name).join(', ')"))
+        pg.click(".modal .btn.primary"); time.sleep(0.5)
         time.sleep(1)
         shot(pg, "home_empty")
         wait_js(pg, "S.status && S.status.recording && S.status.sources.every(s => s.state === 'recording')", 30)

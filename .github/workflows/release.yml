@@ -77,7 +77,28 @@ jobs:
           $r.results | ForEach-Object { "{0,-45} {1}  {2}" -f $_.name, ($(if ($_.ok) { 'ok' } else { 'FAILED' })), $_.detail }
           if (-not $r.ok) {
             "::error title=Self-test failed::" + (($r.results | Where-Object { -not $_.ok } | ForEach-Object { "$($_.name): $($_.detail)" }) -join '%0A'); exit 1 }
-          Remove-Item -Recurse dist/Waver/ffmpeg
+          "::notice title=Self-test passed::" + (($r.results | ForEach-Object { "$($_.name): $($_.detail)" }) -join '%0A')
+
+      - name: Recording Doctor on the Windows runner (informational, the runner has no GPU or speakers)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/Waver/Waver.exe -ArgumentList '--doctor', "$PWD\doctor.json" -PassThru
+          if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force; "::warning title=Recording Doctor timed out::" }
+          if (Test-Path doctor.json) {
+            $d = Get-Content doctor.json -Raw | ConvertFrom-Json
+            $lines = @("$($d.title) (stage: $($d.stage)) $($d.error)") + ($d.steps | ForEach-Object { "$($_.status): $($_.name): $($_.detail)" })
+            $lines += "sources: " + ($d.sources | ConvertTo-Json -Compress -Depth 4)
+            $lines += "encoders: " + ($d.ffmpeg.encoders | ConvertTo-Json -Compress -Depth 4)
+            $lines += "hardware: " + ($d.hardware | ConvertTo-Json -Compress -Depth 4)
+            "::notice title=Recording Doctor on the runner::" + ($lines -join '%0A')
+          } else { "::warning title=Recording Doctor wrote no report::" }
+          $log = "$env:APPDATA\Waver\waver.log"
+          if (Test-Path $log) { "::notice title=waver.log (last lines)::" + ((Get-Content $log -Tail 45 | ForEach-Object { $_.Replace('%', '%25') }) -join '%0A') }
+
+      - name: Take FFmpeg back out of the build folder (the installer adds it)
+        shell: pwsh
+        run: Remove-Item -Recurse dist/Waver/ffmpeg
 
       - name: Build the installer
         shell: pwsh
@@ -113,8 +134,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          $msg = (git log -1 --pretty=%B).Trim()
-          $notes = "$msg`n`nDownload **Waver-Setup.exe**, open it, and Waver installs and opens. Everything it needs (including FFmpeg) is included.`nInstalled copies update themselves.`n`nSHA-256: $(Get-Content dist-installer/Waver-Setup.exe.sha256)"
+          $subject = (git log -1 --pretty=%s)
+          $body = ((git log -1 --pretty=%b) | Where-Object { $_ -notmatch '^(Co-Authored-By|Claude-Session):' }) -join "`n"
+          $notes = "$subject`n`n$($body.Trim())`n`nDownload **Waver-Setup.exe**, open it, and Waver installs and opens. Everything it needs (including FFmpeg) is included.`nInstalled copies update themselves.`n`nSHA-256: $(Get-Content dist-installer/Waver-Setup.exe.sha256)"
           gh release create "v$v" dist-installer/Waver-Setup.exe dist-installer/Waver-Setup.exe.sha256 --title "Waver $v" --notes "$notes" --target $env:GITHUB_SHA
 
       - name: Keep the build files for 14 days
@@ -126,6 +148,7 @@ jobs:
             dist-installer/
             selftest.json
             installed.json
+            doctor.json
             pyinstaller.log
             build/waver/warn-waver.txt
           retention-days: 14

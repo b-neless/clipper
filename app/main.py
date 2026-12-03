@@ -342,12 +342,43 @@ def _make_pulse(webview, app, url):
         log.exception("pulse overlay")
 
 
+def _headless_doctor(argv):
+    """Boot the real app without a window, run Recording Doctor, write the report as JSON."""
+    out = Path(argv[0]) if argv else data_dir() / "doctor.json"
+    report = {"ok": False, "stage": "start"}
+    app = None
+    try:
+        app = App()
+        report["stage"] = "boot"
+        app.boot()
+        report["stage"] = "doctor"
+        report.update(app.recording_doctor())
+        report["hardware"] = app.settings["smart_setup"].get("hardware")
+        report["recommended"] = app.settings["smart_setup"].get("recommended")
+        report["ffmpeg"] = app.ff.info()
+        report["sources"] = app.recorder.status()["sources"]
+        report["stage"] = "done"
+    except Exception as e:
+        log.exception("headless doctor")
+        report["error"] = f"{e.__class__.__name__}: {e}"
+    finally:
+        if app:
+            try:
+                app.shutdown()
+            except Exception:
+                log.exception("shutdown")
+    out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    return 0 if report.get("ok") else 1
+
+
 def run():
     setup_logging()
     log.info("starting Waver %s from %s (Python %s%s)", VERSION, APP_DIR, sys.version.split()[0], ", installed" if FROZEN else "")
     if "--self-test" in sys.argv:  # used by the release build to prove the packaged app works
         from .selftest import main as self_test
         return self_test(sys.argv[sys.argv.index("--self-test") + 1:])
+    if "--doctor" in sys.argv:  # headless Recording Doctor (used by the release build on a Windows runner)
+        return _headless_doctor(sys.argv[sys.argv.index("--doctor") + 1:])
     if updater.startup_install():  # a verified newer version is waiting: install it, it reopens Waver
         return 0
     try:  # opening Waver replaces any copy that's already running, old versions included

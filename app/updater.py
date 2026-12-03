@@ -155,7 +155,8 @@ def latest_release():
     if not setup or not digest:
         raise ValueError("The newest release has no installer yet")
     return {"tag": rel["tag_name"], "build": _build_of(rel["tag_name"]), "version": rel["tag_name"].lstrip("v"),
-            "message": (rel.get("name") or rel["tag_name"])[:120], "notes": (rel.get("body") or "")[:2000],
+            "message": next((l.strip() for l in (rel.get("body") or "").splitlines() if l.strip()), rel.get("name") or rel["tag_name"])[:120],
+            "notes": (rel.get("body") or "")[:2000],
             "url": setup["browser_download_url"], "size": setup.get("size", 0), "sha_url": digest["browser_download_url"]}
 
 
