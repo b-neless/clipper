@@ -137,10 +137,10 @@ class FFmpeg:
         return key
 
     # ------------------------------------------------------------- helpers
-    def grab_frame(self, lavfi_source, out_path, height=270, hw=True, timeout=12):
+    def grab_frame(self, source, out_path, height=270, hw=True, timeout=12):
         """Save one frame of a capture source as an image. Returns the source's (width, height) or None."""
         vf = ("hwdownload,format=bgra," if hw else "") + (f"scale=-2:{height}" if height else "format=rgb24")
-        cmd = [self.path, "-hide_banner", "-loglevel", "info", "-y", "-f", "lavfi", "-i", lavfi_source,
+        cmd = [self.path, "-hide_banner", "-loglevel", "info", "-y", *input_args(source),
                "-frames:v", "1", "-vf", vf, "-q:v", "3", str(out_path)]
         try:
             r = run(cmd, timeout=timeout)
@@ -148,7 +148,7 @@ class FFmpeg:
             return None
         err = r.stderr.decode(errors="ignore")
         if r.returncode != 0 or not Path(out_path).exists():
-            log.info("grab failed for %s: %s", lavfi_source, err[-300:])
+            log.info("grab failed for %s: %s", source, err[-300:])
             return None
         m = re.search(r"Input #0.*?Video: .*?(\d{2,5})x(\d{2,5})", err, re.S)
         return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
@@ -198,6 +198,23 @@ class FFmpeg:
         if need_video and not info.get("video"):
             return False
         return info.get("duration", 0) >= min_duration or not need_video
+
+
+def lavfi(src):
+    return ["-f", "lavfi", "-i", src]
+
+
+def input_args(source):
+    """A capture source is either a lavfi string or a ready-made list of FFmpeg input options."""
+    return list(source) if isinstance(source, (list, tuple)) else lavfi(source)
+
+
+def gdi_source(rect, fps):
+    """Compatibility capture of one monitor with GDI: slower, but works without GPU access
+    (hybrid laptops where Desktop Duplication fails, Remote Desktop, virtual machines)."""
+    w, h = rect["w"] // 2 * 2, rect["h"] // 2 * 2
+    return ["-f", "gdigrab", "-framerate", str(fps), "-draw_mouse", "1", "-offset_x", str(rect["x"]),
+            "-offset_y", str(rect["y"]), "-video_size", f"{w}x{h}", "-i", "desktop"]
 
 
 def screen_source(index, fps):

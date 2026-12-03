@@ -348,6 +348,7 @@ def _headless_doctor(argv):
     report = {"ok": False, "stage": "start"}
     app = None
     try:
+        win32.dpi_aware()
         app = App()
         report["stage"] = "boot"
         app.boot()
@@ -387,6 +388,7 @@ def run():
     except Exception:
         log.exception("couldn't close the running copy")
     win32.set_app_id()
+    win32.dpi_aware()
     app = App()
     server = Server(app, RES_DIR / "ui")
     app.server = server

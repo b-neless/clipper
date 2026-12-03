@@ -42,10 +42,13 @@ ENCODER_FAILURE = re.compile(r"OpenEncodeSession|nvenc|NVENC|Cannot load nvcuda|
                              r"amf|AMF|qsv|QSV|MFX|Error while opening encoder|Could not open encoder|InitializeEncoder", re.S)
 
 
+NO_GPU_CAPTURE = re.compile(r"D3D11VA device|DXGI.*fail|fail.*DXGI|DuplicateOutput|Failed to create.*D3D11", re.I)
+
+
 def explain_ffmpeg_error(text, encoder=""):
     """Turn FFmpeg's log into one sentence a player can act on."""
     t = text or ""
-    if "D3D11VA device" in t or "DXGI" in t and "fail" in t.lower():
+    if NO_GPU_CAPTURE.search(t):
         return ("Windows wouldn't let Waver use the graphics card to capture the screen. Update your graphics driver. "
                 "Screen capture doesn't work over Remote Desktop or in most virtual machines.")
     if "E_ACCESSDENIED" in t or "Access is denied" in t or "0x80070005" in t:
@@ -74,6 +77,7 @@ class SourceRunner:
         self.proc = None
         self.health = {}
         self.encoder = ""
+        self.gpu_failures = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True, name=f"rec-{spec.id}")
 
@@ -106,6 +110,9 @@ class SourceRunner:
             pattern = "testsrc2" if self.spec.kind == "screen" else "smptehdbars"
             return f"{pattern}=size=1280x720:rate={fps},realtime", False, target_h
         if self.spec.kind == "screen":
+            rect = self.rec.compat_rect(self.spec.index)
+            if rect:  # Desktop Duplication can't reach the GPU on this PC: GDI capture instead
+                return ffmpeg_tools.gdi_source(rect, fps), False, target_h
             return ffmpeg_tools.screen_source(self.spec.index, fps), True, target_h
         win = win32.find_window(self.spec.exe, self.spec.title)
         if not win or win["minimized"] or win["width"] < 16:
@@ -131,7 +138,7 @@ class SourceRunner:
         cmd = [ff.path, "-hide_banner", "-loglevel", "warning", "-nostdin", "-copyts",
                "-stats_period", "1", "-progress", "pipe:1",
                # video and audio both measured from the same moment t0, so they line up
-               "-use_wallclock_as_timestamps", "1", "-itsoffset", f"{-t0:.6f}", "-f", "lavfi", "-i", source]
+               "-use_wallclock_as_timestamps", "1", "-itsoffset", f"{-t0:.6f}", *ffmpeg_tools.input_args(source)]
         for sink in sinks:
             cmd += sink.ffmpeg_input()
         cmd += ["-map", "0:v"]
@@ -247,6 +254,10 @@ class SourceRunner:
             log.warning("%s stopped (%s): %s", self.spec.id, self.proc.returncode, " | ".join(tail) or stall)
             self.state = "error"
             self.detail = stall or explain_ffmpeg_error(text, self.encoder)
+            if self.spec.kind == "screen" and not stall and NO_GPU_CAPTURE.search(text):
+                self.gpu_failures += 1
+                if self.gpu_failures >= 2:
+                    self.rec.use_compat_capture(self.spec, self.detail)
             if not stall and ENCODER_FAILURE.search(text) and self.encoder != "x264":
                 self.rec.encoder_failed(self.encoder, self.detail)
             if self.spec.kind == "window":
@@ -437,6 +448,25 @@ class Recorder:
         self._saving = threading.Lock()
         self._queue = []
         self.failed_encoders = set()   # encoders that wouldn't start this session; skipped until settings change
+        self.compat_screens = set()    # screen indexes recorded with GDI because Desktop Duplication can't work here
+
+    def compat_rect(self, index):
+        if index not in self.compat_screens:
+            return None
+        rects = win32.monitor_rects()
+        return rects[index] if index < len(rects) else None
+
+    def use_compat_capture(self, spec, detail):
+        if spec.index in self.compat_screens or not win32.monitor_rects():
+            return
+        self.compat_screens.add(spec.index)
+        for sc in self.app.screens or []:
+            if sc["index"] == spec.index:
+                sc["compat"] = True
+        log.warning("%s: Desktop Duplication unavailable (%s); using GDI capture", spec.label, detail)
+        self.app.notify("warning", f"{spec.label}: compatibility capture",
+                        "Windows wouldn't give Waver the graphics card for screen capture, so it's using a slower method that "
+                        "always works. Updating the graphics driver usually fixes this.")
 
     def encoder_failed(self, enc, detail):
         """A GPU encoder wouldn't start: record with the next working one and tell the user (never silently)."""
@@ -711,12 +741,14 @@ class Recorder:
                     continue
                 src = f"gfxcapture=hwnd={win['hwnd']}:max_framerate=10:width=-2:height=-2"
             elif IS_WIN:
-                src = ffmpeg_tools.screen_source(spec.index, 10)
+                rect = self.compat_rect(spec.index)
+                src = ffmpeg_tools.gdi_source(rect, 10) if rect else ffmpeg_tools.screen_source(spec.index, 10)
             else:
                 src = "testsrc2=size=1920x1080:rate=10"
             name = f"{safe_name(game)} {stamp:%Y-%m-%d %H-%M-%S}" + (f" - {spec.label}" if len(specs) > 1 else "")
             out = unique_path(folder / f"{name}.{fmt}")
-            if self.ff.grab_frame(src, out, height=0, hw=IS_WIN) and out.stat().st_size > 0:
+            hw = IS_WIN and isinstance(src, str)  # GDI frames are already in system memory
+            if self.ff.grab_frame(src, out, height=0, hw=hw) and out.stat().st_size > 0:
                 entries.append(self.app.library.add(out, title=f"{game} {stamp:%H:%M:%S}", game=game,
                                                     source=spec.label, kind="screenshot"))
         if entries:

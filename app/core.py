@@ -249,6 +249,12 @@ class App:
             if not size:
                 break
             screens.append({"index": i, "label": f"Screen {i + 1}", "width": size[0], "height": size[1]})
+        if IS_WIN and not screens:  # Desktop Duplication can't run here: list monitors for GDI capture instead
+            for i, rect in enumerate(win32.monitor_rects()):
+                out = self.live_dir / f"screen{i}.jpg"
+                if self.ff.grab_frame(ffmpeg_tools.gdi_source(rect, 10), out, hw=False):
+                    screens.append({"index": i, "label": f"Screen {i + 1}", "width": rect["w"], "height": rect["h"], "compat": True})
+                    self.recorder.compat_screens.add(i)
         self.screens = screens
         return screens
 
@@ -260,8 +266,12 @@ class App:
             if not self.ff.ok:
                 return None
             if kind == "screen":
-                src, hw = (ffmpeg_tools.screen_source(key, 10), True) if IS_WIN else \
-                    ("testsrc2=size=1920x1080:rate=10" if key == 0 else "smptebars=size=2560x1440:rate=10", False)
+                rect = self.recorder.compat_rect(key) if IS_WIN else None
+                if rect:
+                    src, hw = ffmpeg_tools.gdi_source(rect, 10), False
+                else:
+                    src, hw = (ffmpeg_tools.screen_source(key, 10), True) if IS_WIN else \
+                        ("testsrc2=size=1920x1080:rate=10" if key == 0 else "smptebars=size=2560x1440:rate=10", False)
             else:
                 if not IS_WIN:
                     src, hw = "smptehdbars=size=1280x720:rate=10", False

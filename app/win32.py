@@ -529,3 +529,42 @@ def begin_resize(hwnd, edge):
     user32.ReleaseCapture()
     user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
     user32.PostMessageW(hwnd, 0x0112, 0xF000 + codes[edge], 0)  # WM_SYSCOMMAND, SC_SIZE + WMSZ_*
+
+
+def dpi_aware():
+    """Real pixel coordinates on scaled displays (otherwise Windows hands out scaled-down rectangles)."""
+    if not IS_WIN:
+        return
+    try:
+        ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)  # per-monitor aware
+    except Exception:
+        try:
+            user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def monitor_rects():
+    """Every monitor as {x, y, w, h, primary}, primary first then left to right (like Desktop Duplication's order)."""
+    if not IS_WIN:
+        return []
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", wintypes.DWORD)]
+
+    found = []
+    MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(RECT), wintypes.LPARAM)
+    user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFO)]
+
+    @MonitorEnumProc
+    def callback(hmon, _hdc, _rect, _):
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            r = mi.rcMonitor
+            found.append({"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top, "primary": bool(mi.dwFlags & 1)})
+        return True
+
+    user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.c_void_p, MonitorEnumProc, wintypes.LPARAM]
+    user32.EnumDisplayMonitors(None, None, callback, 0)
+    return sorted(found, key=lambda m: (not m["primary"], m["x"], m["y"]))
