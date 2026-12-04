@@ -166,6 +166,19 @@ try:
         print("saved project:", pg.evaluate(f"api('projects').then(r => r.length)"))
         pg.click("[data-nav=home]"); time.sleep(1.2)
         shot(pg, "home_full")
+        # multi-select must work on the HOME grid too, not just the library
+        hc = pg.query_selector_all("[data-page=home] .card")
+        print("home cards:", len(hc))
+        if len(hc) >= 2:
+            pg.click("[data-page=home] .card >> nth=0 >> .ck", force=True); time.sleep(0.2)
+            pg.keyboard.down("Shift"); pg.click("[data-page=home] .card >> nth=1"); pg.keyboard.up("Shift"); time.sleep(0.3)
+            n = pg.evaluate("LV.sel.size")
+            bar = pg.query_selector(".selbar") is not None
+            print("home selection:", n, "selbar:", bar)
+            shot(pg, "home_multiselect")
+            if n < 2 or not bar: errors.append(f"home multi-select failed: sel={n} selbar={bar}")
+            pg.keyboard.press("Escape"); time.sleep(0.3)
+            if pg.evaluate("LV.sel.size") != 0: errors.append("Escape did not clear home selection")
         pg.click("[data-nav=exports]"); time.sleep(1)
         shot(pg, "exports_done")
 

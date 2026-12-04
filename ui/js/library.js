@@ -105,6 +105,7 @@ function renderGridOnly() {
   const pages = Math.max(1, Math.ceil(list.length / size));
   LV.page = clamp(LV.page, 1, pages);
   const shown = list.slice((LV.page - 1) * size, LV.page * size);
+  LV.grid = shown;
   if (!list.length) { put(host, emptyState()); renderSelbar(); return; }
   const groups = [];
   const byDate = ui().group_by_date !== false && ["newest", "oldest", undefined].includes(ui().sort);
@@ -160,10 +161,10 @@ function card(e) {
   let timer;
   const sel = LV.sel.has(e.id);
   const tracks = (e.tracks || []).filter((t) => t !== "Mixed audio");
-  const el = h("article", { class: "card" + (sel ? " sel" : "") + (S.fresh?.has(e.id) ? " fresh" : ""), tabindex: "0", draggable: "true", "aria-label": e.title,
+  const el = h("article", { class: "card" + (sel ? " sel" : "") + (S.fresh?.has(e.id) ? " fresh" : ""), tabindex: "0", draggable: "true", "aria-label": e.title, "data-id": e.id,
       onclick: (ev) => {
         if (ev.target.closest("button")) return;
-        if (S.page === "library" && (LV.sel.size || ev.ctrlKey || ev.metaKey || ev.shiftKey)) return toggleSel(e, ev);
+        if (selectablePage() && (LV.sel.size || ev.ctrlKey || ev.metaKey || ev.shiftKey)) return toggleSel(e, ev);
         isShot ? viewScreenshot(e) : openEditor(e.id);
       },
       onkeydown: (ev) => { if (ev.key === "Enter") (isShot ? viewScreenshot(e) : openEditor(e.id)); if (ev.key === " ") { ev.preventDefault(); toggleSel(e, ev); } if (ev.key === "Delete") deleteItems([e.id]); },
@@ -190,19 +191,32 @@ function card(e) {
   return el;
 }
 
+const selectablePage = () => S.page === "library" || S.page === "home";
 function toggleSel(e, ev) {
-  const list = visibleItems();
-  if (ev?.shiftKey && LV.lastClick) {
+  const list = (LV.grid && LV.grid.length ? LV.grid : visibleItems());  // the clips currently on screen (home shows only a few)
+  if (ev?.shiftKey && LV.lastClick && list.some((x) => x.id === LV.lastClick)) {
     const a = list.findIndex((x) => x.id === LV.lastClick), b = list.findIndex((x) => x.id === e.id);
     if (a >= 0 && b >= 0) list.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => LV.sel.add(x.id));
   } else LV.sel.has(e.id) ? LV.sel.delete(e.id) : LV.sel.add(e.id);
   LV.lastClick = e.id;
-  renderGridOnly();
+  syncSel();
+}
+
+/* Repaint selection in place on whatever grid is showing (home or library) without rebuilding it. */
+function syncSel() {
+  const selecting = LV.sel.size > 0;
+  $$(".card[data-id]").forEach((el) => {
+    const on = LV.sel.has(el.dataset.id);
+    el.classList.toggle("sel", on);
+    el.querySelector(".ck")?.classList.toggle("on", on);
+  });
+  $$(".grid").forEach((g) => g.classList.toggle("selecting", selecting));
+  renderSelbar();
 }
 
 function renderSelbar() {
   $(".selbar")?.remove();
-  if (!LV.sel.size || S.page !== "library") return;
+  if (!LV.sel.size || !selectablePage()) return;
   const ids = [...LV.sel];
   const items = S.lib.items.filter((e) => LV.sel.has(e.id));
   const videos = items.filter((e) => e.kind !== "screenshot");
@@ -216,7 +230,7 @@ function renderSelbar() {
     h("button", { class: "btn ghost", onclick: () => api("copy_files", { ids }).then((n) => toast(`Copied ${n} file${n > 1 ? "s" : ""}`, "Paste them anywhere with Ctrl+V")).catch(errorToast) }, ic("copy"), "Copy"),
     h("button", { class: "btn ghost", onclick: () => deleteItems(ids) }, ic("trash"), "Delete"),
     LV.scope === "folder" ? h("button", { class: "btn ghost", onclick: () => api("folder_add", { ids, folder: LV.folder, add: false }).then(() => { LV.sel.clear(); loadLibrary(); }) }, "Remove from folder") : null,
-    h("button", { class: "icon-btn", "aria-label": "Clear selection", onclick: () => { LV.sel.clear(); renderGridOnly(); } }, ic("x"))));
+    h("button", { class: "icon-btn", "aria-label": "Clear selection", onclick: () => { LV.sel.clear(); syncSel(); } }, ic("x"))));
 }
 
 /* ------------------------------------------------------------------ actions */

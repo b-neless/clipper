@@ -209,6 +209,8 @@ addEventListener("keydown", (e) => {
   if (ctrl && k === "k") { e.preventDefault(); openPalette(); return; }
   if (e.key === "Escape" && $("#layer").children.length) { closeLayer(); return; }
   if (typing || $("#layer").children.length) return;
+  if (e.key === "Escape" && typeof selectablePage === "function" && selectablePage() && LV.sel.size) { LV.sel.clear(); syncSel(); return; }
+  if (ctrl && k === "a" && typeof selectablePage === "function" && selectablePage()) { e.preventDefault(); visibleItems().forEach((x) => LV.sel.add(x.id)); syncSel(); return; }
   if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); back(); return; }
   if (ctrl && /^[1-8]$/.test(k)) { e.preventDefault(); go(["home", "library", "recordings", "screenshots", "favorites", "exports", "capture", "settings"][+k - 1]); return; }
   if (S.page === "editor") return;  // the editor has its own keys

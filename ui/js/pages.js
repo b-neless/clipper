@@ -16,7 +16,8 @@ function liveSources() {
 }
 
 /* ================================================================ HOME */
-PAGES.home = { render: renderHome, status: homeStatus };
+PAGES.home = { render: renderHome, status: homeStatus, leave() { LV.sel.clear(); $(".selbar")?.remove(); } };
+const homeCount = () => (ui().home_recent || 12);
 bus.on("status", () => isPage("home") && homeStatus());
 bus.on("library", () => isPage("home") && renderHome());
 bus.on("state", () => isPage("home") && homeStatus());
@@ -26,7 +27,8 @@ bus.on("flash", () => { const w = $("#home-wave"); if (w) { w.classList.add("fla
 async function renderHome() {
   const page = pageEl("home");
   const items = S.lib.items;
-  const recent = items.filter((e) => e.kind !== "screenshot").slice(0, 8);
+  const recent = items.filter((e) => e.kind !== "screenshot").slice(0, homeCount());
+  LV.grid = recent;
   const hk = S.state?.settings.hotkeys || {};
   put(page,
     h("div", { class: "home" },
@@ -38,7 +40,7 @@ async function renderHome() {
         h("div", { class: "sources", id: "home-sources" })),
       h("section", {},
         h("div", { class: "row-head" }, h("h2", {}, "Recent clips"), recent.length ? h("button", { class: "btn ghost", onclick: () => go("library") }, "See all", ic("right")) : null),
-        recent.length ? h("div", { class: "grid" }, recent.map(card))
+        recent.length ? h("div", { class: "grid" + (LV.sel.size ? " selecting" : "") }, recent.map(card))
           : h("div", { class: "empty", style: { margin: 0 } }, h("h2", {}, "Your clips land here"), h("p", {}, `Press ${prettyKey(hk.clip)} after something good happens.`))),
       h("section", { id: "home-projects" })));
   homeStatus();
