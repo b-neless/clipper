@@ -61,6 +61,7 @@ function renderOverlayLayer(t) {
       return img;
     }));
   }
+  animateOverlays(t);
   renderGizmo();
 }
 

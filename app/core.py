@@ -212,6 +212,12 @@ class App:
 
     def shutdown(self):
         self.quit_event.set()
+        try:  # don't leave an export's FFmpeg running after Waver closes
+            for job in list(self.exporter.jobs.values()):
+                if job.get("state") in ("queued", "running"):
+                    self.exporter.cancel(job["id"])
+        except Exception:
+            log.exception("stopping exports")
         self.games.stop()
         try:
             self.recorder.stop()

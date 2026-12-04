@@ -176,3 +176,48 @@ def render_frame(t, w, h, font_file, anim, p, tsec, out, speed=1.5):
         _place(canvas, img, centre, (0.0, 0.0), textanim.state(anim, p, 0, 1, tsec, speed), L["size"], rot)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out)
+
+
+def render_image_frame(path, ov, w, h, ow, anim, p, tsec, since_start, out, speed=1.5):
+    """One frame of an image/GIF overlay's animation on a transparent w x h canvas. The motion unit is the image's
+    height / 1.12 (a one-line text's font size for the same height), as in the preview."""
+    from PIL import Image
+    from . import textanim
+    frames, durs = _image_frames(str(path), ow)
+    img = frames[0]
+    if len(frames) > 1:  # the GIF frame for this moment
+        tms, total = since_start * 1000 % max(sum(durs), 1), 0
+        for k, dms in enumerate(durs):
+            total += dms
+            if tms < total:
+                img = frames[k]
+                break
+    img = img.copy()
+    oh = img.height
+    canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    st = textanim.state(anim, p, 0, 1, tsec, speed)
+    _place(canvas, img, (float(ov.get("x", 0.5)) * w, float(ov.get("y", 0.5)) * h), (0.0, 0.0), st, oh / LINE_HEIGHT,
+           float(ov.get("rot", 0) or 0))
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out)
+
+
+_FRAMES = {}
+
+
+def _image_frames(path, ow):
+    """Every frame of an image or GIF, scaled to ow wide, with each frame's duration in ms (cached per export size)."""
+    from PIL import Image, ImageSequence
+    key = (path, ow)
+    if key not in _FRAMES:
+        if len(_FRAMES) > 8:
+            _FRAMES.clear()
+        src = Image.open(path)
+        frames, durs = [], []
+        for fr in ImageSequence.Iterator(src):
+            im = fr.convert("RGBA")
+            oh = max(2, round(im.height * ow / max(im.width, 1)))
+            frames.append(im.resize((ow, oh), Image.BICUBIC))
+            durs.append(max(20, fr.info.get("duration", 100)))
+        _FRAMES[key] = (frames, durs)
+    return _FRAMES[key]

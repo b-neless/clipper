@@ -109,6 +109,12 @@ if res[0] == "done":
         o = _sp.run([app.ff.path, "-v", "error", "-ss", str(t), "-i", pth, "-frames:v", "1", "-vf", "crop=64:64:0:0,scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
         return o[0] if o else None
     print("top-left corner brightness outside / inside the vignette:", corner(0.4), corner(1.5))
+proj_ov = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 4.0, "speed": 1}],
+           "overlays": [{"asset": "images/sticker.png", "start": 0.5, "end": 3.0, "x": 0.5, "y": 0.5, "w": 0.3, "anim": {"in": {"id": "in_pop", "dur": 0.6}, "out": {"id": "out_spin", "dur": 0.5}}},
+                        {"asset": "images/meme.gif", "start": 1.0, "end": 3.5, "x": 0.25, "y": 0.3, "w": 0.25, "anim": {"loop": {"id": "loop_wiggle", "speed": 2}}}],
+           "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+           "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Animated stickers"}}
+print("edit animated images:", run_job(api("export", project=proj_ov)), "expected dur 4.0")
 print("export history:", len(api("exports")["history"]))
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

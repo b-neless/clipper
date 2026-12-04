@@ -812,7 +812,7 @@ function renderInspector(tab) {
         h("button", { class: "btn", onclick: deleteSel }, p.off ? "Restore this part" : "Cut this part")];
     } else if (s?.type === "img") {
       const o = Ed.overlays.find((x) => x.id === s.id);
-      parts = o ? [h("b", {}, assetName(o.asset)), ...transformFields("img", o, field),
+      parts = o ? [h("b", {}, assetName(o.asset)), ...transformFields("img", o, field), ...renderTextAnimPanel(field, o, true),
         h("div", { class: "hint" }, "On the video: drag to move, drag a corner to resize, drag the round handle to rotate. Drag its block on the timeline to change when it shows."),
         h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => edit(() => { o.start = video.currentTime; o.end = Math.max(o.end, o.start + 0.2); }) }, "Start at playhead"), h("button", { class: "btn small", onclick: () => edit(() => { o.end = Math.max(video.currentTime, o.start + 0.2); }) }, "End at playhead")),
         h("button", { class: "btn danger", onclick: deleteSel }, "Remove")] : [];

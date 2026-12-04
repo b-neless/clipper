@@ -479,18 +479,31 @@ def build(ff, src, info, project, workdir, encoder, assets):
                 path = assets.path(ov["asset"])
             except KeyError:
                 continue
-            idx, n_inputs = n_inputs, n_inputs + 1
-            inputs += (["-ignore_loop", "0"] if path.suffix.lower() == ".gif" else ["-loop", "1", "-framerate", "30"]) \
-                + ["-i", str(path)]
             a = to_output_time(float(ov.get("start", 0)), segs)
             b = to_output_time(float(ov.get("end", out_dur)), segs)
             ow = max(8, int(w * min(max(float(ov.get("w", 0.3)), 0.02), 2.0)) // 2 * 2)
             x, y = float(ov.get("x", 0.5)), float(ov.get("y", 0.5))
             rot = float(ov.get("rot", 0) or 0)
             turn = f",rotate={math.radians(rot):.5f}:ow=rotw({math.radians(rot):.5f}):oh=roth({math.radians(rot):.5f}):c=none" if abs(rot) > 0.01 else ""
-            g.append(f"[{idx}:v]scale={ow}:-2,format=rgba{turn},setpts=PTS-STARTPTS+{a:.3f}/TB[ov{j}]")
-            g.append(f"[{base}][ov{j}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='between(t,{a:.3f},{b:.3f})'"
-                     f":shortest=1:eof_action=pass[vb{j + 1}]")
+            windows, still = _text_windows(ov, a, b) if ov.get("anim") else ([], f"between(t,{a:.3f},{b:.3f})")
+            for wi, (w0, w1, anim_id, speed) in enumerate(windows):  # animated stretches: full-frame PNGs, like text
+                n = max(1, int(round((w1 - w0) * fps_out)))
+                d = workdir / f"ov{j}_{wi}"
+                for f in range(n):
+                    textrender.render_image_frame(path, ov, w, h, ow, anim_id, f / n, f / fps_out, w0 - a + f / fps_out, d / f"{f:04d}.png", speed=speed)
+                idx2, n_inputs = n_inputs, n_inputs + 1
+                inputs += ["-framerate", f"{fps_out:g}", "-i", str(d / "%04d.png")]
+                g.append(f"[{idx2}:v]format=rgba,setpts=PTS-STARTPTS+{w0:.4f}/TB[ov{j}a{wi}]")
+                g.append(f"[{base}][ov{j}a{wi}]overlay=x=0:y=0:enable='between(t,{w0:.4f},{w1 - 0.5 / fps_out:.4f})':eof_action=pass[vb{j + 1}a{wi}]")
+                base = f"vb{j + 1}a{wi}"
+            if still:  # the image itself (a looping input, ended by shortest=1)
+                idx, n_inputs = n_inputs, n_inputs + 1
+                inputs += (["-ignore_loop", "0"] if path.suffix.lower() == ".gif" else ["-loop", "1", "-framerate", "30"]) + ["-i", str(path)]
+                g.append(f"[{idx}:v]scale={ow}:-2,format=rgba{turn},setpts=PTS-STARTPTS+{a:.3f}/TB[ov{j}]")
+                g.append(f"[{base}][ov{j}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='{still}'"
+                         f":shortest=1:eof_action=pass[vb{j + 1}]")
+            else:
+                g.append(f"[{base}]null[vb{j + 1}]")
             base = f"vb{j + 1}"
 
         # texts placed, scaled or rotated on the preview: drawn like the preview's CSS into a PNG, centred on (x, y)
@@ -758,9 +771,10 @@ class Exporter:
         if job["state"] == "queued":
             job["state"] = "cancelled"
             self.app.emit("export", self.public(job))
-        elif job.get("proc") and job["proc"].poll() is None:
+        elif job["state"] == "running":  # rendering transitions/animations/effects checks this between frames
             job["state"] = "cancelled"
-            job["proc"].terminate()
+            if job.get("proc") and job["proc"].poll() is None:
+                job["proc"].terminate()
 
     def list(self):
         return [self.public(j) for j in sorted(self.jobs.values(), key=lambda j: j["created"], reverse=True)][:50]

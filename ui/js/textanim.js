@@ -81,6 +81,19 @@ function animateTexts(t) {
     }
   }
 }
+/* Images and GIFs: the same whole-picture animations; one motion unit is the shown height / 1.12. */
+function animateOverlays(t) {
+  if (!TA.list) return;
+  for (const o of Ed.overlays) {
+    if (!o.anim) continue;
+    const el = $(`#ed-ov-layer [data-id="${o.id}"]`);
+    if (!el) continue;
+    const at = taAt(o, t), s = at && TA.byId[at.id]?.per !== "letter" ? taState(at.id, at.p, 0, 1, at.t, at.speed) : TA_NEUTRAL;
+    const unit = (el.offsetHeight || 40) / 1.12, base = `translate(-50%, -50%) rotate(${o.rot || 0}deg)`;
+    Object.assign(el.style, { transform: `${base} translate(${s.dx * unit}px, ${s.dy * unit}px) rotate(${s.rot}deg) scale(${s.scale * s.sx}, ${s.scale * s.sy})`,
+      opacity: s.alpha, filter: s.blur > 0.001 ? `blur(${(s.blur * unit).toFixed(2)}px)` : "", clipPath: s.wipe < 0.999 ? `inset(0 ${((1 - s.wipe) * 100).toFixed(2)}% 0 0)` : "" });
+  }
+}
 /* Play a text's animation window once. */
 function taPreview(x, kind) {
   const len = x.end - x.start, an = x.anim || {};
@@ -89,10 +102,10 @@ function taPreview(x, kind) {
   pause(); seek(Math.max(0, a)); TR.previewUntil = Math.min(b, Ed.D); play();
 }
 /* The Animation block of the Text panel. */
-function renderTextAnimPanel(field, x) {
-  if (!TA.list) { TA.load().then(() => { if (Ed.tab === "text") renderInspector(); }); return [h("div", { class: "hint" }, "Loading animations…")]; }
+function renderTextAnimPanel(field, x, image = false) {
+  if (!TA.list) { TA.load().then(() => renderInspector()); return [h("div", { class: "hint" }, "Loading animations…")]; }
   const an = x.anim || {}, kind = TA.kind, cur = an[kind];
-  const set = (fn) => { edit(() => { if (x.x == null) makeFree(x); x.anim = JSON.parse(JSON.stringify(x.anim || {})); fn(x.anim); if (!Object.keys(x.anim).length) delete x.anim; }); $("#ed-text-layer").dataset.k = ""; renderTextLayer(video.currentTime); renderInspector(); };
+  const set = (fn) => { edit(() => { if (!image && x.x == null) makeFree(x); x.anim = JSON.parse(JSON.stringify(x.anim || {})); fn(x.anim); if (!Object.keys(x.anim).length) delete x.anim; }); $("#ed-text-layer").dataset.k = ""; $("#ed-ov-layer").dataset.k = ""; renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); renderInspector(); };
   const pick = (a) => { set((m) => { if (kind === "loop") { delete m.in; delete m.out; m.loop = { id: a.id, speed: m.loop?.speed || a.speed.default }; } else { delete m.loop; m[kind] = { id: a.id, dur: m[kind]?.dur || a.duration.default }; } }); setTimeout(() => taPreview(x, kind), 50); };
   const parts = [h("b", {}, "Animation"), h("div", { class: "seg" }, [["in", "In"], ["out", "Out"], ["loop", "Loop"]].map(([k, l]) =>
     h("button", { class: kind === k ? "on" : "", onclick: () => { TA.kind = k; renderInspector(); } }, l, an[k] ? h("i", { class: "dot-on", "aria-label": "set" }) : null)))];
@@ -105,7 +118,7 @@ function renderTextAnimPanel(field, x) {
       h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => taPreview(x, kind) }, ic("play"), "Preview"),
         h("button", { class: "btn small danger", onclick: () => set((m) => delete m[kind]) }, "Remove")));
   }
-  parts.push(h("div", { class: "ta-grid" }, TA.list.filter((a) => a.kind === kind).map((a) =>
+  parts.push(h("div", { class: "ta-grid" }, TA.list.filter((a) => a.kind === kind && !(image && a.per === "letter")).map((a) =>
     h("button", { class: "pick simple ta-pick" + (cur?.id === a.id ? " on" : ""), "data-ta": a.id, onclick: () => pick(a) }, a.name))));
   return parts;
 }
