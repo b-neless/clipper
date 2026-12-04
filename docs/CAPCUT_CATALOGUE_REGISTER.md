@@ -450,3 +450,19 @@ Rapid Scanline*, Heat … Scan*, Pixel Dissolve, Scratch Overlay, Glitch Frame*,
 Stack Gleam*, Water Dragon*, VHS D…trobe, Grid Arc Cut, Prism Jitter.
 Glitch families: torn rows and slices; colour-channel splits; blocks knocked out of place (datamosh); pixel dissolves; noise and static; scanlines; flicker and strobes; ghosted copies.
 Waver's Block glitch effect (added 2026-12-04) covers the blocks-out-of-place and pixel-dissolve Glitch family.
+
+## Filters (Filters tab; categories Featured, Christmas, NEW, Hits, Life, Landscape, Portrait, Mono, Movies, Retro, Tools, Alternative, Night, Cool Filter, Warm Filter, Food)
+Featured: Tokyo Sunset*, Tropical Skies*, Neon Purple, Sun Warmth, Monet Brown, Autum…enery*, Vintage Snap, Vivid Flash, Golden Sunset, Scratched Rose, Soft Vintage, Glory Days, Olive Vintage, Dark Window, Blue Portrait,
+Blue Sky, Muted Sunset, Clean Glow, Yello… Code, Warm Sun Leak.
+Landscape: Vivid Verse*, Twilight Calm, Lone Island, Old Mi… Street, Sunset Orange, Holiday Cheer, Golden Fall, Warm … Glow, Sunlit Vista, Deep Snow, Space Walk*, Nostal…estive, Urban Canyon, Soft Paradise, Pastel Amber,
+Winter Film, Dreamy Pink, Old Street, Warm N… Street, Violet Leak.
+Portrait: Orange Grain, Airy Cool*, Sexy Bronze, Icy Amber, Vibrant Cold, Baddie Tan, Bronz…immer, Chill Night, Tokyo Soft, Nude Blue, French Passion*, Golden Brown, Soft Ice Glow, Soft Mist, Chill Horror, Sunset Babe,
+Muted Blues, Cold Screen, Quiet Luxury.
+Mono: Cool Black, Deep Mono, Cool B&W, Hard Mono, Mono N…sprint, Rainy Noir, Retro …sprint, Mono Roll, Scratched Rose, Brown Warmth, Silver Soft, Halftone Print, Soft B&W Print, Luxury B&W, Bronze Film, B&W Film Glow,
+Vintage Roll, B&W Film, Grayscale Film, Ghost Bride.
+Movies: Casual, Forest Days, Breezy Memory, Flipped, Sunset Bokeh, Pop Palatte, Deep Cyan, Cloud Steps, Pastel Pink, Dim Light, French Riviera, Urban Gray, Summe…reeze, Dark Matrix, Soft Cyan, Pulp Retro Film,
+Retro Shoot, Art Gallery, Warm Blue, Coastal Cruise.
+Night: Green…tshade, Gold N…tscape, Eerie Glow, Neon Glaze, Orange Magic, Rainy Neon, Purple Dusk, Parisian Dusk, Cold Mist, Blue Faded, Skylin…omance, Neon Night, Blue Snow, Paris Twilight, Serene Night, Night Cities,
+Purple Night, Night Neon, Cosmic Chill, City Lights.
+Filters are colour grades (lookup tables). Waver's looks are its own grades in the same families: warm/cool, vivid/muted, faded/matte, mono variants (cool, warm, hard, soft, bronze), film and movie grades (teal and orange,
+deep cyan, digital green, urban grey, pulp), night grades (purple dusk, cold mist, gold and teal, green), soft portrait glow and vivid landscape. 16 added 2026-12-04 (43 in all).

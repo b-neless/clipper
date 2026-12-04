@@ -46,6 +46,23 @@ LOOKS = {
     "retro": ("Retro", {"fade": 0.3, "temp": 0.35, "tint": 0.1, "saturation": -0.1, "split": ("#3a2b5a", "#ffe08a", 0.25)}),
     "dreamy": ("Dreamy", {"exposure": 0.12, "contrast": -0.2, "highlights": 0.15, "temp": 0.15, "fade": 0.12}),
     "crisp": ("Crisp", {"contrast": 0.25, "whites": 0.15, "blacks": -0.15, "saturation": 0.1}),
+    # more, after going through CapCut's Mono, Movies, Night, Portrait and Landscape filters (our own grades)
+    "monocool": ("Cool mono", {"mono": True, "contrast": 0.1, "split": ("#1a2a40", "#dce8ff", 0.25)}),
+    "monowarm": ("Warm mono", {"mono": True, "split": ("#2e2218", "#f3e2c8", 0.3), "fade": 0.06}),
+    "monohard": ("Hard mono", {"mono": True, "contrast": 0.8, "blacks": -0.4, "whites": 0.3}),
+    "silver": ("Silver", {"mono": True, "contrast": -0.15, "fade": 0.2, "exposure": 0.06}),
+    "bronze": ("Bronze", {"mono": True, "split": ("#2a1608", "#ffb46a", 0.6), "contrast": 0.15}),
+    "deepcyan": ("Deep cyan", {"temp": -0.3, "tint": -0.15, "contrast": 0.2, "saturation": -0.1, "split": ("#003a44", "#b8fff0", 0.25)}),
+    "digital": ("Digital green", {"tint": -0.5, "saturation": -0.3, "contrast": 0.25, "split": ("#062a12", "#b6ffb0", 0.3)}),
+    "urban": ("Urban grey", {"saturation": -0.5, "contrast": 0.2, "temp": -0.1, "fade": 0.1}),
+    "pulp": ("Pulp", {"temp": 0.3, "contrast": 0.3, "saturation": 0.15, "split": ("#3a1010", "#ffd08a", 0.25)}),
+    "pinkhaze": ("Pink haze", {"fade": 0.25, "tint": 0.35, "exposure": 0.08, "contrast": -0.15, "split": ("#5a3a6a", "#ffd0e6", 0.2)}),
+    "purpledusk": ("Purple dusk", {"temp": -0.2, "tint": 0.4, "exposure": -0.08, "split": ("#2a0f4a", "#ffb0e0", 0.3)}),
+    "coldmist": ("Cold mist", {"temp": -0.45, "fade": 0.25, "contrast": -0.1, "saturation": -0.25}),
+    "goldnight": ("Gold and teal night", {"contrast": 0.2, "saturation": 0.15, "split": ("#06303a", "#ffb347", 0.35)}),
+    "greennight": ("Green night", {"tint": -0.35, "temp": -0.2, "exposure": -0.1, "split": ("#062a24", "#a0ffcf", 0.25)}),
+    "softglow": ("Soft glow", {"exposure": 0.08, "contrast": -0.12, "highlights": 0.12, "temp": 0.12, "fade": 0.08, "saturation": -0.05}),
+    "landscape": ("Vivid landscape", {"saturation": 0.4, "contrast": 0.15, "tint": -0.1, "split": ("#0a2a4a", "#fff0b0", 0.12)}),
 }
 LEGACY = {"bw": "bw", "vintage": "vintage", "cinematic": "cinematic", "warm": "warm", "cool": "cool", "punchy": "punchy",
           "faded": "faded", "vivid": "vivid", "none": "none"}
