@@ -696,7 +696,14 @@ def build(ff, src, info, project, workdir, encoder, assets):
         inputs += ["-i", str(path)]
         delay = int(to_output_time(float(fx.get("start", 0)), segs) * 1000)
         vol = float(fx.get("volume", 1))
-        g.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol:.3f},adelay={delay}|{delay}[sfx{j}]")
+        fin, fout = float(fx.get("fade_in", 0) or 0), float(fx.get("fade_out", 0) or 0)
+        sdur = float(fx.get("dur", 0) or 0)
+        fade = ""
+        if fin > 0:
+            fade += f",afade=t=in:st=0:d={min(fin, sdur or fin):.3f}"
+        if fout > 0 and sdur > 0:
+            fade += f",afade=t=out:st={max(0.0, sdur - fout):.3f}:d={min(fout, sdur):.3f}"
+        g.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol:.3f}{fade},adelay={delay}|{delay}[sfx{j}]")
         sfx_labels.append(f"[sfx{j}]")
 
     # ---------------------------------------------------------------- audio out

@@ -23,6 +23,14 @@ const FONT_CSS = { bold: "Arial, sans-serif", impact: "Impact, 'Arial Black', sa
 const defaultExport = () => ({ format: "mp4", codec: "h264", resolution: "source", quality: "high", fps: "source", aspect: "original", crop_x: 0.5, crop_y: 0.5, fit: "fill", bg: "blur", bg_color: "#000000", custom_w: 1080, custom_h: 1920,
   audio: "mix", target_mb: 0, fade_in: 0, fade_out: 0, color: colFromAny({}) });
 const uid = () => Math.random().toString(36).slice(2, 8);
+/* Fade factor (0..1) for a sound effect at `at` seconds into it. */
+function sfxFade(fx, at) {
+  const dur = fx.dur || 1, fi = +fx.fade_in || 0, fo = +fx.fade_out || 0;
+  let k = 1;
+  if (fi > 0) k = Math.min(k, at / fi);
+  if (fo > 0) k = Math.min(k, (dur - at) / fo);
+  return Math.max(0, Math.min(1, k));
+}
 const defaultCapStyle = () => ({ size: 6.5, color: "#ffffff", background: true, font: "clean", pos: "bottom" });
 /* A caption drawn as a bottom-anchored text item (so the preview and export use the matched text renderer). */
 const capText = (c) => ({ id: "cap-" + c.id, text: c.text, start: c.start, end: c.end, pos: Ed.capStyle.pos || "bottom",
@@ -213,8 +221,10 @@ function frame(gen) {
     for (const fx of Ed.sfx) {  // sound effects fire when the playhead crosses them
       if (!fx.hidden && Ed.lastT < fx.start && t >= fx.start && t - fx.start < 0.25) {
         const au = (Ed.sfxPlayers[fx.id] = Ed.sfxPlayers[fx.id] || new Audio(`${BASE}asset/${fx.asset}`));
-        au.volume = Ed.previewMuted ? 0 : clamp(fx.volume ?? 1, 0, 1); au.currentTime = 0; au.play().catch(() => {});
+        au.volume = Ed.previewMuted ? 0 : clamp((fx.volume ?? 1) * sfxFade(fx, 0), 0, 1); au.currentTime = 0; au.play().catch(() => {});
       }
+      const au = Ed.sfxPlayers[fx.id];  // ramp the fade while it plays
+      if (au && !au.paused) au.volume = Ed.previewMuted ? 0 : clamp((fx.volume ?? 1) * sfxFade(fx, au.currentTime), 0, 1);
     }
   }
   Ed.lastT = t;
@@ -929,6 +939,8 @@ function renderInspector(tab) {
     } else if (s?.type === "sfx") {
       const fx = Ed.sfx.find((x) => x.id === s.id);
       parts = fx ? [h("b", {}, assetName(fx.asset)), slider(fx, "volume", 0, 2, 0.05, "Volume", (v) => `${Math.round(v * 100)}%`),
+        slider(fx, "fade_in", 0, Math.min(3, fx.dur || 3), 0.05, "Fade in", (v) => (v ? `${v.toFixed(2)}s` : "Off")),
+        slider(fx, "fade_out", 0, Math.min(3, fx.dur || 3), 0.05, "Fade out", (v) => (v ? `${v.toFixed(2)}s` : "Off")),
         h("button", { class: "btn small", onclick: () => { const a = new Audio(`${BASE}asset/${fx.asset}`); a.volume = clamp(fx.volume, 0, 1); a.play(); } }, ic("play"), "Preview"),
         h("button", { class: "btn small", onclick: () => edit(() => { fx.start = video.currentTime; }) }, "Move to playhead"), h("button", { class: "btn danger", onclick: deleteSel }, "Remove")] : [];
     } else parts = [h("div", { class: "hint" }, "Select a part of the video to change its speed, or an image or sound effect to adjust it.")];

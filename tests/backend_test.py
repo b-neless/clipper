@@ -280,5 +280,30 @@ assert abs(mL - pL) > 25, (mL, pL)        # left side changed by the effect
 assert abs(mR - pR) < 12, (mR, pR)        # right side left alone by the mask
 assert abs(fR - pR) > 25, (fR, pR)        # without a mask the right side inverts
 
+# --- sound-effect fade: the same sfx faded in is quieter overall than un-faded (tracks muted so only the sfx plays)
+snd = next((a for a in api("assets") if a.get("kind") == "sound"), None)
+if snd:
+    sdur = app.ff.probe(app.assets.path(snd["id"])).get("duration", 1.0) or 1.0
+    (Path(tmp) / "fade").mkdir(exist_ok=True)
+    def sfx_job(fade, title):
+        pr = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": max(1.5, min(4.0, sdur)), "speed": 1}],
+              "tracks": [{"index": i, "muted": True} for i in range(len(assets["tracks"]))],
+              "sfx": [{"asset": snd["id"], "start": 0.0, "volume": 1.0, "dur": sdur,
+                       "fade_in": min(1.2, sdur * 0.8) if fade else 0, "fade_out": 0}],
+              "track_names": [t["name"] for t in assets["tracks"]],
+              "export": {"format": "mp4", "resolution": "480", "quality": "low", "audio": "mix", "title": title, "folder": str(Path(tmp) / "fade")}}
+        j = api("export", project=pr)
+        wait(lambda: app.exporter.jobs[j["id"]]["state"] not in ("queued", "running"), 180)
+        return app.exporter.jobs[j["id"]]
+    import subprocess as _sp4, re as _re
+    def mean_db(pth):
+        out = _sp4.run([app.ff.path, "-hide_banner", "-i", pth, "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+        m = _re.search(r"mean_volume:\s*(-?[\d.]+) dB", out)
+        return float(m.group(1)) if m else None
+    jf, jp = sfx_job(True, "SfxFaded"), sfx_job(False, "SfxPlain")
+    df, dp = mean_db(jf["path"]), mean_db(jp["path"])
+    print("sfx mean volume faded vs plain (dB):", df, dp)
+    assert jf["state"] == jp["state"] == "done" and df is not None and dp is not None and df < dp - 1.5, (df, dp)
+
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)
