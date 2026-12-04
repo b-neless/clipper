@@ -42,6 +42,37 @@ function anRanges() {
   return out;
 }
 
+/* Little bands on each part showing its animations (In at the start, Out at the end, Combo across it). The inner edge
+   of an In or Out band drags to change that animation's length. */
+function animTimeline() {
+  if (!AN.cat) return [];
+  const sel = Ed.sel?.type === "piece" ? Ed.sel.i : null;
+  return anRanges().map((r) => {
+    const l = xOf(r.a), w = Math.max(6, xOf(r.b) - l), name = AN.byId[r.id]?.name || "Animation";
+    const label = r.kind === "in" ? "In" : r.kind === "out" ? "Out" : "Loop";
+    return h("div", { class: `anim-ind ${r.kind}` + (sel === r.seg.p ? " on" : ""), "data-piece": r.seg.p, style: { left: l + "px", width: w + "px" },
+      "data-tip": `${label}: ${name}${r.kind === "combo" ? "" : `, ${((r.b - r.a) / r.seg.speed).toFixed(1)}s — drag to change`}` },
+      r.kind === "out" ? h("span", { class: "anim-grip", "data-anim-handle": `${r.seg.p}:out` }) : null,
+      w > 26 ? h("span", { class: "anim-tag" }, label) : null,
+      r.kind === "in" ? h("span", { class: "anim-grip", "data-anim-handle": `${r.seg.p}:in` }) : null);
+  });
+}
+/* Drag the inner edge of an In/Out indicator to change its length. */
+function dragAnim(e, pieceIndex, kind) {
+  const p = Ed.pieces[pieceIndex], an = p?.anim?.[kind], def = an && AN.byId[an.id];
+  if (!def) return;
+  const r = anRanges().find((x) => x.seg.p === pieceIndex && x.kind === kind);
+  if (!r) return;
+  const anchor = kind === "in" ? r.a : r.b, sp = r.seg.speed, before = Ed.snapshot(), max = Math.min(def.duration.max, 5);
+  Ed.sel = { type: "piece", i: pieceIndex }; Ed.multi = []; renderTL(); updateTools();
+  drag(e, (ev) => {
+    const d = Math.abs(tOf(canvasX(ev)) - anchor) / sp;
+    an.dur = clamp(+(Math.round(d * 10) / 10).toFixed(1), def.duration.min, max);
+    renderTL();
+    if (Ed.tab === "part") renderInspector();
+  }, (_, moved) => { if (moved) { edit(null, { before }); AN.preview(pieceIndex, kind); } });
+}
+
 function anCanvas() {
   if (!AN.canvas) {
     AN.canvas = h("canvas", { class: "gl-layer", "aria-hidden": "true" });

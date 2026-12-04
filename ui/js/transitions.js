@@ -430,14 +430,31 @@ function trTimeline() {
   const segs = keptSegs(), plan = trPlan(), els = [];
   segs.slice(0, -1).forEach((s, k) => {
     const it = plan.find((x) => x.k === k), tr = s.tr && TR.byId[s.tr.id] ? s.tr : null;
-    if (it && !it.none) {
-      els.push(h("div", { class: "tr-band", style: { left: xOf(s.b - it.half * s.speed) + "px", width: Math.max(1, xOf(s.b) - xOf(s.b - it.half * s.speed)) + "px" } }));
-      els.push(h("div", { class: "tr-band", style: { left: xOf(segs[k + 1].a) + "px", width: Math.max(1, xOf(segs[k + 1].a + it.half * segs[k + 1].speed) - xOf(segs[k + 1].a)) + "px" } }));
-    }
     const sel = Ed.sel?.type === "cut" && Ed.sel.id === s.p;
+    if (it && !it.none) {
+      const l = xOf(s.b - it.half * s.speed), r = xOf(segs[k + 1].a + it.half * segs[k + 1].speed);
+      els.push(h("div", { class: "tr-ind" + (sel ? " sel" : ""), "data-tr": s.p, style: { left: l + "px", width: Math.max(10, r - l) + "px" },
+        "data-tip": `${TR.byId[tr.id].name}, ${it.d.toFixed(2)}s — drag an edge to change the length` },
+        h("span", { class: "tr-grip l", "data-tr-handle": s.p }), xOf(s.b) - l > 30 ? h("span", { class: "tr-len" }, `${it.d.toFixed(1)}s`) : null, h("span", { class: "tr-grip r", "data-tr-handle": s.p })));
+    }
     els.push(h("button", { class: "cut-chip" + (tr ? " on" : "") + (it?.none ? " none" : "") + (sel ? " sel" : ""), style: { left: xOf(s.b) + "px" }, "data-cut": s.p,
       "data-tip": tr ? `${TR.byId[tr.id].name}${it?.none ? " (no room here)" : `, ${it.d.toFixed(2)}s`}` : "Add a transition", "aria-label": tr ? `Transition: ${TR.byId[tr.id].name}` : "Add a transition",
       html: tr ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5l8 7-8 7zM20 5l-8 7 8 7z"/></svg>' : icon("plus") }));
   });
   return els;
+}
+/* Drag a transition's edge to change how long it runs (symmetric around the cut). Returns the new length typed back. */
+function dragTransition(e, p) {
+  const tr = Ed.pieces[p]?.tr;
+  if (!tr || !TR.byId[tr.id]) return;
+  const seg = keptSegs().find((s) => s.p === p);
+  if (!seg) return;
+  const before = Ed.snapshot(), def = TR.byId[tr.id], cx = xOf(seg.b), max = Math.min(def.duration.max, 4);
+  Ed.sel = { type: "cut", id: p }; Ed.multi = []; renderTL(); updateTools();
+  drag(e, (ev) => {
+    const d = Math.abs(tOf(canvasX(ev)) - seg.b) * 2;  // distance from the cut, both sides
+    tr.dur = clamp(+(Math.round(d * 20) / 20).toFixed(2), def.duration.min, max);
+    TR.invalidate(); renderTL();
+    if (Ed.tab === "trans") renderInspector();
+  }, (_, moved) => { if (moved) edit(null, { before }); });
 }

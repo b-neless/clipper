@@ -210,8 +210,8 @@ function timelineMenu(e) {
   if (!Ed.a) return;
   e.preventDefault();
   const x = e.clientX, y = e.clientY, t = tOf(canvasX(e));
-  const chip = e.target.closest("[data-cut]"), blk = e.target.closest("[data-blk]"), muteEl = e.target.closest("[data-mute]"), pieceEl = e.target.closest("[data-piece]"), lane = e.target.closest(".lane");
-  if (chip) { const k = +chip.dataset.cut; pickFor({ type: "cut", id: k }); return cutMenu(x, y, k); }
+  const chip = e.target.closest("[data-cut]"), trInd = e.target.closest("[data-tr]"), blk = e.target.closest("[data-blk]"), muteEl = e.target.closest("[data-mute]"), pieceEl = e.target.closest("[data-piece]"), lane = e.target.closest(".lane");
+  if (chip || trInd) { const k = +(chip || trInd).dataset[chip ? "cut" : "tr"]; pickFor({ type: "cut", id: k }); return cutMenu(x, y, k); }
   if (blk) { const type = blk.dataset.blk, obj = findItem(type, blk.dataset.id); if (!obj) return; pickFor({ type, id: obj.id }); return blockMenu(x, y, type, obj); }
   if (muteEl) { const ti = +muteEl.closest(".lane").dataset.track, mi = +muteEl.dataset.mute; Ed.sel = { type: "mute", t: ti, i: mi }; Ed.multi = []; renderTL(); updateTools(); return muteMenu(x, y, ti, mi); }
   if (pieceEl) { const i = +pieceEl.dataset.piece; pickFor({ type: "piece", i }); return pieceMenu(x, y, i); }

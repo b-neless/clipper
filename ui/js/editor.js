@@ -479,7 +479,7 @@ function renderTL() {
   const sel = Ed.sel;
   put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
     style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } }, (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
-    Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline());
+    Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline(), animTimeline());
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null,
@@ -526,6 +526,12 @@ function wireTimeline() {
   $("#tl-canvas").onmousedown = (e) => {
     if (e.button !== 0) return;
     const x = canvasX(e), t = tOf(x);
+    const trH = e.target.closest("[data-tr-handle]");
+    if (trH) { e.preventDefault(); return dragTransition(e, +trH.dataset.trHandle); }
+    const anH = e.target.closest("[data-anim-handle]");
+    if (anH) { e.preventDefault(); const [pi, kind] = anH.dataset.animHandle.split(":"); return dragAnim(e, +pi, kind); }
+    const trInd = e.target.closest("[data-tr]");
+    if (trInd) { e.preventDefault(); Ed.sel = { type: "cut", id: +trInd.dataset.tr }; Ed.multi = []; renderTL(); updateTools(); renderInspector("trans"); return; }
     const chip = e.target.closest("[data-cut]");
     if (chip) {
       e.preventDefault();

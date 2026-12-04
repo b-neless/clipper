@@ -162,6 +162,22 @@ try:
         shot(pg, "editor_transitions")
         pg.evaluate("seek(keptSegs()[0].b - 0.05)"); time.sleep(1.5)
         print("transition:", pg.evaluate("JSON.stringify(trPlan().map(x => [x.tr.id, +x.d.toFixed(3)]))"), "preview drawn:", pg.evaluate("!!(TR.canvas && !TR.canvas.hidden)"))
+        # transition indicator on the timeline + drag its grip to resize
+        print("tr indicator:", pg.evaluate("!!document.querySelector('.tr-ind') && (document.querySelector('.tr-ind .tr-len')||{}).textContent"))
+        d0 = pg.evaluate("Ed.pieces[0].tr.dur || TR.byId['whip'].duration.default")
+        gb = pg.query_selector(".tr-ind .tr-grip.r")
+        if gb:
+            bb = gb.bounding_box(); pg.mouse.move(bb["x"]+3, bb["y"]+bb["height"]/2); pg.mouse.down(); pg.mouse.move(bb["x"]+34, bb["y"]+bb["height"]/2, steps=6); pg.mouse.up(); time.sleep(0.3)
+            print("transition dur grew on drag:", pg.evaluate(f"Ed.pieces[0].tr.dur > {d0} - 0.001"))
+        # animation indicator: add In+Out to the last part and drag the In grip
+        pg.evaluate("const p=Ed.pieces[Ed.pieces.length-1]; p.anim={in:{id:'in_zoomin',dur:0.6},out:{id:'out_zoomout',dur:0.6}}; renderTL()"); time.sleep(0.3)
+        print("anim indicators:", pg.evaluate("[...document.querySelectorAll('.anim-ind .anim-tag')].map(e=>e.textContent)"))
+        ig = pg.query_selector(".anim-ind.in .anim-grip")
+        if ig:
+            ib = ig.bounding_box(); a0 = pg.evaluate("Ed.pieces[Ed.pieces.length-1].anim.in.dur"); pg.mouse.move(ib["x"]+3, ib["y"]+ib["height"]/2); pg.mouse.down(); pg.mouse.move(ib["x"]+38, ib["y"]+ib["height"]/2, steps=6); pg.mouse.up(); time.sleep(0.3)
+            print("in anim dur changed on drag:", pg.evaluate(f"Ed.pieces[Ed.pieces.length-1].anim.in.dur !== {a0}"))
+        pg.evaluate("Ed.pieces[Ed.pieces.length-1].anim=null; renderTL()")
+        shot(pg, "editor_indicators")
         # mute a range on the first audio track by dragging
         lane = pg.query_selector(".lane.audio").bounding_box()
         pg.mouse.move(x(5), lane["y"] + 20); pg.mouse.down(); pg.mouse.move(x(6.5), lane["y"] + 20, steps=6); pg.mouse.up()
@@ -197,9 +213,8 @@ try:
         pg.keyboard.press("Escape"); time.sleep(0.2)
         pg.click("[data-tab=info]"); time.sleep(0.4)
         shot(pg, "editor_info")
-        pg.click("#ed-back"); time.sleep(1)
-        print("saved project:", pg.evaluate(f"api('projects').then(r => r.length)"))
-        # right-click menus and copy/paste attributes
+        # right-click menus and copy/paste attributes (while the editor is still open)
+        pg.click("[data-tab=part]"); time.sleep(0.3)
         pg.evaluate("seek(1); addText(); Ed.texts[Ed.texts.length-1].text='Menu A'; Ed.texts[Ed.texts.length-1].color='#fbbf24'; Ed.texts[Ed.texts.length-1].size=12; Ed.texts[Ed.texts.length-1].style={o2:'#fff',glow:'#ff6a00'}; document.activeElement.blur(); renderTL()"); time.sleep(0.3)
         pg.evaluate("seek(5); addText(); Ed.texts[Ed.texts.length-1].text='Menu B'; document.activeElement.blur(); renderTL()"); time.sleep(0.3)
         pg.keyboard.press("Escape")
@@ -219,6 +234,8 @@ try:
         print("turn off hides it:", pg.evaluate("!!Ed.sel && !!(findItem(Ed.sel.type, Ed.sel.id)||{}).hidden"))
         pg.keyboard.press("v"); time.sleep(0.2)
         pg.evaluate("Ed.texts = Ed.texts.filter(t => !t.text.startsWith('Menu')); Ed.sel=null; Ed.multi=[]; renderTL()")
+        pg.click("#ed-back"); time.sleep(1)
+        print("saved project:", pg.evaluate(f"api('projects').then(r => r.length)"))
         pg.click("[data-nav=home]"); time.sleep(1.2)
         shot(pg, "home_full")
         # multi-select must work on the HOME grid too, not just the library
