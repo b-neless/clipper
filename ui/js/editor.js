@@ -206,7 +206,7 @@ function frame(gen) {
     Ed.audios.forEach((au) => { if (Math.abs(au.playbackRate - arate) > 0.001) au.playbackRate = arate; });
     if (TR.previewUntil != null && t >= TR.previewUntil) { pause(); t = video.currentTime; }
     for (const fx of Ed.sfx) {  // sound effects fire when the playhead crosses them
-      if (Ed.lastT < fx.start && t >= fx.start && t - fx.start < 0.25) {
+      if (!fx.hidden && Ed.lastT < fx.start && t >= fx.start && t - fx.start < 0.25) {
         const au = (Ed.sfxPlayers[fx.id] = Ed.sfxPlayers[fx.id] || new Audio(`${BASE}asset/${fx.asset}`));
         au.volume = Ed.previewMuted ? 0 : clamp(fx.volume ?? 1, 0, 1); au.currentTime = 0; au.play().catch(() => {});
       }
@@ -480,7 +480,7 @@ function renderTL() {
   put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
     style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } }, (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
     Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline());
-  const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : ""), "data-blk": type, "data-id": item.id,
+  const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null,
     (item.keys || []).map((k) => h("i", { class: "kf", style: { left: xOf(k.t) - xOf(item.start) + "px" } })));
@@ -966,7 +966,7 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"],
+  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"], ["Ctrl + C / X / V", "Copy, cut and paste texts, images, effects and sounds (pastes at the playhead)"], ["Ctrl + Shift + C / V", "Copy a thing's attributes and paste them onto others of the same kind"], ["V", "Turn the selected text, image, effect or sound off or on"], ["Right-click", "Menu for whatever is under the mouse"],
   ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),

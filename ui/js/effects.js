@@ -17,7 +17,7 @@ function fxCanvas() {
 /* Draw the effects under the playhead over what's on screen (the video, or a transition/animation canvas). */
 FX.update = (t) => {
   if (!Ed.active || !Ed.a || !FX.cat || !video.videoWidth) return FX.hide();
-  const live = (Ed.effects || []).filter((e) => t >= e.start && t < e.end && FX.byId[e.effect]);
+  const live = (Ed.effects || []).filter((e) => t >= e.start && t < e.end && FX.byId[e.effect] && !e.hidden);
   if (!live.length) return FX.hide();
   const c = fxCanvas();
   if (!FX.G) return;

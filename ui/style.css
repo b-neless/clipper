@@ -827,3 +827,7 @@ body.frameless.maxed .resize-edges { display: none; }
 .xd-main, .xd-side { min-height: 0; }
 .xd-side { overflow-y: auto; }
 .modal.xd-modal > .body { max-height: none; }
+
+/* a timeline item turned off (V): kept, but not in the preview or the export */
+.blk.off { opacity: .45; background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(0,0,0,.28) 6px 12px); }
+.blk.off::after { content: ""; position: absolute; left: 6px; right: 6px; top: 50%; border-top: 1px dashed rgba(255,255,255,.55); pointer-events: none; }

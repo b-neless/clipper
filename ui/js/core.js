@@ -95,6 +95,8 @@ const I = {
   discord: '<path d="M8 8.5c2.6-1 5.4-1 8 0M7.5 16c2.9 1.3 6.1 1.3 9 0"/><path d="M6.5 6.5L5 9c-1.2 2.6-1.3 5.6-.5 8.5 1.2.8 2.4 1.3 3.5 1.5l1-2M17.5 6.5L19 9c1.2 2.6 1.3 5.6.5 8.5-1.2.8-2.4 1.3-3.5 1.5l-1-2"/><circle cx="9.5" cy="12.5" r="1.2"/><circle cx="14.5" cy="12.5" r="1.2"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M3 3l18 18"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   text: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${I[name] || ""}</svg>`;
@@ -146,7 +148,8 @@ function toast(title, sub, opts = {}) {
 const errorToast = (e) => toast(String(e.message || e), null, { kind: "error" });
 
 /* ------------------------------------------------------------------ menus & dialogs */
-function closeLayer() { put($("#layer")); }
+let _menuOff = null;
+function closeLayer() { if (_menuOff) { document.removeEventListener("mousedown", _menuOff); _menuOff = null; } put($("#layer")); }
 function openMenu(x, y, items, opts = {}) {
   closeLayer();
   const menu = h("div", { class: "menu", role: "menu" }, items.filter(Boolean).map((it) => {
@@ -159,7 +162,8 @@ function openMenu(x, y, items, opts = {}) {
   const r = menu.getBoundingClientRect();
   menu.style.left = clamp(x, 6, innerWidth - r.width - 6) + "px";
   menu.style.top = clamp(y, 6, innerHeight - r.height - 6) + "px";
-  setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!menu.contains(e.target)) { closeLayer(); document.removeEventListener("mousedown", off); } }), 0);
+  _menuOff = (e) => { if (!menu.contains(e.target)) closeLayer(); };
+  setTimeout(() => _menuOff && document.addEventListener("mousedown", _menuOff), 0);
   return menu;
 }
 function menuAt(el, items) { const r = el.getBoundingClientRect(); return openMenu(r.left, r.bottom + 4, items); }

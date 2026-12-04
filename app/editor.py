@@ -826,6 +826,8 @@ class Exporter:
             raise KeyError("Clip not found")
         title = (project.get("export", {}).get("title") or f"{entry['title']} edit").strip()
         self.out_dir(project, self.app.library.path(entry["id"]))  # a missing folder fails now, not after rendering
+        project = dict(project, **{k: [x for x in project.get(k) or [] if not x.get("hidden")]  # turned off in the editor
+                                   for k in ("texts", "overlays", "sfx", "effects")})
         return self._new_job("edit", title, project=project, clip_id=entry["id"])
 
     def fast_trim(self, clip_id, a, b, title=None):

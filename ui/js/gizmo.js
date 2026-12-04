@@ -25,7 +25,7 @@ function renderTextLayer(t) {
   if (Ed.textEditing) return;
   const r = frameRect();
   Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
-  const vis = Ed.texts.filter((x) => t >= x.start && t < x.end && x.text.trim());
+  const vis = Ed.texts.filter((x) => t >= x.start && t < x.end && x.text.trim() && !x.hidden);
   const effs = vis.map((x) => kfAt(x, t));
   const key = JSON.stringify([r.w, r.h, effs]);
   if (layer.dataset.k !== key) {
@@ -52,7 +52,7 @@ function renderOverlayLayer(t) {
   if (!Ed.active || !Ed.a) return put(layer);
   const r = frameRect();
   Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
-  const vis = Ed.overlays.filter((o) => t >= o.start && t < o.end);
+  const vis = Ed.overlays.filter((o) => t >= o.start && t < o.end && !o.hidden);
   const effs = vis.map((o) => kfAt(o, t));
   const key = JSON.stringify([r.w, r.h, effs]);
   if (layer.dataset.k !== key) {
