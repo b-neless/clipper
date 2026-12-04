@@ -9,7 +9,7 @@ runs q from 0 to 1 over its length, the Out version runs it back from 1 to 0. Co
 """
 
 from . import transitions as T
-from .transitions import (A, PI, R, EN, POINT, Cond, CAvg, CScale, Channels, Light, Solid, WHITE, aspect, bell, cell,
+from .transitions import (A, PI, R, EN, POINT, Cond, CAvg, CMix, CScale, Channels, Light, Solid, WHITE, aspect, atan2, bell, cell,
                           clamp, cos, deg, ease, exp, fabs, floor, fmax, fmin, fract, gt, hash2, hypot, lt, mod, noise1, p,
                           pw, r, sin, smooth, sq, u, v)
 
@@ -241,6 +241,129 @@ def _squash(q):
     sx = across * spring + (1.0 - across) * other
     sy = (1.0 - across) * spring + across * other
     return placed(sx=fmax(sx, 0.001), sy=fmax(sy, 0.001))
+
+
+
+# ------------------------------------------------------------------------------- more in / out (from CapCut's lists)
+@motion("panels", "Panels", "Reveal", "Arrives as panels sliding in from alternate sides.", "Leaves as panels sliding apart.",
+        ["panels", "strips", "split", "slices", "assemble", "planks"],
+        [R("count", "Panels", 2, 12, 3, step=1), EN("orientation", "Panels", [("vertical", "Upright, sliding up and down"), ("horizontal", "Level, sliding across")]),
+         R("stagger", "Stagger", 0, 1, 0.35)])
+def _panels(q):
+    """Panel i slides along its length from alternate ends, starting after a stagger."""
+    vert = T.Switch("orientation", [1.0, 0.0])
+    across = vert * u + (1.0 - vert) * v
+    n = p("count")
+    i = cell(across * n)
+    sgn = mod(i, 2.0) * 2.0 - 1.0
+    st = p("stagger")
+    qq = clamp(q * (1.0 + st) - st * i / fmax(n - 1.0, 1.0), 0.0, 1.0)
+    k = sq(1.0 - qq) * sgn * 1.05
+    return placed(dx=(1.0 - vert) * k, dy=vert * k)
+
+
+@motion("tiles", "Tiles", "Reveal", "Builds up from tiles that pop in one by one.", "Breaks into tiles that pop out one by one.",
+        ["tiles", "grid", "build", "blocks", "quadrants", "assemble"],
+        [R("count", "Tiles across", 2, 10, 4, step=1), EN("order", "Order", [("reading", "Left to right"), ("random", "Random"), ("centre", "From the centre")]), T.SEED])
+def _tiles(q):
+    """Each tile scales up about its own centre once the progress passes its place in the order."""
+    n = p("count")
+    rows = fmax(1.0, floor(n / aspect + 0.5))
+    i, j = cell(u * n), cell(v * rows)
+    key = T.Switch("order", [(i + j * n) / fmax(n * rows - 1.0, 1.0), hash2(i + p("seed"), j),
+                             hypot(i + 0.5 - n / 2.0, j + 0.5 - rows / 2.0) / hypot(n / 2.0, rows / 2.0)])
+    g = clamp(q * 1.6 - key * 0.6, 0.0, 1.0)
+    s = fmax(g * (1.0 + 0.2 * sin(PI * g)), 0.001)
+    cu, cv = (i + 0.5) / n, (j + 0.5) / rows
+    uu, vv = cu + (u - cu) / s, cv + (v - cv) / s
+    ok = lt(fabs(uu - cu), 0.5 / n) * lt(fabs(vv - cv), 0.5 / rows)
+    return Cond(ok, A(uu, vv), Solid(BLACK))
+
+
+@motion("zoomblur", "Zoom blur", "Basic", "Rushes in from close up through a zoom blur.", "Rushes away into a zoom blur.",
+        ["zoom", "blur", "rush", "punch", "radial", "speed"],
+        [R("from", "Start size", 1.1, 3, 1.8, step=0.05), R("blur", "Blur", 0, 1, 0.7)])
+def _zoomblur(q):
+    """The picture scaled from the start size to 1, averaged over nine scales spread by the remaining motion."""
+    s0 = p("from") + (1.0 - p("from")) * q
+    spread = (1.0 - q) * p("blur") * 0.25
+    taps = [A(0.5 + (u - 0.5) / (s0 * (1.0 + k * spread)), 0.5 + (v - 0.5) / (s0 * (1.0 + k * spread))) for k in (-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0)]
+    return CScale(CAvg(taps), clamp(q * 3.0, 0.0, 1.0))
+
+
+@motion("swirl", "Swirl", "Rotate", "Unwinds out of a swirl.", "Winds away into a swirl.", ["swirl", "twist", "spiral", "vortex", "smear"],
+        [R("amount", "Twist", -3, 3, 1.5, step=0.05)])
+def _swirl(q):
+    """Points are turned about the centre by an angle that is largest in the middle and shrinks to nothing as q reaches 1."""
+    x, y = (u - 0.5) * aspect, v - 0.5
+    d = hypot(x, y)
+    a = atan2(y, x) + p("amount") * PI * sq(1.0 - q) * exp(-d * 2.5)
+    uu, vv = d * cos(a) / aspect + 0.5, d * sin(a) + 0.5
+    ok = gt(uu, 0.0) * lt(uu, 1.0) * gt(vv, 0.0) * lt(vv, 1.0)
+    return CScale(Cond(ok, A(uu, vv), Solid(BLACK)), clamp(q * 2.5, 0.0, 1.0))
+
+
+@motion("shake", "Shake", "Bounce", "Lands with a hard shake that settles.", "Shakes harder and harder, then drops out.", ["shake", "impact", "buzz", "earthquake", "slam"],
+        [R("amount", "Strength", 0.005, 0.1, 0.04, step=0.001), T.SEED])
+def _shakein(q):
+    """Random offsets that change every frame-ish step, scaled by the remaining motion, zoomed in a little to hide the edges."""
+    k = p("amount") * sq(1.0 - q)
+    st = floor((1.0 - q) * 40.0)
+    ox = (hash2(st, p("seed")) - 0.5) * 2.0 * k
+    oy = (hash2(st + 7.0, p("seed")) - 0.5) * 2.0 * k
+    return CScale(placed(dx=ox, dy=oy, scale=1.0 + k * 2.5), clamp(q * 4.0, 0.0, 1.0))
+
+
+@motion("slit", "Split open", "Reveal", "Opens out of a slit in the middle.", "Closes into a slit in the middle.", ["split", "slit", "open", "reveal", "middle"],
+        [EN("orientation", "Slit", [("level", "Level (opens up and down)"), ("upright", "Upright (opens sideways)")]), R("feather", "Feather", 0.002, 0.1, 0.01, simple=False)])
+def _slit(q):
+    """The visible band's half-width grows with q from the middle line."""
+    d = T.Switch("orientation", [fabs(v - 0.5), fabs(u - 0.5)])
+    f = p("feather")
+    return CScale(A(), clamp((q * (0.5 + f) - d) / f, 0.0, 1.0))
+
+
+@motion("roll", "Roll", "Rotate", "Rolls in from a side like a wheel.", "Rolls out to a side.", ["roll", "wheel", "rotate", "tumble", "disc"],
+        [EN("direction", "Direction", DIRS[:2])])
+def _roll(q):
+    """Translation from the side with a rotation matching the distance travelled, scaled down a little on the way."""
+    dx = T.Switch("direction", [-1.0, 1.0])
+    k = 1.0 - q
+    return placed(dx=dx * k * 1.1, rot=dx * k * 260.0, scale=fmax(1.0 - 0.35 * k, 0.001))
+
+
+@motion("liquid", "Liquid fill", "Reveal", "Fills up from the bottom like liquid, with a wavy surface.", "Drains away downwards.", ["liquid", "fill", "water", "pour", "wave"],
+        [R("waves", "Waves", 0, 1, 0.5), R("feather", "Feather", 0.002, 0.05, 0.006, simple=False)])
+def _liquid(q):
+    """A level rising from below the frame to above it, with two travelling sine waves on its surface."""
+    level = 1.0 - q * 1.15 + 0.075
+    surf = level + (sin(u * aspect * 9.0 + q * 12.0) * 0.02 + sin(u * aspect * 4.0 - q * 7.0) * 0.015) * p("waves") * bell(q)
+    f = p("feather")
+    return CScale(A(), clamp((v - surf) / f, 0.0, 1.0))
+
+
+@motion("rgb", "Colour split", "Glitch", "The red, green and blue copies slide together into one picture.", "The colours slide apart and fade.",
+        ["rgb", "chromatic", "colour split", "optics", "glitch"],
+        [R("amount", "Distance", 0.01, 0.3, 0.08, step=0.005), EN("way", "Split", [("side", "Sideways"), ("zoom", "Zooming")])])
+def _rgbin(q):
+    """Red and blue are offset (sideways or by scale) by the remaining motion; green stays put."""
+    k = p("amount") * sq(1.0 - q)
+    side = lt(p("way"), 0.5)
+    rr = Cond(side, A(u - k / aspect, v), A(0.5 + (u - 0.5) * (1.0 - k), 0.5 + (v - 0.5) * (1.0 - k)))
+    bb = Cond(side, A(u + k / aspect, v), A(0.5 + (u - 0.5) * (1.0 + k), 0.5 + (v - 0.5) * (1.0 + k)))
+    return CScale(Channels(rr, A(), bb), clamp(q * 2.0, 0.0, 1.0))
+
+
+@motion("smear", "Smear slide", "Basic", "Slides in fast with a motion smear that sharpens as it lands.", "Slides out fast into a smear.",
+        ["smear", "slide", "motion blur", "swipe", "whip"],
+        [EN("direction", "Direction", DIRS), R("distance", "Distance", 0.1, 1, 0.6)])
+def _smear(q):
+    """A slide whose nine samples are spread along the motion by its remaining speed."""
+    dx, dy = dir_xy()
+    k = p("distance") * sq(1.0 - q)
+    sp = p("distance") * 2.0 * (1.0 - q) * 0.12
+    taps = [placed(dx=dx * (k + t * sp), dy=dy * (k + t * sp)) for t in (-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0)]
+    return CAvg(taps)
 
 
 # ------------------------------------------------------------------------------------------------ combo (the whole part)
