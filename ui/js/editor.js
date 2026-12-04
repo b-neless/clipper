@@ -229,7 +229,8 @@ function frame(gen) {
   }
   Ed.lastT = t;
   Ed.tracks.forEach((tr, i) => {
-    const muted = tr.muted || tr.mutes.some(([a, b]) => t >= a && t < b);
+    const anySolo = Ed.tracks.some((x) => x.solo);
+    const muted = tr.muted || tr.mutes.some(([a, b]) => t >= a && t < b) || (anySolo && !tr.solo);
     setGain(i, muted ? 0 : tr.volume);
     const au = Ed.audios[i];
     if (Ed.playing && au && au.readyState > 1 && Math.abs(au.currentTime - t) > 0.15) au.currentTime = t;
@@ -437,7 +438,9 @@ function buildHeads() {
     heads.push(h("div", { class: "lane-head", style: { height: LANE.audio + "px", "--c": t.color } }, h("span", { class: "sw" }),
       h("div", { class: "info" }, h("span", { class: "nm", title: t.name }, t.name, t.mutes.length ? h("small", {}, `${t.mutes.length} muted`) : null),
         h("div", { class: "ctl" }, h("button", { class: "mute" + (t.muted ? " on" : ""), "data-tip": t.muted ? `Unmute ${t.name}` : `Mute all of ${t.name}`, html: icon(t.muted ? "muted" : "volume"),
-          onclick: () => edit(() => { t.muted = !t.muted; buildHeads(); }) }), slider, volLabel))));
+          onclick: () => edit(() => { t.muted = !t.muted; buildHeads(); }) }),
+          h("button", { class: "solo" + (t.solo ? " on" : ""), "data-tip": t.solo ? `Stop soloing ${t.name}` : `Solo ${t.name} (hear only this while editing)`, onclick: () => { t.solo = !t.solo; buildHeads(); } }, "S"),
+          slider, volLabel))));
   });
   put($("#tl-heads"), heads);
 }

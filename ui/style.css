@@ -864,3 +864,8 @@ body.frameless.maxed .resize-edges { display: none; }
 .video-box.comparing::after { content: "Original"; position: absolute; left: 10px; top: 10px; z-index: 5; padding: 3px 9px; border-radius: 6px;
   background: rgba(2, 8, 16, .72); color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .3px; pointer-events: none; }
 .tbtn.on { background: var(--accent); color: var(--on-accent); }
+
+/* solo button on an audio track head (monitoring only; not saved or exported) */
+.lane-head .ctl .solo { width: 22px; height: 22px; flex: none; border-radius: 6px; font-size: 11px; font-weight: 800; color: var(--dim); background: var(--panel); border: 1px solid var(--line); }
+.lane-head .ctl .solo:hover { color: var(--text); }
+.lane-head .ctl .solo.on { background: var(--warn, #f5b74a); color: #1a1205; border-color: transparent; }
