@@ -466,3 +466,4 @@ Night: Green…tshade, Gold N…tscape, Eerie Glow, Neon Glaze, Orange Magic, Ra
 Purple Night, Night Neon, Cosmic Chill, City Lights.
 Filters are colour grades (lookup tables). Waver's looks are its own grades in the same families: warm/cool, vivid/muted, faded/matte, mono variants (cool, warm, hard, soft, bronze), film and movie grades (teal and orange,
 deep cyan, digital green, urban grey, pulp), night grades (purple dusk, cold mist, gold and teal, green), soft portrait glow and vivid landscape. 16 added 2026-12-04 (43 in all).
+Waver transitions added 2026-12-04 (45 in all): Blur through, Zoom through, Shatter, Page turn, Kaleidoscope.

@@ -3489,6 +3489,387 @@
    "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
   },
   {
+   "id": "transition.blur",
+   "category": "Transition",
+   "subcategory": "Basic",
+   "name": "Blur through",
+   "description": "The shot goes out of focus, and the next one comes back into focus.",
+   "purpose": "Soft changes of time or place; gentler than a dissolve.",
+   "tags": [
+    "blur",
+    "defocus",
+    "focus",
+    "soft",
+    "dream"
+   ],
+   "algorithm": "A 9-tap blur whose spread peaks at the cut; the shots swap in the middle with a short crossfade.",
+   "parameters": [
+    {
+     "id": "amount",
+     "name": "Blur",
+     "kind": "range",
+     "min": 0.002,
+     "max": 0.04,
+     "step": 0.001,
+     "default": 0.016,
+     "simple": true,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.7,
+    "min": 0.2,
+    "max": 2.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.zoomblur",
+   "category": "Transition",
+   "subcategory": "Motion",
+   "name": "Zoom through",
+   "description": "Rushes into the shot with a zoom blur and out of the next one.",
+   "purpose": "Fast, energetic cuts in action and travel edits.",
+   "tags": [
+    "zoom",
+    "blur",
+    "rush",
+    "punch",
+    "radial",
+    "warp"
+   ],
+   "algorithm": "Before the cut A scales up towards the centre, after it B scales down from big; nine samples along the zoom make the blur.",
+   "parameters": [
+    {
+     "id": "amount",
+     "name": "Zoom",
+     "kind": "range",
+     "min": 0.2,
+     "max": 2,
+     "step": 0.05,
+     "default": 0.8,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "blur",
+     "name": "Blur",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.7,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "focus_x",
+     "name": "Centre (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "focus_y",
+     "name": "Centre (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.5,
+    "min": 0.15,
+    "max": 1.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.shatter",
+   "category": "Transition",
+   "subcategory": "Glitch",
+   "name": "Shatter",
+   "description": "The shot breaks into shards that fly apart, uncovering the next one.",
+   "purpose": "Hard hits, breaks and drops; big moments in gaming clips.",
+   "tags": [
+    "shatter",
+    "glass",
+    "break",
+    "shards",
+    "smash",
+    "pieces"
+   ],
+   "algorithm": "Squares split into triangles; each triangle moves out from the impact point and down, faster for ones nearer the impact.\nA pixel samples A shifted back by its shard's offset; where that leaves the shard, B shows through.",
+   "parameters": [
+    {
+     "id": "size",
+     "name": "Shards across",
+     "kind": "range",
+     "min": 3,
+     "max": 12,
+     "step": 1,
+     "default": 6,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "spread",
+     "name": "Spread",
+     "kind": "range",
+     "min": 0.2,
+     "max": 2,
+     "step": 0.05,
+     "default": 1,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "focus_x",
+     "name": "Impact point (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "focus_y",
+     "name": "Impact point (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "seed",
+     "name": "Variation",
+     "kind": "range",
+     "min": 0,
+     "max": 99,
+     "step": 1,
+     "default": 7,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.8,
+    "min": 0.3,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.pageturn",
+   "category": "Transition",
+   "subcategory": "3D",
+   "name": "Page turn",
+   "description": "The shot peels away from a corner like a page, showing the next one underneath.",
+   "purpose": "Storybook, scrapbook and recap edits.",
+   "tags": [
+    "page",
+    "turn",
+    "curl",
+    "peel",
+    "book",
+    "corner"
+   ],
+   "algorithm": "A fold line moves across from the corner. Ahead of it the page is gone (B); just behind it the folded-over back of\nthe page (A mirrored across the fold, paler) covers a strip; the rest is A, shaded near the fold.",
+   "parameters": [
+    {
+     "id": "corner",
+     "name": "Peels from",
+     "kind": "enum",
+     "options": [
+      [
+       "br",
+       "Bottom right"
+      ],
+      [
+       "tr",
+       "Top right"
+      ],
+      [
+       "bl",
+       "Bottom left"
+      ],
+      [
+       "tl",
+       "Top left"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "shade",
+     "name": "Shading",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.6,
+     "simple": true,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.8,
+    "min": 0.3,
+    "max": 2.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.kaleido",
+   "category": "Transition",
+   "subcategory": "Distortion",
+   "name": "Kaleidoscope",
+   "description": "The shot folds into a turning kaleidoscope and unfolds as the next one.",
+   "purpose": "Trippy music edits and dreamlike changes.",
+   "tags": [
+    "kaleidoscope",
+    "mirror",
+    "trippy",
+    "mandala",
+    "spin"
+   ],
+   "algorithm": "The kaleidoscope fold strengthens towards the cut and relaxes after it; the shots crossfade around the middle.",
+   "parameters": [
+    {
+     "id": "segments",
+     "name": "Slices",
+     "kind": "range",
+     "min": 3,
+     "max": 12,
+     "step": 1,
+     "default": 6,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "turn",
+     "name": "Turn",
+     "kind": "range",
+     "min": -360,
+     "max": 360,
+     "step": 5,
+     "default": 120,
+     "simple": true,
+     "unit": "\u00b0"
+    }
+   ],
+   "duration": {
+    "default": 0.9,
+    "min": 0.3,
+    "max": 2.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
    "id": "clip_sound.tide",
    "category": "Clip sound",
    "subcategory": "Waver",

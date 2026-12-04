@@ -1226,13 +1226,114 @@ def _tileflip(t):
     return Cond(inside, CScale(face, 0.55 + 0.45 * w), Solid(pcol("background")))
 
 
+# ---- batch 3, after going through CapCut's Classic, Blur, Movement, Glitch and Distortion transition panels
+@transition("blur", "Blur through", "Basic", "The shot goes out of focus, and the next one comes back into focus.",
+            "Soft changes of time or place; gentler than a dissolve.", ["blur", "defocus", "focus", "soft", "dream"], (0.7, 0.2, 2.5),
+            [R("amount", "Blur", 0.002, 0.04, 0.016, step=0.001)])
+def _blurthrough(t):
+    """A 9-tap blur whose spread peaks at the cut; the shots swap in the middle with a short crossfade."""
+    k = p("amount") * bell(t)
+    ab = CAvg([A(u + i * k, v + j * k * aspect) for i in (-1.0, 0.0, 1.0) for j in (-1.0, 0.0, 1.0)])
+    bb = CAvg([B(u + i * k, v + j * k * aspect) for i in (-1.0, 0.0, 1.0) for j in (-1.0, 0.0, 1.0)])
+    return CMix(ab, bb, smooth(0.4, 0.6, t))
+
+
+@transition("zoomblur", "Zoom through", "Motion", "Rushes into the shot with a zoom blur and out of the next one.",
+            "Fast, energetic cuts in action and travel edits.", ["zoom", "blur", "rush", "punch", "radial", "warp"], (0.5, 0.15, 1.5),
+            [R("amount", "Zoom", 0.2, 2, 0.8, step=0.05), R("blur", "Blur", 0, 1, 0.7), *POINT("focus", "Centre", simple=False)])
+def _zoomblur(t):
+    """Before the cut A scales up towards the centre, after it B scales down from big; nine samples along the zoom make the blur."""
+    fx, fy = focus()
+    first = lt(t, 0.5)
+    z = Cond(first, 1.0 + p("amount") * sq(t * 2.0), 1.0 + p("amount") * sq((1.0 - t) * 2.0))
+    spread = p("blur") * 0.08 * bell(t)
+    def at(src, zz):
+        return CAvg([src(fx + (u - fx) / (zz * (1.0 + k * spread)), fy + (v - fy) / (zz * (1.0 + k * spread))) for k in (-1.0, -0.5, 0.0, 0.5, 1.0)])
+    return Cond(first, at(A, z), at(B, z))
+
+
+@transition("shatter", "Shatter", "Glitch", "The shot breaks into shards that fly apart, uncovering the next one.",
+            "Hard hits, breaks and drops; big moments in gaming clips.", ["shatter", "glass", "break", "shards", "smash", "pieces"], (0.8, 0.3, 2.0),
+            [R("size", "Shards across", 3, 12, 6, step=1), R("spread", "Spread", 0.2, 2, 1, step=0.05), *POINT("focus", "Impact point", simple=False), SEED])
+def _shatter(t):
+    """Squares split into triangles; each triangle moves out from the impact point and down, faster for ones nearer the impact.
+    A pixel samples A shifted back by its shard's offset; where that leaves the shard, B shows through."""
+    fx, fy = focus()
+    n = p("size")
+    rows = fmax(1.0, floor(n / aspect + 0.5))
+
+    def shard(uu, vv):
+        i, j = cell(uu * n), cell(vv * rows)
+        fu, fv = fract(uu * n), fract(vv * rows)
+        tri = Cond(gt(hash2(i + p("seed"), j), 0.5), gt(fu, fv), gt(fu + fv, 1.0))
+        return i, j, tri
+    i, j, tri = shard(u, v)
+    cx, cy = (i + 0.5) / n - fx, (j + 0.5) / rows - fy
+    dist = hypot(cx * aspect, cy)
+    h = hash2(i * 3.0 + tri, j + p("seed"))
+    go = clamp(t * 1.6 - dist * 0.5 - h * 0.15, 0.0, 1.0)
+    ox = (cx / fmax(dist, 0.05) * 0.4 + (h - 0.5) * 0.3) * go * p("spread")
+    oy = (cy / fmax(dist, 0.05) * 0.4 + 0.9 * go) * go * p("spread")
+    su, sv = u - ox / aspect, v - oy
+    i2, j2, tri2 = shard(su, sv)
+    same = lt(fabs(i2 - i) + fabs(j2 - j) + fabs(tri2 - tri), 0.5) * gt(su, 0.0) * lt(su, 1.0) * gt(sv, 0.0) * lt(sv, 1.0)
+    crack = gt(t, 0.02) * lt(go, 0.02) * lt(fmin(fmin(fract(u * n), 1.0 - fract(u * n)), fmin(fract(v * rows), 1.0 - fract(v * rows))), 0.015)
+    piece = CScale(A(su, sv), 1.0 - 0.35 * go * h)
+    return Cond(same, Light(piece, WHITE, crack * 0.6), B())
+
+
+@transition("pageturn", "Page turn", "3D", "The shot peels away from a corner like a page, showing the next one underneath.",
+            "Storybook, scrapbook and recap edits.", ["page", "turn", "curl", "peel", "book", "corner"], (0.8, 0.3, 2.5),
+            [EN("corner", "Peels from", [("br", "Bottom right"), ("tr", "Top right"), ("bl", "Bottom left"), ("tl", "Top left")]),
+             R("shade", "Shading", 0, 1, 0.6)])
+def _pageturn(t):
+    """A fold line moves across from the corner. Ahead of it the page is gone (B); just behind it the folded-over back of
+    the page (A mirrored across the fold, paler) covers a strip; the rest is A, shaded near the fold."""
+    sx = Switch("corner", [1.0, 1.0, -1.0, -1.0])
+    sy = Switch("corner", [1.0, -1.0, 1.0, -1.0])
+    x, y = (u - 0.5) * aspect * sx, (v - 0.5) * sy            # corner at (+aspect/2, +1/2)
+    dx, dy = aspect * 0.5, 0.5
+    L = hypot(dx, dy)
+    nx, ny = dx / L, dy / L                                    # direction towards the corner
+    d = x * nx + y * ny                                        # distance along it
+    fold = L * (1.0 - t * 2.02)                                # the fold sweeps from the corner past the far corner
+    gone = gt(d, fold)
+    mirror_d = 2.0 * fold - d                                  # where the folded back of the page lands
+    back = lt(d, fold) * gt(d, fold - (L - fold) * 0.9 * gt(L - fold, 0.0)) * gt(2.0 * fold - d, fold)
+    bx, by = x + (mirror_d - d) * nx, y + (mirror_d - d) * ny
+    bu, bv = bx / (aspect * sx) + 0.5, by / sy + 0.5
+    inside_back = back * gt(bu, 0.0) * lt(bu, 1.0) * gt(bv, 0.0) * lt(bv, 1.0) * lt(mirror_d, L)
+    shade = 1.0 - p("shade") * 0.45 * exp(-fabs(d - fold) / 0.04)
+    paper = Light(CScale(A(bu, bv), 0.55), WHITE, 0.35)
+    under = CScale(B(), 1.0 - p("shade") * 0.5 * exp(-fmax(d - fold, 0.0) / 0.05) * gt(t, 0.01))
+    return Cond(inside_back, CScale(paper, 0.8 + 0.2 * smooth(0.0, 0.1, fold - d)), Cond(gone, under, CScale(A(), shade)))
+
+
+@transition("kaleido", "Kaleidoscope", "Distortion", "The shot folds into a turning kaleidoscope and unfolds as the next one.",
+            "Trippy music edits and dreamlike changes.", ["kaleidoscope", "mirror", "trippy", "mandala", "spin"], (0.9, 0.3, 2.5),
+            [R("segments", "Slices", 3, 12, 6, step=1), R("turn", "Turn", -360, 360, 120, step=5, unit="°")])
+def _kaleido(t):
+    """The kaleidoscope fold strengthens towards the cut and relaxes after it; the shots crossfade around the middle."""
+    k = bell(t)
+    x, y = (u - 0.5) * aspect, v - 0.5
+    seg = 2.0 * PI / p("segments")
+    a0 = atan2(y, x) + deg(p("turn")) * t
+    a = fabs(mod(a0, seg) - seg * 0.5)
+    rad = hypot(x, y) * (1.0 - 0.3 * k)
+    fa = a0 * (1.0 - k) + a * k                                # blend from the plain angle to the folded one
+    uu, vv = mirror(rad * cos(fa) / aspect + 0.5), mirror(rad * sin(fa) + 0.5)
+    return CMix(A(uu, vv), B(uu, vv), smooth(0.35, 0.65, t))
+
+
 MEASURED_MS = {"dissolve": 61, "dip": 42, "luma": 82, "dream": 1774, "leak": 106, "burn": 1091, "whip": 1706, "slide": 384,
                "zoom": 1229, "roll": 935, "shake": 219, "rgb": 2088, "tear": 995, "pixel": 143, "blocks": 1250, "signature": 773,
                "ripple": 676, "shockwave": 677, "melt": 634, "wipe": 95, "shape": 88, "clock": 90, "blinds": 80, "mosaic": 94,
                "cube": 729, "flip": 382, "impact": 438,
                # batch 2, scaled to the same machine by re-timing dissolve, slide and rgb
                "strobe": 44, "doors": 418, "quarters": 373, "strips": 385, "card": 269, "fall": 327, "swirl": 523, "wave": 443,
-               "vhs": 1147, "static": 169, "glow": 995, "dots": 78, "tileflip": 610}
+               "vhs": 1147, "static": 169, "glow": 995, "dots": 78, "tileflip": 610,
+               # batch 3, scaled the same way (2026-12-04)
+               "blur": 2011, "zoomblur": 1020, "shatter": 1142, "pageturn": 543, "kaleido": 624}
 for _x in CATALOGUE:
     _ms = MEASURED_MS.get(_x["id"])
     _x["perf"] = "light" if _ms is not None and _ms < 300 else "medium" if _ms is not None and _ms <= 1000 else "heavy"

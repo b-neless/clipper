@@ -30,7 +30,7 @@ Distortion (the list scrolls further).
 | Petal Wind | Trending, Pro | Not inspected | None yet (particle engine needed) |
 | Paper Ball | Trending, Pro | Not inspected | None yet |
 
-Waver's own 40 transitions (each a separate algorithm, all preview- and export-verified) are listed in
+Waver's own 45 transitions (each a separate algorithm, all preview- and export-verified) are listed in
 [CREATIVE_ASSET_REGISTER](CREATIVE_ASSET_REGISTER.md).
 
 ## Animations (In / Out / Combo)
