@@ -129,6 +129,28 @@ try:
         pg.mouse.click(x(1), ry); pg.keyboard.press("t"); time.sleep(0.3)
         pg.fill("#insp textarea", "CLUTCH"); pg.locator("#insp textarea").dispatch_event("change"); time.sleep(0.3)
         shot(pg, "editor_text")
+        # timeline snapping: dragging a text block near the playhead should snap its start onto it
+        pg.evaluate("Ed.texts=[{id:'snp',text:'SNAP',start:1,end:2.2,x:0.5,y:0.86,scale:1,size:8,font:'impact',color:'#fff'}]; Ed.sel=null; Ed.multi=[]; Ed.snap=true; changed(); renderTL(); seek(5.0)")
+        time.sleep(0.4)
+        cbox = pg.query_selector("#tl-canvas").bounding_box()
+        Dd = pg.evaluate("Ed.D"); pps = cbox["width"] / Dd
+        off = min(0.09, 0.6 * 7 / pps)             # inside the 7px snap threshold
+        blk = pg.query_selector('[data-blk=text][data-id=snp]').bounding_box()
+        cx, cy = blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2
+        dx = ((5.0 - off) - 1) * pps               # move so the start lands just left of the playhead
+        pg.mouse.move(cx, cy); pg.mouse.down(); pg.mouse.move(cx + dx, cy, steps=12); pg.mouse.up(); time.sleep(0.3)
+        snapped = pg.evaluate("Ed.texts[0].start")
+        print("snap start:", round(snapped, 3))
+        if abs(snapped - 5.0) > 0.05: errors.append(f"timeline snap failed: start={snapped} expected ~5.0")
+        # holding Alt must bypass snapping
+        pg.evaluate("Ed.texts[0].start=1; Ed.texts[0].end=2.2; renderTL(); seek(5.0)"); time.sleep(0.2)
+        blk = pg.query_selector('[data-blk=text][data-id=snp]').bounding_box()
+        pg.keyboard.down("Alt"); pg.mouse.move(blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2); pg.mouse.down()
+        pg.mouse.move(blk["x"] + blk["width"] / 2 + dx, blk["y"] + blk["height"] / 2, steps=12); pg.mouse.up(); pg.keyboard.up("Alt"); time.sleep(0.3)
+        no_snap = pg.evaluate("Ed.texts[0].start")
+        print("alt start:", round(no_snap, 3))
+        if abs(no_snap - 5.0) < 0.03: errors.append(f"Alt should bypass snap but start={no_snap}")
+        pg.evaluate("Ed.texts=[]; Ed.sel=null; changed(); renderTL()"); time.sleep(0.2)
         pg.click(".tabs [data-tab=media]"); time.sleep(1)
         shot(pg, "editor_media")
         pg.click("#insp .asset >> nth=0"); time.sleep(0.5)

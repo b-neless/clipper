@@ -58,6 +58,7 @@ async function openEditor(id) {
   Ed.saveAs = `${a.title} edit`;
   if (a.project?.snap) { try { Ed.restore(a.project.snap); } catch { /* fresh edit */ } }
   $("#t-zoom").value = 1;
+  Ed.snap = S.state?.settings?.ui?.timeline_snap !== false; updateSnapBtn();
   $("#ed-title").value = a.title;
   $("#ed-saved").textContent = a.project ? "Edits restored" : "";
   video.playbackRate = 1; $("#tp-rate").value = "1";
@@ -385,6 +386,29 @@ const xOf = (t) => (t / Ed.D) * Ed.W;
 const tOf = (x) => clamp((x / Ed.W) * Ed.D, 0, Ed.D);
 const canvasX = (e) => e.clientX - $("#tl-canvas").getBoundingClientRect().left;
 
+/* ---- snapping (CapCut-style): while dragging, pull an edge to nearby timeline landmarks and show a guide line. */
+const TL_SNAP_PX = 7;
+function snapCandidates(exclude, withPlayhead) {
+  const ex = new Set(exclude), out = [0, Ed.D];
+  if (withPlayhead) out.push(video.currentTime);               // the playhead
+  (Ed.marks || []).forEach((m) => out.push(m.t));              // markers
+  keptSegs().forEach((sg) => { out.push(sg.a); out.push(sg.b); }); // cuts between parts
+  const push = (o) => { if (ex.has(o)) return; if (o.start != null) out.push(o.start); if (o.end != null) out.push(o.end); };
+  Ed.texts.forEach(push); Ed.overlays.forEach(push); Ed.effects.forEach(push); Ed.sfx.forEach(push); // other items' edges
+  (Ed.tracks || []).forEach((tr) => (tr.mutes || []).forEach((m) => { if (!ex.has(m)) { out.push(m[0]); out.push(m[1]); } }));
+  return out;
+}
+function snapTime(t, exclude = [], withPlayhead = true) {
+  if (!Ed.snap) return { t, x: null };
+  const tx = xOf(t);
+  let best = null, bestD = TL_SNAP_PX;
+  for (const c of snapCandidates(exclude, withPlayhead)) { if (c < -0.001 || c > Ed.D + 0.001) continue; const d = Math.abs(xOf(c) - tx); if (d < bestD) { bestD = d; best = c; } }
+  return best == null ? { t, x: null } : { t: best, x: xOf(best) };
+}
+const showGuide = (x) => { const g = $("#tl-guide"); if (g) { g.style.left = x + "px"; g.hidden = false; } };
+const hideGuide = () => { const g = $("#tl-guide"); if (g) g.hidden = true; };
+function updateSnapBtn() { $("#t-snap")?.classList.toggle("on", !!Ed.snap); }
+
 function buildHeads() {
   const head = (h_, c, name, sub) => h("div", { class: "lane-head", style: { height: h_ + "px", "--c": c } }, h("span", { class: "sw" }), h("div", { class: "info" }, h("span", { class: "nm" }, name), sub ? h("span", { class: "sub" }, sub) : null));
   const heads = [h("div", { class: "ruler-head" }), head(LANE.video, "var(--text)", "Video", "Click a part to select it"), head(LANE.fx, "var(--t-fx, #c084fc)", "Effects"), head(LANE.text, "var(--t-text)", "Text"),
@@ -414,7 +438,7 @@ function buildTimeline() {
   put(canvas, h("div", { class: "ruler", id: "tl-ruler" }),
     h("div", { class: "lane video", id: "tl-video" }, Ed.a.strip ? h("div", { class: "filmstrip", style: { backgroundImage: `url("${BASE}cache/${Ed.id}/${Ed.a.strip}")` } }) : null, h("div", { id: "tl-pieces" })),
     h("div", { class: "lane media fx", id: "tl-fx", "data-lane": "fx" }), h("div", { class: "lane text", id: "tl-text", "data-lane": "text" }), h("div", { class: "lane media", id: "tl-img", "data-lane": "img" }), h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
-    alanes, h("div", { id: "tl-overlay" }), h("div", { class: "playhead", id: "tl-playhead" }));
+    alanes, h("div", { id: "tl-overlay" }), h("div", { class: "snap-guide", id: "tl-guide", hidden: true }), h("div", { class: "playhead", id: "tl-playhead" }));
   drawRuler();
   alanes.forEach((lane, i) => drawWave($("canvas", lane), Ed.tracks[i]));
   wireTimeline(); renderTL(); updateTools(); drawPlayhead(video.currentTime || 0);
@@ -513,8 +537,12 @@ function wireTimeline() {
     if (mk) { seek(+mk.dataset.marker); return; }
     if (trim) {
       const before = Ed.snapshot(), which = trim.dataset.trim;
-      return drag(e, (ev) => { const tt = tOf(canvasX(ev)); if (which === "in") Ed.inT = clamp(tt, 0, Ed.outT - 0.2); else Ed.outT = clamp(tt, Ed.inT + 0.2, Ed.D); renderTL(); seek(which === "in" ? Ed.inT : Ed.outT); },
-        (_, moved) => { if (moved) edit(null, { before }); });
+      return drag(e, (ev) => {
+        let tt = tOf(canvasX(ev)), guideX = null;
+        if (!ev.altKey) { const sn = snapTime(tt, [], false); if (sn.x != null) { tt = sn.t; guideX = sn.x; } }
+        if (which === "in") Ed.inT = clamp(tt, 0, Ed.outT - 0.2); else Ed.outT = clamp(tt, Ed.inT + 0.2, Ed.D);
+        renderTL(); guideX == null ? hideGuide() : showGuide(guideX); seek(which === "in" ? Ed.inT : Ed.outT);
+      }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); });
     }
     const pieceHit = e.target.closest("[data-piece]");
     if ((e.shiftKey || e.ctrlKey || e.metaKey) && (blk || pieceHit)) {
@@ -543,15 +571,26 @@ function wireTimeline() {
       const before = Ed.snapshot();
       Ed.sel = blk ? { type, id: obj.id } : { type: "mute", t: ti, i: mi };
       renderTL(); updateTools(); renderInspector(type === "text" ? "text" : type === "fx" ? "fx" : type === "mute" ? Ed.tab : "part");
+      const dragItem = blk ? obj : Ed.tracks[ti].mutes[mi];
       return drag(e, (ev, dx) => {
         const dt = (dx / Ed.W) * Ed.D, len = range[1] - range[0];
-        let [a, b] = range;
+        let [a, b] = range, guideX = null;
         if (grip === "l" && type !== "sfx") a = clamp(range[0] + dt, 0, range[1] - 0.2);
         else if (grip === "r") b = clamp(range[1] + dt, range[0] + 0.2, Ed.D);
         else { a = clamp(range[0] + dt, 0, Ed.D - (type === "sfx" ? 0.05 : len)); b = a + len; }
+        if (!ev.altKey) {
+          if (grip === "l") { const sn = snapTime(a, [dragItem]); if (sn.x != null) { a = clamp(sn.t, 0, b - 0.2); guideX = xOf(a); } }
+          else if (grip === "r") { const sn = snapTime(b, [dragItem]); if (sn.x != null) { b = clamp(sn.t, a + 0.2, Ed.D); guideX = xOf(b); } }
+          else {  // move the whole block: snap whichever edge lands closest, keep the length
+            const sa = snapTime(a, [dragItem]), sb = snapTime(b, [dragItem]);
+            if (sa.x != null && (sb.x == null || Math.abs(sa.x - xOf(a)) <= Math.abs(sb.x - xOf(b)))) { a = clamp(sa.t, 0, Ed.D - len); b = a + len; guideX = xOf(a); }
+            else if (sb.x != null) { b = clamp(sb.t, len, Ed.D); a = b - len; guideX = xOf(b); }
+          }
+        }
         if (blk) { obj.start = a; if (type !== "sfx") obj.end = b; if (keys0 && grip === "move") obj.keys = keys0.map((k) => ({ ...k, t: +(k.t + a - range[0]).toFixed(3) })); } else Ed.tracks[ti].mutes[mi] = [a, b];
         renderTL();
-      }, (_, moved) => { if (moved) edit(null, { before }); else seek(t); });
+        guideX == null ? hideGuide() : showGuide(guideX);
+      }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); else seek(t); });
     }
     if (lane?.classList.contains("audio")) {
       const ti = +lane.dataset.track, ghost = h("div", { class: "drag-ghost" });
@@ -720,6 +759,7 @@ $("#t-mirror").onclick = () => toggleFlip("h");
 $("#t-flip").onclick = () => toggleFlip("v");
 $("#t-media").onclick = () => renderInspector("media");
 $("#t-mute").onclick = muteRangeAtPlayhead;
+$("#t-snap").onclick = () => { Ed.snap = !Ed.snap; updateSnapBtn(); saveSettings({ ui: { timeline_snap: Ed.snap } }, true); toast(Ed.snap ? "Snapping on" : "Snapping off", "Hold Alt while dragging to bypass", { kind: "info", ms: 1500 }); };
 $("#t-undo").onclick = undo;
 $("#t-redo").onclick = redo;
 $("#t-zoom").oninput = (e) => { const sc = $("#tl-scroll"), t = video.currentTime; Ed.zoom = +e.target.value; buildTimeline(); sc.scrollLeft = xOf(t) - sc.clientWidth / 2; };

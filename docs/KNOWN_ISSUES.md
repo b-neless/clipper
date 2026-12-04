@@ -68,3 +68,6 @@ CapCut's Body effects (outlines, glows, clones and replaced backgrounds round a 
 
 ## FFmpeg left running if Waver is killed
 If Waver is ended without closing normally (killed from Task Manager, a crash, or a test harness sending SIGTERM in preview mode), its recording FFmpeg keeps running until the next launch, which ends leftover FFmpeg processes (instances.py). Seen on 2026-12-04 in preview mode on Linux after a test stopped the app with SIGTERM. Tying FFmpeg to Waver with a Windows job object (kill on close) would end them straight away; not built yet.
+
+## Timeline snapping limits
+Snapping covers dragging and trimming a single text, image, effect or sound, the in/out trims, and mute ranges. Moving several selected items at once does not snap yet, and there is no main-track magnet or ripple-close on the single video track (the parts there are cut, not free clips). Snapping is on by default; the magnet button and Alt (bypass) control it.
