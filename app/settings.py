@@ -90,7 +90,7 @@ DEFAULTS = {
     "ui": {"theme": "tide", "accent": "", "density": "comfortable", "radius": 8, "motion": "full",
            "font_scale": 100, "card_size": "m", "page_size": 48, "library_view": "grid", "sort": "newest",
            "group_by_date": True, "onboarded": False, "sidebar_collapsed": False,
-           "export_presets": [], "export_folder": ""},
+           "export_presets": [], "export_folder": "", "fx_presets": [], "text_presets": []},
 }
 
 # Changing any of these restarts the recorder.

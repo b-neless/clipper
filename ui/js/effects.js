@@ -104,10 +104,28 @@ function renderEffectsPanel(field, seg) {
     parts.push(h("div", { class: "split-2" },
       h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(video.currentTime, sel.end - 0.2); }); renderTL(); renderInspector(); } }, `Start ${fmt(sel.start)}`),
       h("button", { class: "btn small", onclick: () => { edit(() => { sel.end = Math.max(video.currentTime, sel.start + 0.2); }); renderTL(); renderInspector(); } }, `End ${fmt(sel.end)}`)),
-    h("button", { class: "btn danger", onclick: () => { deleteSel(); renderInspector(); } }, "Remove effect"),
+    h("div", { class: "split-2" },
+      h("button", { class: "btn small ghost", onclick: () => saveFxPreset(sel) }, ic("sparkle"), "Save as preset"),
+      h("button", { class: "btn danger", onclick: () => { deleteSel(); renderInspector(); } }, "Remove effect")),
     h("hr", { style: { border: 0, borderTop: "1px solid var(--line)", width: "100%" } }));
+    const fxp = (ui().fx_presets || []).filter((x) => x.effect === sel.effect);
+    if (fxp.length) parts.push(h("b", {}, "My presets"), h("div", { class: "rows" }, fxp.map((pr) => h("div", { class: "pick simple", style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
+      h("button", { class: "btn small ghost", style: { flex: 1, justifyContent: "flex-start" }, onclick: () => { edit(() => { sel.params = { ...(pr.params || {}) }; if (pr.pk) sel.pk = JSON.parse(JSON.stringify(pr.pk)); else delete sel.pk; }); FX.update(video.currentTime); renderTL(); renderInspector(); } }, pr.name),
+      h("button", { class: "icon-btn", "aria-label": "Delete preset", html: icon("trash"), onclick: () => deleteFxPreset(pr.name) })))));
   } else parts.push(h("div", { class: "hint" }, "Click an effect to add it at the playhead for 3 seconds. Drag its block on the Effects lane to move it or change its length."));
   const fams = [...new Set(FX.cat.effects.map((e) => e.family))];
   for (const f of fams) parts.push(h("div", { class: "tr-fam" }, f), h("div", { class: "tr-grid" }, FX.cat.effects.filter((e) => e.family === f).map((e) => trTile({ ...e, duration: { default: 2 } }, sel?.effect === e.id, addEffect))));
   return parts;
+}
+
+async function saveFxPreset(sel) {
+  const name = (await promptBox("Save effect preset", "", "Save", "Saves this effect's settings (and any keyframes) to reuse on the same effect."))?.trim();
+  if (!name) return;
+  const list = (ui().fx_presets || []).filter((x) => !(x.name === name && x.effect === sel.effect))
+    .concat([{ name, effect: sel.effect, params: { ...(sel.params || {}) }, pk: sel.pk ? JSON.parse(JSON.stringify(sel.pk)) : null }]);
+  if (await saveSettings({ ui: { fx_presets: list } })) { toast(`Saved preset ${name}`); renderInspector(); }
+}
+async function deleteFxPreset(name) {
+  await saveSettings({ ui: { fx_presets: (ui().fx_presets || []).filter((x) => x.name !== name) } });
+  renderInspector();
 }

@@ -178,6 +178,16 @@ try:
             print("in anim dur changed on drag:", pg.evaluate(f"Ed.pieces[Ed.pieces.length-1].anim.in.dur !== {a0}"))
         pg.evaluate("Ed.pieces[Ed.pieces.length-1].anim=null; renderTL()")
         shot(pg, "editor_indicators")
+        # preset round-trip: save a text style preset and a (vignette) effect preset via saveSettings, then apply
+        pg.evaluate("""(async () => {
+          await saveSettings({ ui: { text_presets: [{ name: 'TP', color: '#ff00aa', style: { glow: '#ff00aa' }, tracking: 0.2 }],
+                                     fx_presets: [{ name: 'FP', effect: 'fx_vignette', params: { amount: 0.77 } }] } });
+        })()"""); time.sleep(0.5)
+        pg.click("[data-tab=text]"); time.sleep(0.3)
+        print("my text style preset listed:", pg.evaluate("[...document.querySelectorAll('#insp .ts-pick small')].some(e=>e.textContent==='TP')"))
+        pg.evaluate("addText(); const t=Ed.texts[Ed.texts.length-1]; applyTextPreset(t, S.state.settings.ui.text_presets[0]); window.__tp=[t.color,t.tracking,!!t.style];")
+        print("text preset applies:", pg.evaluate("JSON.stringify(window.__tp)"))
+        pg.evaluate("Ed.texts = Ed.texts.filter(t=>t.color!=='#ff00aa'); Ed.sel=null; renderTL()")
         # mute a range on the first audio track by dragging
         lane = pg.query_selector(".lane.audio").bounding_box()
         pg.mouse.move(x(5), lane["y"] + 20); pg.mouse.down(); pg.mouse.move(x(6.5), lane["y"] + 20, steps=6); pg.mouse.up()

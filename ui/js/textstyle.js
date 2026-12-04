@@ -56,7 +56,13 @@ function renderTextStylePanel(field, x) {
   const bub = x.bubble, setBub = (fn) => { edit(() => { if (!x.bubble) x.bubble = { color: "#000000", opacity: 0.55, radius: 0.2, pad: 0.3 }; else x.bubble = { ...x.bubble }; fn(x.bubble); }); redraw(); renderInspector(); };
   const bubRange = (key, label, min, max, step) => { let before; return h("input", { type: "range", min, max, step, value: bub?.[key], "aria-label": label,
     onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { x.bubble = { ...x.bubble, [key]: +e.target.value }; redraw(); }, onchange: () => edit(null, { before }) }); };
+  const mine = ui().text_presets || [];
+  const myTile = (pr) => h("button", { class: "ta-pick ts-pick", "data-style": pr.name, oncontextmenu: (ev) => { ev.preventDefault(); menuAt(ev.currentTarget, [{ label: "Delete preset", icon: "trash", danger: true, run: () => deleteTextPreset(pr.name) }]); },
+    onclick: () => { edit(() => applyTextPreset(x, pr)); redraw(); renderInspector(); } },
+    h("span", { class: "ts-aa" + (pr.style?.fill2 ? " grad" : "") + (pr.style?.o2 ? " o2" : ""), "data-t": "Aa", style: { color: pr.color || "#fff", ...tsCss({ color: pr.color, style: pr.style }, 22) } }, h("span", {}, "Aa")), h("small", {}, pr.name));
   return [h("b", {}, "Style"), h("div", { class: "ta-grid ts-grid" }, TS_PRESETS.map(tile)),
+    h("button", { class: "btn small ghost", onclick: () => saveTextPreset(x) }, ic("sparkle"), "Save this style as a preset"),
+    mine.length ? [h("b", {}, "My styles"), h("div", { class: "ta-grid ts-grid" }, mine.map(myTile))] : null,
     field("Line spacing", prop("lh", 0.8, 2.5, 0.05, 1.12)),
     field("Letter spacing", prop("tracking", -0.05, 0.6, 0.01, 0)),
     field("Bubble", h("div", { class: "num-row" }, h("label", { class: "switch", "aria-label": "Bubble" }, h("input", { type: "checkbox", checked: !!bub, onchange: (e) => { edit(() => { if (e.target.checked) x.bubble = { color: "#000000", opacity: 0.55, radius: 0.2, pad: 0.3 }; else delete x.bubble; }); redraw(); renderInspector(); } }), h("span")),
@@ -69,4 +75,22 @@ function renderTextStylePanel(field, x) {
     field("Shadow", h("div", { class: "num-row" }, toggle("shadow", "Shadow", "#000000"), s.shadow ? colour("shadow", "Shadow colour") : null, s.shadow ? range("sd", "Shadow distance", 0, 0.4, 0.01) : null, s.shadow ? range("sb", "Shadow softness", 0, 0.6, 0.01) : null)),
     field("Glow", h("div", { class: "num-row" }, toggle("glow", "Glow", "#ff3dbb"), s.glow ? colour("glow", "Glow colour") : null, s.glow ? range("gs", "Glow size", 0.05, 0.8, 0.01) : null)),
     field("Gradient", h("div", { class: "num-row" }, toggle("fill2", "Gradient", "#ff4f8b"), s.fill2 ? colour("fill2", "Gradient bottom colour") : null))];
+}
+
+/* Text style presets: the look (colour, outline/shadow/glow/gradient, size, font, bubble, spacing and animation). */
+const TEXT_PRESET_KEYS = ["color", "style", "size", "font", "background", "bubble", "tracking", "lh", "anim"];
+function applyTextPreset(x, pr) {
+  for (const k of TEXT_PRESET_KEYS) { if (pr[k] === undefined) delete x[k]; else x[k] = JSON.parse(JSON.stringify(pr[k])); }
+}
+async function saveTextPreset(x) {
+  const name = (await promptBox("Save text style", "", "Save", "Saves the colour, outline, shadow, glow, gradient, size, font, bubble, spacing and animation."))?.trim();
+  if (!name) return;
+  const pr = { name };
+  for (const k of TEXT_PRESET_KEYS) if (x[k] !== undefined) pr[k] = JSON.parse(JSON.stringify(x[k]));
+  const list = (ui().text_presets || []).filter((p) => p.name !== name).concat([pr]);
+  if (await saveSettings({ ui: { text_presets: list } })) { toast(`Saved style ${name}`); renderInspector(); }
+}
+async function deleteTextPreset(name) {
+  await saveSettings({ ui: { text_presets: (ui().text_presets || []).filter((p) => p.name !== name) } });
+  renderInspector();
 }
