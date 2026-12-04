@@ -14,7 +14,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import clip_sounds, APP_NAME, BUILD, COMMIT, VERSION, audio, ffmpeg_tools, hardware, selftest, updater, win32, transitions
+from . import clip_sounds, APP_NAME, BUILD, COMMIT, VERSION, audio, ffmpeg_tools, hardware, selftest, share, updater, win32, transitions
 from .assets import Assets
 from .editor import Exporter
 from .games import GameDetector
@@ -51,6 +51,7 @@ class App:
         self.games = GameDetector(self.settings, self._game_changed)
         self.recorder = Recorder(self)
         self.exporter = Exporter(self)
+        self.share = share.AutoShare(self)   # optional auto-upload of buffer clips to a Discord webhook
         self.hotkeys = win32.Hotkeys(self._on_hotkey)
         self.hotkey_errors = {}
         self.notifications = []
@@ -113,6 +114,7 @@ class App:
                 if self.settings["record_on_start"] and self.settings["buffer_mode"] == "always":
                     self.recorder.start()
                 self._auto_cleanup()
+                self.share.apply()
         except Exception:
             log.exception("boot")
         finally:
@@ -213,6 +215,10 @@ class App:
 
     def shutdown(self):
         self.quit_event.set()
+        try:
+            self.share.shutdown()
+        except Exception:
+            log.exception("stopping auto-share")
         try:  # don't leave an export's FFmpeg running after Waver closes
             for job in list(self.exporter.jobs.values()):
                 if job.get("state") in ("queued", "running"):
@@ -614,6 +620,8 @@ class Api:
         if "buffer_mode" in changed and a.booted:
             if a.settings["buffer_mode"] == "always" and not a.recorder.running:
                 threading.Thread(target=a.recorder.start, daemon=True).start()
+        if "auto_share" in changed:
+            a.share.apply()
         if changed & CAPTURE_KEYS and a.booted:
             threading.Thread(target=a.recorder.restart, daemon=True).start()
         return self.state()
@@ -674,6 +682,18 @@ class Api:
 
     def performance(self):
         return self.app.performance()
+
+    # ----------------------------------------------------------- auto-share (Discord webhook)
+    def share_test(self):
+        """Post a short text message to the webhook to confirm it works."""
+        return self.app.share.test()
+
+    def share_now(self):
+        """Send one clip of the last few minutes to the webhook right now."""
+        return self.app.share.send_now()
+
+    def share_status(self):
+        return self.app.share.status()
 
     def games(self):
         return {"current": self.app.games.current, "custom": self.app.settings["games"],

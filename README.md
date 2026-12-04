@@ -1,6 +1,6 @@
 # Waver
 
-A local-first game clipper and clip editor for Windows. Waver keeps the last moments of your game in a replay buffer. Press **F8** after something good happens and the clip is saved, ready to trim, edit and share. There's no account, no ads and no uploads, and your clips are plain MP4 files in a normal folder.
+A local-first game clipper and clip editor for Windows. Waver keeps the last moments of your game in a replay buffer. Press **F8** after something good happens and the clip is saved, ready to trim, edit and share. There's no account and no ads, and your clips are plain MP4 files in a normal folder. Nothing leaves your PC unless you turn on Auto-share and give it your own Discord webhook (see below); it's off by default.
 
 > **Status:** version 2.1. Waver is a normal Windows app now: one installer with everything inside (no Python, no FFmpeg to install). Every build is installed, started and self-tested on a Windows machine by GitHub Actions before it's released. Real screen and game capture on a gaming PC hasn't been confirmed yet, because the build machine has no graphics card. Read [Known issues](docs/KNOWN_ISSUES.md) before relying on it for something you can't replay.
 
@@ -21,6 +21,7 @@ A local-first game clipper and clip editor for Windows. Waver keeps the last mom
 - Grid or list view with hover previews. Group clips by day, sort them, filter by game, kind or text, or use smart searches like `longer than 30s` and `favorites`.
 - Folders (drag clips onto them), favourites, notes, custom thumbnails and multi-select.
 - Copy a clip as a file and paste it straight into Discord. Export several at once for Discord, or combine them into one video.
+- **Auto-share (off by default).** Turn it on in *Settings → Auto-share* and give it a Discord webhook URL, and Waver sends the last few minutes from the replay buffer to that channel on a timer (every 1–10 minutes), with no key press — a rolling backup of your session that lives in Discord. Each clip is compressed to fit the channel's upload limit, posted, then deleted, so it uses no lasting space here. Set how often, how much each clip covers, the size limit, and whether it only runs while a game is open; *Test* checks the webhook and *Send a clip now* posts one immediately. It uploads whatever is on screen, so only point it at a channel you control and keep the webhook URL private — it's stored only on this PC and sent to nobody but Discord.
 - Recently Deleted keeps clips for 30 days. Optional automatic cleanup shows exactly what it would remove and never touches favourites, folder items or edits.
 - Storage page with usage by kind and game. Performance page with real FFmpeg numbers: FPS, encoder speed, dropped frames and bitrate.
 

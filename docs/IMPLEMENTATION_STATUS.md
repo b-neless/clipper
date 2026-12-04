@@ -54,6 +54,7 @@ Every item has one status:
 | Clip notification card (non-activating tool window, excluded from capture, settings) | Functional | Styles, focus and capture affinity checked on the Windows CI runner with test windows; not run over a real game |
 | Export dialog (formats, codecs, audio file, GIF, range, folder, presets, pre-flight, FFprobe readback) | Functional | Every container/codec/audio option exported and probed in backend_test (Linux FFmpeg); dialog driven in ui_test |
 | Game detection | Functional | Preview fakes a game; Microsoft Store apps are no longer treated as games |
+| Auto-share to a Discord webhook (timer, snapshot from the buffer, compress under the size limit, upload, delete) | Functional for building the clip; upload In development | Preview: a buffer snapshot is compressed to an H.264 MP4 under the limit and verified with ffprobe, then deleted. The webhook POST (multipart) and the URL check are code only — not sent to real Discord in CI (no outbound network), so treat the upload as unrun |
 
 ## Library, editor, export
 | Item | Status | Evidence |

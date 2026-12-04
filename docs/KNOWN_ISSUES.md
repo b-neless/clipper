@@ -73,5 +73,12 @@ CapCut's Body effects (outlines, glows, clones and replaced backgrounds round a 
 ## FFmpeg left running if Waver is killed
 If Waver is ended without closing normally (killed from Task Manager, a crash, or a test harness sending SIGTERM in preview mode), its recording FFmpeg keeps running until the next launch, which ends leftover FFmpeg processes (instances.py). Seen on 2026-12-04 in preview mode on Linux after a test stopped the app with SIGTERM. Tying FFmpeg to Waver with a Windows job object (kill on close) would end them straight away; not built yet.
 
+## Auto-share to Discord
+- **The webhook is a secret and the upload is to Discord.** Anyone with the webhook URL can post to that channel, and whatever is on screen during the clip is uploaded there, so don't run it while banking or showing private messages. Waver keeps the URL only in `settings.json` on the PC and sends it to no one but Discord; the URL is checked to be a real Discord webhook before anything is posted.
+- **The actual upload hasn't been exercised in CI.** The build machine has no outbound network, so the multipart POST to Discord has only been run as code; building and compressing the clip to fit the size limit is tested in preview. The first real run may surface webhook quirks (rate limits, boosted-server size tiers).
+- **Discord's free limit is small.** 10 MB per file on a free server means a 2–3 minute clip is compressed hard and will look soft; raise the limit if the server is boosted or you have Nitro, or shorten the clip. Waver re-encodes once at a lower bitrate if the first pass comes out over the limit.
+- **Re-encoding costs some CPU/GPU.** Each shared clip is re-encoded (on the GPU encoder when one is available) off the buffer, so it doesn't touch recording, but on a CPU-only PC a short clip every minute adds load. Use a longer interval or a GPU encoder if it competes with a game.
+- **One video per round.** Auto-share posts the first recording source only; it doesn't send a separate file per screen/window, and it mixes the audio tracks into one so Discord plays them all.
+
 ## Timeline snapping limits
 Snapping covers dragging and trimming a single text, image, effect or sound, the in/out trims, and mute ranges. Moving several selected items at once does not snap yet, and there is no main-track magnet or ripple-close on the single video track (the parts there are cut, not free clips). Snapping is on by default; the magnet button and Alt (bypass) control it.
