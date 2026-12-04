@@ -237,11 +237,11 @@ def effect_intervals(info, project):
                 prog = (kfr - f0) / (f1 - f0) if f1 > f0 else 0.0
                 pk.append((min(max(prog, 0.0), 1.0), transitions.clean_params(item["id"], kf.get("params") or {})))
             pk.sort(key=lambda x: x[0])
-            fx.append((f0, f1, item["id"], params, pk))
-    cuts = sorted({f for f0, f1, _, _, _ in fx for f in (f0, f1)})
+            fx.append((f0, f1, item["id"], params, pk, e.get("mask") or None))
+    cuts = sorted({f for f0, f1, *_ in fx for f in (f0, f1)})
     out = []
     for f0, f1 in zip(cuts, cuts[1:]):
-        live = [(i, p_, e0, e1, pk) for e0, e1, i, p_, pk in fx if e0 < f1 and e1 > f0]
+        live = [(i, p_, e0, e1, pk, mask) for e0, e1, i, p_, pk, mask in fx if e0 < f1 and e1 > f0]
         if live:
             out.append((f0, f1, live))
     return out, fps
@@ -1144,7 +1144,7 @@ class Exporter:
             def prog(f, base_=done, n=f1 - f0):
                 job["progress"] = mid + (share - mid) * (base_ + f * n) / total
                 self.app.emit("export", self.public(job))
-            passes = [(i, p_, (f0 - e0) / (e1 - e0), (f1 - e0) / (e1 - e0), pk) for i, p_, e0, e1, pk in live]
+            passes = [(i, p_, (f0 - e0) / (e1 - e0), (f1 - e0) / (e1 - e0), pk, mask) for i, p_, e0, e1, pk, mask in live]
             try:
                 transitions.render_passes(ff.path, base, passes, f0 / fps, f1 - f0, f"{fps:g}", w, h, fx_file(workdir, k), lossless,
                                           progress=prog, cancelled=lambda: job["state"] == "cancelled")

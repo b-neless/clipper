@@ -188,6 +188,11 @@ try:
         pg.evaluate("addText(); const t=Ed.texts[Ed.texts.length-1]; applyTextPreset(t, S.state.settings.ui.text_presets[0]); window.__tp=[t.color,t.tracking,!!t.style];")
         print("text preset applies:", pg.evaluate("JSON.stringify(window.__tp)"))
         pg.evaluate("Ed.texts = Ed.texts.filter(t=>t.color!=='#ff00aa'); Ed.sel=null; renderTL()")
+        # effect mask: adding a circle mask to a live effect masks the effect canvas in the preview
+        pg.evaluate("FX.load()"); time.sleep(0.4)
+        pg.evaluate("seek(1); addEffect(FX.byId['fx_invert']); Ed.effects[0].mask={shape:'circle',x:0.5,y:0.5,size:0.35,ratio:1,feather:0.3}; FX.update(video.currentTime)"); time.sleep(0.4)
+        print("fx canvas masked:", pg.evaluate("!!(FX.canvas && /url\\(/.test(FX.canvas.style.webkitMaskImage||FX.canvas.style.maskImage||''))"))
+        pg.evaluate("Ed.effects=[]; FX.update(video.currentTime); Ed.sel=null; renderTL()")
         # mute a range on the first audio track by dragging
         lane = pg.query_selector(".lane.audio").bounding_box()
         pg.mouse.move(x(5), lane["y"] + 20); pg.mouse.down(); pg.mouse.move(x(6.5), lane["y"] + 20, steps=6); pg.mouse.up()

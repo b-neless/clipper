@@ -251,5 +251,33 @@ early, late = corner_lum(kjob["path"], 0.8), corner_lum(kjob["path"], 3.2)
 print("vignette corner brightness early vs late (should drop):", early, late)
 assert early is not None and late is not None and early - late > 25, (early, late)
 
+# --- effect masks: a linear-masked invert affects only one side; the other side matches the un-effected export
+(Path(tmp) / "mask").mkdir(exist_ok=True)
+def mask_job(effects, title):
+    pr = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 3.0, "speed": 1}], "effects": effects,
+          "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+          "export": {"format": "mp4", "resolution": "480", "quality": "high", "audio": "mix", "title": title, "folder": str(Path(tmp) / "mask")}}
+    j = api("export", project=pr)
+    wait(lambda: app.exporter.jobs[j["id"]]["state"] not in ("queued", "running"), 180)
+    return app.exporter.jobs[j["id"]]
+import subprocess as _sp3
+def half_luma(pth, side):
+    x = "0" if side == "left" else "iw/2"
+    o = _sp3.run([app.ff.path, "-v", "error", "-ss", "1.5", "-i", pth, "-frames:v", "1", "-vf", f"crop=iw/2:ih:{x}:0,scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+    return o[0] if o else None
+plain = mask_job([], "Plain")
+masked = mask_job([{"id": "e1", "effect": "fx_invert", "start": 0.0, "end": 3.0, "params": {"mode": 0},
+                    "mask": {"shape": "linear", "angle": 90, "feather": 0.04, "x": 0.5, "y": 0.5}}], "Masked")
+full = mask_job([{"id": "e1", "effect": "fx_invert", "start": 0.0, "end": 3.0, "params": {"mode": 0}}], "Full")
+pL, pR = half_luma(plain["path"], "left"), half_luma(plain["path"], "right")
+mL, mR = half_luma(masked["path"], "left"), half_luma(masked["path"], "right")
+fR = half_luma(full["path"], "right")
+print("plain L/R:", pL, pR, "masked L/R:", mL, mR, "full R:", fR)
+assert plain["state"] == masked["state"] == full["state"] == "done"
+# masked: left is inverted (differs from plain left), right matches plain (mask excludes it); full inverts the right too
+assert abs(mL - pL) > 25, (mL, pL)        # left side changed by the effect
+assert abs(mR - pR) < 12, (mR, pR)        # right side left alone by the mask
+assert abs(fR - pR) > 25, (fR, pR)        # without a mask the right side inverts
+
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

@@ -29,6 +29,33 @@ function fxParamsAt(e, t) {
   return { ...base, ...kp };
 }
 const fxNearestKf = (e, t) => (e.pk || []).find((k) => Math.abs(k.t - t) < 0.06);
+const fxSS = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a + 1e-9))); return t * t * (3 - 2 * t); };
+/* A coverage bitmap (same formula as app/transitions.build_mask), used as a CSS mask on the effect canvas so the
+   effect only shows inside the shape in the preview. */
+function fxMaskUrl(mask, W, H) {
+  const key = JSON.stringify([mask, W, H]);
+  if (FX._maskKey === key) return FX._maskUrl;
+  const mw = Math.min(W || 240, 240), mh = Math.max(2, Math.round(mw * (H || 135) / (W || 240)));
+  const c = document.createElement("canvas"); c.width = mw; c.height = mh;
+  const g = c.getContext("2d"), img = g.createImageData(mw, mh), d = img.data;
+  const shape = mask.shape || "circle", inv = !!mask.invert;
+  const cx = +mask.x || 0.5, cy = +mask.y || 0.5, size = Math.max(0.02, +mask.size || 0.5), ratio = Math.max(0.1, +mask.ratio || 1);
+  const feather = Math.min(1, Math.max(0, mask.feather ?? 0.2)), ang = (+mask.angle || 0) * Math.PI / 180;
+  const aspect = (W || 240) / (H || 135), ca = Math.cos(ang), sa = Math.sin(ang);
+  for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+    const X = ((x + 0.5) / mw - cx) * aspect, Y = (y + 0.5) / mh - cy, Xr = X * ca + Y * sa, Yr = -X * sa + Y * ca;
+    let cov;
+    if (shape === "linear") cov = fxSS(-(feather * 0.5 + 1e-3), feather * 0.5 + 1e-3, Yr);
+    else if (shape === "mirror") { const fw = feather * size + 1e-3; cov = 1 - fxSS(size - fw, size + fw, Math.abs(Yr)); }
+    else if (shape === "rectangle") { const dd = Math.max(Math.abs(Xr) / size, Math.abs(Yr) / (size * ratio)); cov = 1 - fxSS(1 - feather - 1e-3, 1, dd); }
+    else { const dd = Math.hypot(Xr / size, Yr / (size * ratio)); cov = 1 - fxSS(1 - feather - 1e-3, 1, dd); }
+    if (inv) cov = 1 - cov;
+    const i = (y * mw + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(Math.min(1, Math.max(0, cov)) * 255);
+  }
+  g.putImageData(img, 0, 0);
+  FX._maskKey = key; FX._maskUrl = c.toDataURL();
+  return FX._maskUrl;
+}
 function fxEnsureKf(e, t) {  // the keyframe at t, created from the current look if there isn't one
   let k = fxNearestKf(e, t);
   if (!k) { k = { t: +t.toFixed(3), params: { ...fxParamsAt(e, t) } }; delete k.params.len; (e.pk = e.pk || []).push(k); e.pk.sort((a, b) => a.t - b.t); }
@@ -67,6 +94,9 @@ FX.update = (t) => {
     if (i > 0) { FX.tmp = FX.tmp || document.createElement("canvas"); FX.tmp.width = W; FX.tmp.height = H; FX.tmp.getContext("2d").drawImage(c, 0, 0); src = FX.tmp; crop = [0, 0, 1, 1]; }
     glDraw(FX.G, e.effect, params, src, src, (t - e.start) / (e.end - e.start), res, crop, crop, W, H);
   });
+  const mEff = live.length === 1 && live[0].mask ? live[0].mask : null;
+  if (mEff) { const url = fxMaskUrl(mEff, c.width, c.height); c.style.webkitMaskImage = c.style.maskImage = `url(${url})`; c.style.webkitMaskSize = c.style.maskSize = "100% 100%"; }
+  else if (c.style.maskImage || c.style.webkitMaskImage) { c.style.webkitMaskImage = c.style.maskImage = "none"; }
   c.hidden = false; FX.shown = true;
 };
 function addEffect(def) {
@@ -100,6 +130,20 @@ function renderEffectsPanel(field, seg) {
       } else if (p.kind === "color") {
         parts.push(field(p.name, h("input", { type: "color", value: prm[p.id], "aria-label": p.name, onchange: (e) => { edit(() => { if (keyed) fxEnsureKf(sel, now).params[p.id] = e.target.value; else sel.params = { ...(sel.params || {}), [p.id]: e.target.value }; }); renderInspector(); } })));
       }
+    }
+    // Mask: limit the effect to a shape (the rest of the frame shows unaffected)
+    const m = sel.mask, setMask = (fn) => { edit(() => { if (!sel.mask) sel.mask = { shape: "circle", x: 0.5, y: 0.5, size: 0.4, ratio: 1, feather: 0.3, angle: 0 }; else sel.mask = { ...sel.mask }; fn(sel.mask); }); FX.update(video.currentTime); renderInspector(); };
+    const mRange = (key, label, mn, mx, st2) => { let before; return h("input", { type: "range", min: mn, max: mx, step: st2, value: m?.[key], "aria-label": label, onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { sel.mask = { ...sel.mask, [key]: +e.target.value }; FX.update(video.currentTime); }, onchange: () => edit(null, { before }) }); };
+    parts.push(h("b", {}, "Mask"),
+      field("Shape", h("div", { class: "seg" }, [["", "None"], ["linear", "Linear"], ["mirror", "Mirror"], ["circle", "Circle"], ["rectangle", "Rectangle"]].map(([v, l]) =>
+        h("button", { class: (m?.shape || "") === v || (!m && v === "") ? "on" : "", onclick: () => { if (!v) { edit(() => { delete sel.mask; }); FX.update(video.currentTime); renderInspector(); } else setMask((mk) => (mk.shape = v)); } }, l)))));
+    if (m) {
+      parts.push(field("Position", h("div", { class: "num-row" }, mRange("x", "Mask x", 0, 1, 0.01), mRange("y", "Mask y", 0, 1, 0.01))),
+        m.shape !== "linear" ? field("Size", mRange("size", "Mask size", 0.05, 1.2, 0.01)) : null,
+        (m.shape === "circle" || m.shape === "rectangle") ? field("Aspect", mRange("ratio", "Mask aspect", 0.2, 3, 0.05)) : null,
+        field("Feather", mRange("feather", "Mask feather", 0, 1, 0.02)),
+        (m.shape === "linear" || m.shape === "mirror" || m.shape === "rectangle") ? field("Angle", mRange("angle", "Mask angle", 0, 360, 1)) : null,
+        field("Invert", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: !!m.invert, onchange: (e) => setMask((mk) => (mk.invert = e.target.checked)) }), h("span"))));
     }
     parts.push(h("div", { class: "split-2" },
       h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(video.currentTime, sel.end - 0.2); }); renderTL(); renderInspector(); } }, `Start ${fmt(sel.start)}`),

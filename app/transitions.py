@@ -1536,6 +1536,52 @@ def _read_frames(proc, w, h, n):
     return frames
 
 
+def _smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a + 1e-9), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def build_mask(mask, w, h):
+    """A coverage array (h, w) in 0..1: 1 where the effect shows, 0 where the original shows. Shapes: linear (one side
+    of a line), mirror (a band), circle/ellipse, rectangle. Matches fxMask in ui/js/effects.js."""
+    if not mask:
+        return None
+    shape = mask.get("shape", "circle")
+    cx, cy = float(mask.get("x", 0.5)), float(mask.get("y", 0.5))
+    size = max(0.02, float(mask.get("size", 0.5)))
+    ratio = max(0.1, float(mask.get("ratio", 1.0)))
+    feather = min(max(float(mask.get("feather", 0.2)), 0.0), 1.0)
+    ang = math.radians(float(mask.get("angle", 0.0)))
+    aspect = w / h
+    ys, xs = np.mgrid[0:h, 0:w]
+    X = ((xs + 0.5) / w - cx) * aspect
+    Y = (ys + 0.5) / h - cy
+    ca, sa = math.cos(ang), math.sin(ang)
+    Xr, Yr = X * ca + Y * sa, -X * sa + Y * ca
+    if shape == "linear":
+        fw = feather * 0.5 + 1e-3
+        cov = _smoothstep(-fw, fw, Yr)
+    elif shape == "mirror":
+        fw = feather * size + 1e-3
+        cov = 1.0 - _smoothstep(size - fw, size + fw, np.abs(Yr))
+    elif shape == "rectangle":
+        rx, ry = size, size * ratio
+        d = np.maximum(np.abs(Xr) / rx, np.abs(Yr) / ry)
+        cov = 1.0 - _smoothstep(1.0 - feather - 1e-3, 1.0, d)
+    else:  # circle / ellipse
+        rx, ry = size, size * ratio
+        d = np.sqrt((Xr / rx) ** 2 + (Yr / ry) ** 2)
+        cov = 1.0 - _smoothstep(1.0 - feather - 1e-3, 1.0, d)
+    if mask.get("invert"):
+        cov = 1.0 - cov
+    return cov.astype(np.float32)
+
+
+def _blend_mask(orig, eff, cov):
+    c = cov[:, :, None]  # orig and eff are (h, w, 3); cov is (h, w)
+    return orig * (1.0 - c) + eff * c
+
+
 def _interp_params(base, pk, p):
     """base params with the keyframed ones interpolated at progress p (0..1 within the effect). pk is sorted
     [(p, params)]; numbers are eased linearly, anything else takes the keyframe at or before p."""
@@ -1570,6 +1616,12 @@ def render_passes(ff_path, src, passes, start, n, fps, w, h, out, encoder_args, 
     last = None
     try:
         size = w * h * 3
+        prepared = []
+        for pid, params, q0, q1, *rest in passes:
+            pk = rest[0] if rest else None
+            cov = build_mask(rest[1], w, h) if len(rest) > 1 and rest[1] else None
+            prepared.append((pid, params, q0, q1, pk, cov))
+        passes = prepared
         for i in range(n):
             if cancelled():
                 raise InterruptedError
@@ -1580,10 +1632,11 @@ def render_passes(ff_path, src, passes, start, n, fps, w, h, out, encoder_args, 
             if last is None:
                 raise RuntimeError("Couldn't read the frames for an effect")
             rgb = last
-            for pid, params, q0, q1, *rest in passes:
+            for pid, params, q0, q1, pk, cov in passes:
                 p = q0 + (q1 - q0) * i / n
-                pf = _interp_params(params, rest[0], p) if rest and rest[0] else params
-                rgb = render_frame(pid, pf, rgb, rgb, p)
+                pf = _interp_params(params, pk, p) if pk else params
+                eff = render_frame(pid, pf, rgb, rgb, p)
+                rgb = _blend_mask(rgb, eff, cov) if cov is not None else eff
             enc.stdin.write(b"".join(q.tobytes() for q in rgb_to_yuv(rgb)))
             if progress:
                 progress((i + 1) / n)
