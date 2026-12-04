@@ -92,7 +92,7 @@ How each feature was checked:
 | Combine clips oldest → newest; batch export for Discord | Auto |
 | Export queue, progress, ETA, cancel, history | Auto + Seen |
 | Bookmarks on the ruler, keyboard shortcuts sheet | Seen |
-| 45 transitions with settings, easing, presets per cut, apply to every cut, animated previews | transitions.py, transitions.js | Auto: `tests/transitions_test.py` (WebGL vs numpy, 88 setting combinations including every last option × 5 progress points, all match) |
+| 48 transitions with settings, easing, presets per cut, apply to every cut, animated previews | transitions.py, transitions.js | Auto: `tests/transitions_test.py` (WebGL vs numpy, 88 setting combinations including every last option × 5 progress points, all match) |
 | Transition preview while paused and while playing (second video + WebGL) | transitions.js | Auto (browser test: blended frame drawn, playback enters and leaves the transition cleanly) |
 | Transitions in exports, length unchanged, audio crossfade, shortened when footage runs out | editor.py, transitions.py | Auto (`backend_test`: 4.5 s expected, 4.5 s exported; `ui_test` with vertical crop). On Windows: runner self-test renders a transition frame |
 

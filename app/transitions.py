@@ -1325,7 +1325,41 @@ def _kaleido(t):
     return CMix(A(uu, vv), B(uu, vv), smooth(0.35, 0.65, t))
 
 
+@transition("sweep", "Colour sweep", "Basic", "A band of colour sweeps across, swapping the shots behind it.",
+            "A clean, colourful wipe for upbeat edits.", ["sweep", "colour wipe", "bar", "band"], (0.6, 0.2, 2.0),
+            [COL("color", "Colour", "#ffffff", simple=True), R("width", "Band width", 0.04, 0.5, 0.14),
+             EN("dir", "Direction", [("right", "Left to right"), ("left", "Right to left"), ("down", "Top to bottom"), ("up", "Bottom to top")])])
+def _sweep(t):
+    """A colour band travels across; ahead of it is the first shot, behind it the next."""
+    pos = Switch("dir", [u, 1.0 - u, v, 1.0 - v])
+    w = p("width")
+    lead = t * (1.0 + w)
+    trail = lead - w
+    to_a = smooth(trail, trail + 1e-3, pos)                                   # 0 behind (next shot), 1 ahead (first shot)
+    band = clamp(smooth(trail, trail + 1e-3, pos) - smooth(lead, lead + 1e-3, pos), 0.0, 1.0)
+    return CMix(CMix(B(), A(), to_a), Solid(pcol("color")), band)
+
+
+@transition("glowfade", "Glow fade", "Cinematic", "A crossfade that blooms bright through the middle.",
+            "A dreamy change for soft, emotional moments.", ["glow", "bloom", "fade", "light"], (0.7, 0.2, 2.5),
+            [R("amount", "Bloom", 0, 1, 0.7)])
+def _glowfade(t):
+    """The two shots crossfade and the picture brightens most at the midpoint."""
+    return Screen(CMix(A(), B(), t), WHITE, bell(t) * p("amount"))
+
+
+@transition("duofade", "Duotone fade", "Stylise", "The crossfade passes through two colours at the midpoint.",
+            "A stylish, graphic change for music and titles.", ["duotone", "two tone", "colour", "fade"], (0.7, 0.2, 2.5),
+            [COL("dark", "Shadows", "#241a4a", simple=True), COL("light", "Highlights", "#ff6aa0", simple=True), R("amount", "Strength", 0, 1, 0.8)])
+def _duofade(t):
+    """A and B crossfade, and at the middle the blend is mapped to two colours by brightness."""
+    blend = CMix(A(), B(), t)
+    duo = CMix(Solid(pcol("dark")), Solid(pcol("light")), Luma(blend))
+    return CMix(blend, duo, bell(t) * p("amount"))
+
+
 MEASURED_MS = {"dissolve": 61, "dip": 42, "luma": 82, "dream": 1774, "leak": 106, "burn": 1091, "whip": 1706, "slide": 384,
+               "sweep": 70, "glowfade": 66, "duofade": 78,
                "zoom": 1229, "roll": 935, "shake": 219, "rgb": 2088, "tear": 995, "pixel": 143, "blocks": 1250, "signature": 773,
                "ripple": 676, "shockwave": 677, "melt": 634, "wipe": 95, "shape": 88, "clock": 90, "blinds": 80, "mosaic": 94,
                "cube": 729, "flip": 382, "impact": 438,
