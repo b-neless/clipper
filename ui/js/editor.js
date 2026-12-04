@@ -486,6 +486,7 @@ function updateTools() {
   const n = selection().length;
   $("#t-delete-label").textContent = n > 1 ? `Delete ${n}` : p?.off ? "Restore part" : s?.type === "piece" ? "Cut part" : s?.type === "mute" ? "Unmute part" : s?.type === "cut" ? "Remove transition" : s ? "Delete" : "Cut part";
   $("#t-delete").disabled = !s || s.type === "track";
+  $("#t-dup").disabled = !s || !["text", "img", "sfx", "fx"].includes(s.type);
   $("#t-undo").disabled = !Ed.hist.length; $("#t-redo").disabled = !Ed.fut.length;
 }
 function drag(e, onMove, onUp) {
@@ -665,6 +666,21 @@ function deleteSel() {
     edit(() => { Ed[key] = Ed[key].filter((x) => x.id !== s.id); Ed.sel = null; });
   }
 }
+/* Duplicate the selected text, image, effect or sound: the copy goes straight after it, with everything else the same
+   (keyframes move along). Selects the copy. */
+function duplicateSel() {
+  const s = Ed.sel, key = s && { text: "texts", img: "overlays", sfx: "sfx", fx: "effects" }[s.type];
+  const item = key && Ed[key].find((x) => x.id === s.id);
+  if (!item) return toast("Select a text, image, effect or sound to duplicate", "", { kind: "info", ms: 2500 });
+  const len = (item.end ?? item.start + (item.dur || 1)) - item.start;
+  const start = Math.min(item.start + len, Math.max(0, Ed.D - Math.min(len, 0.2)));
+  const copy = JSON.parse(JSON.stringify(item));
+  copy.id = uid(); copy.start = +start.toFixed(3);
+  if (item.end != null) copy.end = +Math.min(Ed.D, start + len).toFixed(3);
+  if (copy.keys) copy.keys = copy.keys.map((k) => ({ ...k, t: +(k.t + start - item.start).toFixed(3) }));
+  edit(() => { Ed[key].push(copy); Ed.sel = { type: s.type, id: copy.id }; });
+  renderTL(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); renderInspector();
+}
 function addText() {
   const t = video.currentTime, id = uid();
   edit(() => { Ed.texts.push({ id, text: "Nice shot", start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: TEXT_SLOTS.bottom, scale: 1, rot: 0, size: 8, font: "impact", color: "#ffffff", background: false }); Ed.sel = { type: "text", id }; });
@@ -697,6 +713,7 @@ $("#t-in").onclick = () => edit(() => { Ed.inT = clamp(video.currentTime, 0, Ed.
 $("#t-out").onclick = () => edit(() => { Ed.outT = clamp(video.currentTime, Ed.inT + 0.2, Ed.D); });
 $("#t-text").onclick = addText;
 $("#t-dl").onclick = () => deleteSide("left");
+$("#t-dup").onclick = duplicateSel;
 $("#t-dr").onclick = () => deleteSide("right");
 $("#t-mark").onclick = addMarker;
 $("#t-mirror").onclick = () => toggleFlip("h");
@@ -913,7 +930,7 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"],
+  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"],
   ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
@@ -936,6 +953,7 @@ addEventListener("keydown", (e) => {
     zoomPreviewAt(Ed.pz * (k === "-" ? 1 / 1.25 : 1.25), r.left + r.width / 2, r.top + r.height / 2);
   }
   else if (ctrl && k === "a") { e.preventDefault(); selectAll(); }
+  else if (ctrl && k === "d") { e.preventDefault(); duplicateSel(); }
   else if (ctrl) return;
   else if (k === "s" || (k === "b" && !e.shiftKey)) splitAt(video.currentTime);
   else if (k === "q") deleteSide("left");

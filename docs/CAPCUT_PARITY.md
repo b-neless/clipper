@@ -75,7 +75,7 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 
 ## Order of work
 1. Transitions (done).
-2. The timeline toolbar: split, delete left/right, ripple delete, duplicate, markers, crop, reverse, freeze, mirror,
+2. The timeline toolbar: split, delete left/right, ripple delete, duplicate (done for texts, images, effects and sounds), markers, crop, reverse, freeze, mirror,
    flip, rotate, magnet, snapping, with visible undo/redo.
 3. Animation: In / Out / Combo / Loop with animated previews (done), keyframes for texts and images (done), then video parts and the graph editor.
 4. The one-screen installer.

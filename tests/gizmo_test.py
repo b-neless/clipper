@@ -232,6 +232,16 @@ try:
         check("a gradient and glow style exports with the preview's colours", all(e > 0.002 and 0.4 < p_ / e < 2.5 for p_, e in zip(fpv, fev)), f"{fpv} {fev}")
         pg.evaluate(f"Ed.texts = Ed.texts.filter(x => x.id !== '{tid}'); changed()")
 
+        # duplicate: Ctrl+D copies the selected text straight after it, keyframes and all
+        pg.evaluate("Ed.texts = []; addText()"); pg.wait_for_timeout(300)
+        d0 = json.loads(pg.evaluate("JSON.stringify(Ed.texts[0])"))
+        pg.evaluate("document.activeElement && document.activeElement.blur()")
+        pg.keyboard.press("Control+d"); pg.wait_for_timeout(300)
+        dd = json.loads(pg.evaluate("JSON.stringify({n: Ed.texts.length, b: Ed.texts[1], sel: Ed.sel})"))
+        check("Ctrl+D duplicates the text straight after it", dd["n"] == 2 and abs(dd["b"]["start"] - d0["end"]) < 0.01 and dd["b"]["text"] == d0["text"]
+              and dd["sel"]["id"] == dd["b"]["id"], json.dumps(dd)[:200])
+        pg.evaluate("Ed.texts = []; Ed.sel = null; changed()")
+
         # timeline quick buttons: delete left / right, markers, mirror
         pg.evaluate(f"Ed.texts = []; Ed.sel = null; changed(); seek(3)"); pg.wait_for_timeout(300)
         pg.mouse.click(5, 5); pg.keyboard.press("q"); pg.wait_for_timeout(200)

@@ -66,6 +66,7 @@ How each feature was checked:
 | Keyframes for texts and images (position, size, rotation; eased; held outside; diamonds on the block; step arrows; moving the block moves them); export draws each frame with the same rule | keyframes.js, keyframes.py, gizmo.js, editor.py | Auto: tests/gizmo_test.py (adds one with the button, drags at another time to add a second, checks the eased middle, exports and compares the frame halfway with the preview: centre within 2%) |
 | Text styles: 16 presets; outline colour and width, second outline, drop shadow, glow, gradient fill; preview (CSS) and export (Pillow) drawn with the same sizes | textstyle.js, textrender.py | Auto: tests/gizmo_test.py (picks Pop and Fire from the Style panel; the outer outline's area and centre and the gradient/glow colours match the exported frame) |
 | Sticker pack: 22 of Waver's own stickers drawn with Pillow on first use (Media tab), placed like any image | stickers.py, assets.py, editor.js | Auto: tests/backend_test.py (22 listed, each a real PNG, can't be deleted) |
+| Duplicate (Ctrl+D, toolbar): texts, images, effects, sounds; the copy goes straight after the original | editor.js | Auto: tests/gizmo_test.py |
 | Mirror / upside down per part (preview, transitions, export) | Auto (export frame matches the mirrored source; transition preview checked by eye) |
 | Image/GIF/sticker overlays (drag to place, size, timing) | Auto (frame checked) |
 | Sound effects (12 built-in, import your own) | Auto |
