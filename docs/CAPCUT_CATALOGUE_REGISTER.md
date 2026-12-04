@@ -443,3 +443,4 @@ Retro families: film grain, dust, scratches, flicker and weave; tints (sepia, br
 Waver's effects for more Retro families (added 2026-12-04): Old film, Rain.
 Waver's part animations added from CapCut's In/Out lists (2026-12-04): Panels, Tiles, Zoom blur, Swirl, Shake, Split open, Roll, Liquid fill, Colour split, Smear slide (each In and Out).
 Waver's Combo animations added from CapCut's Combo list (2026-12-04): Slow zoom and pan, Zoom spin, Bounce, 3D wobble, Pass through.
+Waver's text animations added from CapCut's text lists (2026-12-04): In/Out Scale up, Stamp, Swing in, Tumble, Squeeze, Blur zoom, Rise and sharpen, Letters rise, Letters slide in, Letters flip, Letters stretch, Letters shrink in, Letters tumble; Loop Float, Breathe, Jelly, Spin, Letters shake, Letters pulse, Letters rock.

@@ -39,9 +39,24 @@ MOTIONS = [
     ("letterpop", "Letters pop", "letter", 0.7, "back", {"scale": (0, 1), "alpha": (0, 1)}),
     ("letterspin", "Letters spin", "letter", 0.65, "out", {"rot": (180, 0), "scale": (0.3, 1), "alpha": (0, 1)}),
     ("letterblur", "Letters blur in", "letter", 0.7, "out", {"blur": (0.3, 0), "alpha": (0, 1)}),
+    # more from CapCut's text In/Out lists
+    ("grow", "Scale up", "text", 0, "out", {"scale": (0, 1), "alpha": (0, 1)}),
+    ("stamp", "Stamp", "text", 0, "back", {"scale": (2.2, 1), "alpha": (0, 1)}),
+    ("swingin", "Swing in", "text", 0, "back", {"rot": (-30, 0), "dy": (-0.3, 0), "alpha": (0, 1)}),
+    ("tumble", "Tumble", "text", 0, "out", {"rot": (120, 0), "dx": (-1.4, 0), "alpha": (0, 1)}),
+    ("squeeze", "Squeeze", "text", 0, "back", {"sy": (2.2, 1), "sx": (0.3, 1), "alpha": (0, 1)}),
+    ("blurzoom", "Blur zoom", "text", 0, "out", {"blur": (0.3, 0), "scale": (1.7, 1), "alpha": (0, 1)}),
+    ("riseblur", "Rise and sharpen", "text", 0, "out", {"blur": (0.25, 0), "dy": (0.6, 0), "alpha": (0, 1)}),
+    ("letterrise", "Letters rise", "letter", 0.7, "back", {"dy": (1.0, 0), "alpha": (0, 1)}),
+    ("letterslide", "Letters slide in", "letter", 0.7, "out", {"dx": (1.4, 0), "alpha": (0, 1)}),
+    ("letterflip", "Letters flip", "letter", 0.7, "back", {"sy": (0, 1), "alpha": (0, 1)}),
+    ("letterstretch", "Letters stretch", "letter", 0.7, "back", {"sx": (0, 1), "alpha": (0, 1)}),
+    ("letterzoom", "Letters shrink in", "letter", 0.7, "out", {"scale": (2.6, 1), "alpha": (0, 1)}),
+    ("lettertumble", "Letters tumble", "letter", 0.6, "out", {"rot": (-90, 0), "dy": (-0.6, 0), "alpha": (0, 1)}),
 ]
 
-# id, name, per, {prop: (base, amplitude, kind)}: kind "sin" = base + amp * sin(phase), "abs" = base + amp * |sin|, "hash" = flicker
+# id, name, per, {prop: (base, amplitude, kind)}: kind "sin" = base + amp * sin(phase), "abs" = base + amp * |sin|,
+# "lin" = base + amp per cycle (keeps turning), "hash" = flicker
 LOOPS = [
     ("pulse", "Pulse", "text", {"scale": (1, 0.08, "abs")}),
     ("wiggle", "Wiggle", "text", {"rot": (0, 7, "sin")}),
@@ -51,6 +66,13 @@ LOOPS = [
     ("wave", "Wave", "letter", {"dy": (0, 0.18, "sin")}),
     ("jump", "Letters jump", "letter", {"dy": (0, -0.25, "abs")}),
     ("swing", "Swing", "text", {"rot": (0, 10, "sin"), "dx": (0, 0.05, "sin")}),
+    ("float", "Float", "text", {"dy": (0, 0.08, "sin"), "rot": (0, 3, "sin")}),
+    ("breathe", "Breathe", "text", {"scale": (1, 0.05, "sin"), "alpha": (0.85, 0.15, "sin")}),
+    ("jelly", "Jelly", "text", {"sx": (1, 0.08, "sin"), "sy": (1, -0.08, "sin")}),
+    ("spinloop", "Spin", "text", {"rot": (0, 360, "lin")}),
+    ("lettershake", "Letters shake", "letter", {"dx": (0, 0.05, "hash"), "dy": (0, 0.05, "hash2")}),
+    ("letterpulse", "Letters pulse", "letter", {"scale": (1, 0.2, "abs")}),
+    ("tilt", "Letters rock", "letter", {"rot": (0, 12, "sin")}),
 ]
 
 NEUTRAL = {"alpha": 1.0, "dx": 0.0, "dy": 0.0, "scale": 1.0, "sx": 1.0, "sy": 1.0, "rot": 0.0, "blur": 0.0, "wipe": 1.0}
@@ -90,6 +112,8 @@ def state(anim_id, p, i=0, n=1, t=0.0, speed=1.5):
                 out[k] = base + amp * math.sin(ph)
             elif kind == "abs":
                 out[k] = base + amp * abs(math.sin(ph))
+            elif kind == "lin":  # keeps going: amp per cycle
+                out[k] = base + amp * ph / (2 * math.pi)
             elif k == "alpha":  # flicker: mostly on, sometimes dimmed
                 out[k] = 1.0 if _hash(step) > 0.3 else 1.0 - amp
             else:  # random jitter, a new value 8 times per cycle

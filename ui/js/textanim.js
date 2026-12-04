@@ -27,6 +27,7 @@ function taState(id, p, i = 0, n = 1, t = 0, speed = 1.5) {
     for (const [k, [base, amp, kind]] of Object.entries(a.props)) {
       if (kind === "sin") out[k] = base + amp * Math.sin(ph);
       else if (kind === "abs") out[k] = base + amp * Math.abs(Math.sin(ph));
+      else if (kind === "lin") out[k] = base + (amp * ph) / (2 * Math.PI);
       else if (k === "alpha") out[k] = taHash(step) > 0.3 ? 1 : 1 - amp;
       else out[k] = base + amp * (taHash(step + (kind === "hash2" ? 31 : 0) + i * 7) - 0.5) * 2;
     }
