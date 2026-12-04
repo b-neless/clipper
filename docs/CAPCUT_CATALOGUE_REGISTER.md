@@ -300,3 +300,38 @@ negative, a hue); strips or bars (vertical or horizontal) that slide, stagger or
 wedges from the centre, rings of copies, kaleidoscope copies; glowing grid lines or rays; shards; cards turning in 3D.
 
 Waver's effects for the Split families (added 2026-12-04): Grid of copies, Tiles fill in, Tile flashes, Flipping tiles, Reels, Bands, Colour columns, Split look, Quarters apart, Wedges, Ring of copies, Light grid, Light rays, Shards, Card turn, Kaleidoscope.
+
+## Video effects › Comics (watched by hovering; Pro marked *)
+| label | Pro | what it does |
+|---|---|---|
+| Step On Gum | yes | Pink stretchy gum strands stick to the picture (an animated drawn overlay) |
+| Pop Panels | yes | A 2x2 grid, each panel a posterised two-colour copy in a pop-art colour pair, black outlines |
+| One-Eye Titan | yes | Turns the scene into a generated dark-fantasy picture with a monster (AI; not something a formula can do) |
+| Cartoon Border | no | A white rounded comic border with a shadow round the picture on a coloured backdrop |
+| Dash Distortion | no | A quick wobbling zoom |
+| Heart …roduce | yes | A red pixel-art heart sticker tracks over the face |
+| Quad Sketch | yes | Pencil-sketch line art: dark lines on white |
+| Duotone Scare | yes | Hard two-tone threshold, black and lime green |
+| Dotted View | no | Pink diagonal stripes and dots over the background |
+| Gold Line Burst | no | Golden lines burst out from the centre |
+| Unchained | yes | A glowing red orb with chains (drawn overlay) |
+| Pink Shock | yes | A pink glow outline round the person with shock lines (needs a person cut-out) |
+| Death Colossal | yes | Generated dark-fantasy picture (AI) |
+| Neon S…d Rays | no | White and yellow rays fan out behind the person |
+| Comic Panels | no | The picture inside thick white comic-panel borders |
+| Red Sunburst | no | Red monochrome with a radial sunburst |
+| Red Compound | no | A red ghost copy of the subject, offset like an echo |
+| Comic 3D | yes | A grid of comic panels with red borders, tilted in 3D |
+| 3-hue Negative | no | Brightness mapped to three strong hues (yellow, cyan-blue, magenta), like a gradient map |
+| Stagger Spiral | no | A pink and violet spiral pattern swirls behind the person |
+| Sawtooth Waves | no | Blue zigzag bands sweep across behind the person |
+| Halftone Dots | no | The picture turns into printed halftone dots, sweeping in from one side |
+| Racing Lines | no | Streaks of speed lines over the picture |
+| Textured Rays | no | Orange and yellow comic sunburst rays with dark ink lines |
+| Manga Burst | no | A white and orange radial burst pattern |
+Other Comics names: Heart Ray Burst*, Contour Pulse*, Spider Sense, Heart Impact, Pink Starburst, Pink Sunburst, Solar Digital, Trad Graphic*, Zooming Lines*, Glassy Rays*, Rainbow Whorl,
+Comic …r Zoom, Loud Comic*, Spidey Alert*, Manga Shock, Bubble Scatter, Narrow Focus, Boom*, Heart Spam*, Infernal*, Comic Sunburst, Thermal Tint, Eagle's Flight*, Spider Charge*, Cartoon Bloom,
+Comic Swap*, FAHHH*, Simply Carbon*, Trippi…ainbow*, Comic Splash, Comic … Burst.
+Comics families: halftone dots; two- or three-tone colour maps; sketch lines; pop-art panels; comic borders; speed and focus lines; sunbursts and rays; colour echoes; drawn overlays and stickers (assets);
+person outlines and backgrounds behind the person (need a person cut-out); generated AI pictures.
+Waver's effects for the Comics families (added 2026-12-04): Halftone, Colour map, Pencil sketch, Speed lines, Comic border, Pop art, Sunburst, Colour echo.

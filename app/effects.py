@@ -8,7 +8,7 @@ them with WebGL and the export renders the same formulas with numpy on the edit'
 from . import transitions as T
 from .transitions import (A, PI, R, EN, Cond, CAvg, CMix, CScale, Channels, Light, Screen, Solid, Luma, WHITE, aspect, atan2,
                           bell, cell, clamp, cos, deg, exp, fabs, floor, fmax, fmin, fract, gt, hash2, hypot, lt, mirror, mod,
-                          noise1, noise2, p, pw, r, sin, smooth, sq, u, v)
+                          noise1, noise2, p, pw, r, sin, smooth, sq, sqrt, u, v)
 
 EFFECTS = []
 LEN = R("len", "Length (set by the editor)", 0.1, 600, 3, simple=False)
@@ -597,6 +597,186 @@ def _kaleido(_t):
     a = fabs(a - seg * 0.5)
     rad = hypot(x, y) / p("zoom")
     return A(mirror(rad * cos(a) / aspect + 0.5), mirror(rad * sin(a) + 0.5))
+
+
+
+# --------------------------------------------------------------------------------------------------- comic family
+# From CapCut's Comics category: halftone print, two- and three-tone colour maps, sketch lines, pop-art panels, comic
+# borders, speed and focus lines, sunbursts and colour echoes. (Its stickers, person outlines and AI pictures need assets,
+# a person cut-out or a generative model, and aren't here.)
+POP = [("#ffe600", "#ff2d95"), ("#00d1ff", "#ff6a00"), ("#7cff00", "#7a00ff"), ("#ff3b3b", "#00e0a4"), ("#ff8ad8", "#2a3bff"), ("#ffffff", "#ff2020")]
+
+
+def px():
+    """About one pixel in frame heights, for antialiasing (exports are at most a few thousand pixels tall)."""
+    return 0.0012
+
+
+@effect("halftone", "Halftone", "Comic", "The picture printed as dots, like a comic or newspaper; it can sweep in and out.",
+        ["halftone", "dots", "comic", "print", "newspaper", "pop art", "ben day"],
+        [R("size", "Dots down the frame", 20, 200, 70, step=1), R("angle", "Angle", 0, 90, 45, step=1, unit="°"),
+         EN("mode", "Print", [("ink", "Ink on paper"), ("colour", "Coloured dots on paper"), ("over", "Dots over the picture")]),
+         T.COL("ink", "Ink", "#161616"), T.COL("paper", "Paper", "#f3ead6"), EN("sweep", "Covers", [("all", "The whole frame"), ("sweep", "Sweeps in and out")], simple=False), CYCLE])
+def _halftone(_t):
+    """A rotated grid; each cell's dot radius comes from the picture's brightness at the cell centre."""
+    th = deg(p("angle"))
+    c_, s_ = cos(th), sin(th)
+    n = p("size")
+    x, y = (u - 0.5) * aspect, v - 0.5
+    xr, yr = (x * c_ + y * s_) * n, (-x * s_ + y * c_) * n
+    cx, cy = floor(xr) + 0.5, floor(yr) + 0.5
+    bx, by = (cx * c_ - cy * s_) / n, (cx * s_ + cy * c_) / n
+    cc = A(clamp(bx / aspect + 0.5, 0.0, 1.0), clamp(by + 0.5, 0.0, 1.0))
+    L = Luma(cc)
+    d = hypot(xr - cx, yr - cy)
+    rad = T.Switch("mode", [0.72 * sqrt(clamp(1.0 - L, 0.0, 1.0)), 0.3 + 0.4 * sqrt(clamp(1.05 - L * 0.7, 0.0, 1.0)), 0.72 * sqrt(clamp(1.0 - L, 0.0, 1.0))])
+    cov = clamp(0.5 + (rad - d) / (n * px() * 1.5), 0.0, 1.0)
+    paper = Solid(T.pcol("paper"))
+    dots = T.Switch("mode", [CMix(paper, Solid(T.pcol("ink")), cov), CMix(paper, CScale(cc, 1.08), cov), CMix(A(), Solid(T.pcol("ink")), cov * 0.85)])
+    edge_ = mirror(secs() / p("cycle")) * 1.2 - 0.1
+    on = Cond(gt(p("sweep"), 0.5), clamp((edge_ - u) / 0.04, 0.0, 1.0), 1.0)
+    return CMix(A(), dots, on)
+
+
+
+@effect("colourmap", "Colour map", "Colour", "Maps the picture's light and shade onto two or three colours, smooth or in hard steps.",
+        ["duotone", "gradient map", "two tone", "posterise", "thermal", "pop", "negative"],
+        [EN("mode", "Colours", [("two", "Two"), ("three", "Three")]), T.COL("dark", "Shadows", "#0e0e0e", simple=True),
+         T.COL("mid", "Middle (three colours)", "#00b7ff"), T.COL("light", "Highlights", "#b8ff3c", simple=True),
+         R("levels", "Steps (0 = smooth)", 0, 8, 2, step=1), R("cycle", "Colour cycling", 0, 2, 0, step=0.05), R("amount", "Strength", 0, 1, 1)])
+def _colourmap(_t):
+    """Luma, optionally stepped and shifted over time, mixed between the chosen colours."""
+    L = Luma(A())
+    lv = p("levels")
+    L = Cond(gt(lv, 1.5), clamp(floor(L * lv * 0.999) / fmax(lv - 1.0, 1.0), 0.0, 1.0), L)
+    L = Cond(gt(p("cycle"), 0.0), mirror(L * 2.0 + secs() * p("cycle") * 2.0) , L)
+    dark, mid, light = Solid(T.pcol("dark")), Solid(T.pcol("mid")), Solid(T.pcol("light"))
+    two = CMix(dark, light, L)
+    three = Cond(lt(L, 0.5), CMix(dark, mid, clamp(L * 2.0, 0.0, 1.0)), CMix(mid, light, clamp(L * 2.0 - 1.0, 0.0, 1.0)))
+    return CMix(A(), T.Switch("mode", [two, three]), p("amount"))
+
+
+@effect("sketch", "Pencil sketch", "Comic", "Turns the picture into pencil lines on paper, with or without shading and a little colour.",
+        ["sketch", "pencil", "drawing", "line art", "lines", "comic"],
+        [R("strength", "Line darkness", 0.3, 3, 1.2, step=0.05), EN("mode", "Drawing", [("lines", "Lines only"), ("shaded", "Lines and hatching")]),
+         R("colour", "Keep colour", 0, 1, 0), T.COL("paper", "Paper", "#f7f3ea")])
+def _sketch(_t):
+    """Brightness differences to neighbours (both directions) make the lines; dark areas get diagonal hatching."""
+    e = 0.0018
+    c = A()
+    lx = Luma(A(u + e / aspect, v)) - Luma(A(u - e / aspect, v))
+    ly = Luma(A(u, v + e)) - Luma(A(u, v - e))
+    line = clamp(hypot(lx, ly) * p("strength") * 7.0, 0.0, 1.0)
+    L = Luma(c)
+    hatch = gt(p("mode"), 0.5) * smooth(0.55, 0.15, L) * gt(fract((u * aspect + v) * 140.0), 0.55) * 0.55
+    ink = clamp(1.0 - line - hatch, 0.0, 1.0)
+    paper = CMix(Solid(T.pcol("paper")), CScale(c, 1.15), p("colour") * 0.6)
+    return CScale(paper, ink)
+
+
+@effect("speedlines", "Speed lines", "Comic", "Manga speed lines rush towards a point or streak across, redrawn many times a second.",
+        ["speed lines", "focus lines", "manga", "anime", "zoom", "racing", "action"],
+        [EN("mode", "Lines", [("radial", "Towards a point"), ("across", "Streaking across")]), R("count", "Lines", 20, 240, 110, step=1),
+         R("clear", "Clear middle", 0, 0.8, 0.32), R("amount", "Strength", 0, 1, 0.8), R("rate", "Redraws per second", 2, 30, 12, step=1),
+         T.COL("color", "Colour", "#ffffff", simple=True), *T.POINT("focus", "Point", simple=False), T.SEED])
+def _speedlines(_t):
+    """Lines are angular (or vertical) bins; each frame every bin gets a random width and start, tapering towards the middle."""
+    fr = floor(secs() * p("rate"))
+    fx, fy = T.focus()
+    x, y = (u - fx) * aspect, v - fy
+    radial = lt(p("mode"), 0.5)
+    pos = Cond(radial, (atan2(y, x) + PI) / (2.0 * PI), v) * p("count")
+    k = floor(pos)
+    fa = fract(pos)
+    on = gt(hash2(k + p("seed"), fr), 0.4)
+    w = 0.08 + 0.32 * hash2(k + 7.0, fr + 3.0)
+    prof = 1.0 - smooth(0.0, w, fabs(fa - 0.5) * 2.0)
+    start = p("clear") * (0.75 + 0.6 * hash2(k + 13.0, fr + 5.0))
+    rad = hypot(x, y)
+    along_ = Cond(radial, smooth(start, start + 0.18, rad), smooth(start * aspect, start * aspect + 0.5, fabs(x) + hash2(k, fr + 9.0) * 0.6))
+    k_ = clamp(on * prof * along_ * p("amount") * 1.4, 0.0, 1.0)
+    return CMix(A(), Solid(T.pcol("color")), k_)
+
+
+@effect("border", "Comic border", "Comic", "The picture sits in a bordered panel on a coloured backdrop, plain, dotted, or split into comic panels.",
+        ["border", "frame", "comic", "panel", "cartoon", "polaroid", "outline"],
+        [R("width", "Border", 0, 0.06, 0.018, step=0.001), R("inset", "Backdrop showing", 0, 0.25, 0.08, step=0.005), R("round", "Rounded corners", 0, 0.1, 0.03, step=0.002),
+         T.COL("color", "Border colour", "#ffffff", simple=True), T.COL("backdrop", "Backdrop", "#ff9d2e", simple=True),
+         EN("style", "Style", [("plain", "Plain"), ("dots", "Dotted backdrop"), ("panels", "Comic panels")]), R("shadow", "Shadow", 0, 1, 0.5)])
+def _border(_t):
+    """A rounded box: picture inside (scaled to fit), border colour in its rim, backdrop outside with a soft shadow."""
+    ins = p("inset")
+    sc = 1.0 - ins
+    x, y = (u - 0.5) * aspect, v - 0.5
+    hw, hh = 0.5 * aspect * sc, 0.5 * sc
+    d = rbox(fabs(x), fabs(y), hw, hh, p("round"))
+    pic = A(x / (aspect * sc) + 0.5, y / sc + 0.5)
+    wd = p("width")
+    # comic panels: a slanted gutter down the frame and a level one on its right
+    gx = x - 0.12 - (y * 0.12)
+    gut = fmin(fabs(gx), Cond(gt(gx, 0.0), fabs(y - 0.06), 1.0))
+    gut_ = gt(p("style"), 1.5) * lt(gut, wd * 0.6)
+    n = 46.0
+    dx, dy = fract(x * n) - 0.5, fract(y * n) - 0.5
+    dots = gt(p("style"), 0.5) * lt(p("style"), 1.5) * lt(hypot(dx, dy), 0.26)
+    back = CScale(Solid(T.pcol("backdrop")), (1.0 - dots * 0.25) * (1.0 - p("shadow") * 0.6 * exp(-fmax(d, 0.0) / 0.02)))
+    inner = Cond(gut_, Solid(T.pcol("color")), pic)
+    face = Cond(lt(d, -wd), inner, Solid(T.pcol("color")))
+    return CMix(back, face, edge(d))
+
+
+@effect("popart", "Pop art", "Comic", "Posterised copies in loud colour pairs, in a grid like a screen print.",
+        ["pop art", "warhol", "posterise", "grid", "colour", "print"],
+        [R("cols", "Across", 1, 4, 2, step=1), R("rows", "Down", 1, 4, 2, step=1), R("levels", "Tones", 2, 4, 2, step=1),
+         R("outline", "Outlines", 0, 1, 0.6), R("shift", "Colour order", 0, 5, 0, step=1)])
+def _popart(_t):
+    """Each tile maps stepped brightness onto its own pair of colours; dark edges are drawn as outlines."""
+    nc, nr = p("cols"), p("rows")
+    i, j = cell(u * nc), cell(v * nr)
+    lu, lv = fract(u * nc), fract(v * nr)
+    c = A(lu, lv)
+    L = Luma(c)
+    lv_ = p("levels")
+    q = clamp(floor(L * lv_ * 0.999) / fmax(lv_ - 1.0, 1.0), 0.0, 1.0)
+    k = i + j * nc + p("shift")
+    col = CMix(palette(k, [a for a, _ in POP]), palette(k, [b for _, b in POP]), q)
+    e = 0.0016 * nr
+    g = hypot(Luma(A(lu + e / aspect, lv)) - Luma(A(lu - e / aspect, lv)), Luma(A(lu, lv + e)) - Luma(A(lu, lv - e)))
+    return CScale(col, 1.0 - p("outline") * clamp(g * 6.0, 0.0, 1.0))
+
+
+@effect("sunburst", "Sunburst", "Comic", "Comic sunburst rays in two colours, over the bright parts, over everything, or tinting the picture.",
+        ["sunburst", "rays", "comic", "burst", "manga", "starburst"],
+        [R("count", "Rays", 6, 48, 18, step=1), T.COL("color", "Colour", "#ffcf3a", simple=True), T.COL("color2", "Second colour", "#ff7a1a", simple=True),
+         EN("blend", "Shown", [("bright", "Over the bright parts"), ("all", "Over everything"), ("tint", "Tinting the picture")]),
+         R("amount", "Strength", 0, 1, 0.7), R("spin", "Turn speed", -90, 90, 12, step=1, unit="°/s"), *T.POINT("focus", "Centre", simple=False)])
+def _sunburst(_t):
+    """Alternating angular wedges about the centre; the weight comes from the picture's brightness, a constant, or a tint."""
+    fx, fy = T.focus()
+    x, y = (u - fx) * aspect, v - fy
+    pos = (atan2(y, x) + PI + deg(secs() * p("spin"))) / (2.0 * PI) * p("count")
+    alt = mod(floor(pos), 2.0)
+    col = Cond(gt(alt, 0.5), Solid(T.pcol("color")), Solid(T.pcol("color2")))
+    c = A()
+    L = Luma(c)
+    w = T.Switch("blend", [smooth(0.45, 0.75, L), 1.0, 0.0]) * p("amount")
+    over = CMix(c, col, w)
+    tinted = CMix(c, CScale(col, 0.25 + 0.9 * L), p("amount"))
+    return T.Switch("blend", [over, over, tinted])
+
+
+@effect("echo", "Colour echo", "Comic", "A coloured echo of the picture's shapes, offset and pulsing, like a comic double outline.",
+        ["echo", "ghost", "double", "outline", "offset", "comic", "glow"],
+        [T.COL("color", "Colour", "#ff2b4a", simple=True), R("offset", "Offset", 0, 0.08, 0.02, step=0.001), R("grow", "Pulse size", 0, 0.2, 0.06, step=0.005),
+         R("bpm", "Pulses per minute", 20, 240, 100, step=1), R("amount", "Strength", 0, 1, 0.8)])
+def _echo(_t):
+    """Where a shifted, scaled copy differs in brightness from the picture, light it in the colour."""
+    ph = fract(secs() * p("bpm") / 60.0)
+    s = 1.0 + p("grow") * (1.0 - exp(-ph * 3.0))
+    g = A((u - 0.5) / s + 0.5 + p("offset") / aspect, (v - 0.5) / s + 0.5 - p("offset") * 0.5)
+    c = A()
+    k = clamp(fabs(Luma(g) - Luma(c)) * 3.5 * p("amount") * (0.6 + 0.4 * exp(-ph * 2.0)), 0.0, 1.0)
+    return CMix(c, Solid(T.pcol("color")), k)
 
 
 def catalogue():
