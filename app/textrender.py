@@ -40,7 +40,16 @@ def _setup(t, w, h, font_file):
         font = ImageFont.truetype(str(font_file), size) if font_file else ImageFont.load_default(size)
     except Exception:  # noqa: BLE001
         font = ImageFont.load_default(size)
-    lines = str(t.get("text", "")).split("\n")
+    case = t.get("case")
+    text = str(t.get("text", ""))
+    if case == "upper":
+        text = text.upper()
+    elif case == "lower":
+        text = text.lower()
+    elif case == "title":  # like CSS text-transform: capitalize (first letter of each word)
+        import re as _re
+        text = _re.sub(r"(?<![^\W_])([A-Za-z])", lambda m: m.group(1).upper(), text)
+    lines = text.split("\n")
     asc, desc = font.getmetrics()
     lh = lh_factor * size
     widths = [font.getlength(line) + track * max(0, len(line) - 1) for line in lines]

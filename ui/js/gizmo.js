@@ -17,7 +17,8 @@ function textPx(x, r) {
   return size * (x.scale || 1);
 }
 const textStyle = (x, size) => ({ fontSize: size + "px", fontFamily: FONT_CSS[x.font] || FONT_CSS.bold, color: x.color || "#fff",
-  paintOrder: "stroke fill", lineHeight: (+x.lh || 1.12).toString(), letterSpacing: (((+x.tracking || 0) * size).toFixed(2)) + "px", ...tsCss(x, size) });
+  paintOrder: "stroke fill", lineHeight: (+x.lh || 1.12).toString(), letterSpacing: (((+x.tracking || 0) * size).toFixed(2)) + "px",
+  textTransform: { upper: "uppercase", lower: "lowercase", title: "capitalize" }[x.case] || "none", ...tsCss(x, size) });
 /* A bubble (one rounded shape around the whole text) as inline-block styles on the <span>. */
 function bubbleStyle(x, size) {
   const b = x.bubble;

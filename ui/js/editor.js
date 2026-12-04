@@ -1015,6 +1015,7 @@ function renderInspector(tab) {
         transformFields("text", sel, field),
         ...renderTextAnimPanel(field, sel),
         field("Font", seg(sel, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]])),
+        field("Case", seg(sel, "case", [["none", "Aa"], ["upper", "AA"], ["lower", "aa"], ["title", "Aa Bb"]], () => renderTextLayer(video.currentTime))),
         field("Colour", h("div", { class: "swatches" }, ["#ffffff", "#fbbf24", "#ff5a6e", "#67e8f9", "#34d399", "#c084fc"].map((c) => h("button", { class: sel.color === c ? "on" : "", style: { "--c": c }, "aria-label": c, onclick: () => { edit(() => (sel.color = c)); renderInspector(); } })))),
         field("Background box", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: sel.background, onchange: (ev) => edit(() => (sel.background = ev.target.checked)) }), h("span"))),
         ...renderTextStylePanel(field, sel),

@@ -78,7 +78,7 @@ function renderTextStylePanel(field, x) {
 }
 
 /* Text style presets: the look (colour, outline/shadow/glow/gradient, size, font, bubble, spacing and animation). */
-const TEXT_PRESET_KEYS = ["color", "style", "size", "font", "background", "bubble", "tracking", "lh", "anim"];
+const TEXT_PRESET_KEYS = ["color", "style", "size", "font", "case", "background", "bubble", "tracking", "lh", "anim"];
 function applyTextPreset(x, pr) {
   for (const k of TEXT_PRESET_KEYS) { if (pr[k] === undefined) delete x[k]; else x[k] = JSON.parse(JSON.stringify(pr[k])); }
 }
