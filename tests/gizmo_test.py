@@ -230,6 +230,31 @@ try:
             return top.mean(), low.mean()
         fpv, fev = fire(fp), fire(fe)
         check("a gradient and glow style exports with the preview's colours", all(e > 0.002 and 0.4 < p_ / e < 2.5 for p_, e in zip(fpv, fev)), f"{fpv} {fev}")
+        # a bubble behind the text, with letter and line spacing: the bubble exports where and about as big as the preview
+        pg.evaluate(f"""Object.assign({T}, {{ text: 'BUB', color: '#ffffff', x: 0.5, y: 0.5, scale: 2.4, rot: 0, start: 1, end: 4,
+                       bubble: {{ color: '#00ff66', opacity: 1, radius: 0.3, pad: 0.4 }}, tracking: 0.18, lh: 1.4 }});
+                       delete {T}.style; delete {T}.keys; Ed.sel = {{type: 'text', id: '{tid}'}}; changed(); seek(2.0); renderInspector('text')""")
+        pg.wait_for_timeout(500)
+        tw = pg.evaluate(f"getComputedStyle(document.querySelector('#ed-text-layer [data-id=\\'{tid}\\'] span')).letterSpacing")
+        check("letter spacing is applied in the preview", tw not in ("", "normal", "0px"), tw)
+        pg.evaluate("Ed.sel = null; renderTL(); seek(2.0)"); pg.wait_for_timeout(1000)
+        bp, be = SHOTS / "bubble_preview.png", SHOTS / "bubble_export.png"
+        pg.locator("#ed-box").screenshot(path=str(bp))
+        pg.evaluate("startExport()")
+        pg.wait_for_function("Ed.job && Ed.job.state === 'running'", timeout=60000)
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        jb = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2.0", "-i", jb["path"], "-frames:v", "1", str(be)], check=True)
+
+        def bubble(path):
+            a = np.asarray(Image.open(path).convert("RGB").resize((640, 360))).astype(int)
+            m = (a[..., 0] < 120) & (a[..., 1] > 150) & (a[..., 2] < 160) & (a[..., 2] > 40)
+            ys, xs = np.nonzero(m)
+            return (len(xs) / m.size, xs.mean() / 640, ys.mean() / 360) if len(xs) > 40 else None
+        bpv, bev = bubble(bp), bubble(be)
+        check("the bubble behind the text exports where and about as big as the preview",
+              bool(bpv and bev and abs(bpv[1] - bev[1]) < 0.03 and abs(bpv[2] - bev[2]) < 0.03 and 0.55 < bpv[0] / bev[0] < 1.8), f"{bpv} {bev}")
+        pg.evaluate(f"delete {T}.bubble; delete {T}.tracking; delete {T}.lh")
         pg.evaluate(f"Ed.texts = Ed.texts.filter(x => x.id !== '{tid}'); changed()")
 
         # duplicate: Ctrl+D copies the selected text straight after it, keyframes and all

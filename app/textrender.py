@@ -34,22 +34,38 @@ def available():
 def _setup(t, w, h, font_file):
     from PIL import ImageFont
     size = max(4, round(font_px(t, w, h)))
+    track = float(t.get("tracking", 0) or 0) * size  # letter spacing in px (CSS letter-spacing between letters)
+    lh_factor = float(t.get("lh", 0) or 0) or LINE_HEIGHT
     try:
         font = ImageFont.truetype(str(font_file), size) if font_file else ImageFont.load_default(size)
     except Exception:  # noqa: BLE001
         font = ImageFont.load_default(size)
     lines = str(t.get("text", "")).split("\n")
     asc, desc = font.getmetrics()
-    lh = LINE_HEIGHT * size
-    widths = [font.getlength(line) for line in lines]
+    lh = lh_factor * size
+    widths = [font.getlength(line) + track * max(0, len(line) - 1) for line in lines]
     color = str(t.get("color", "#ffffff"))
     st = style_of(t)
     css_stroke = max(2.0, size * st["ow"]) if st["ow"] > 0 else 0.0  # the preview's -webkit-text-stroke width
     stroke = max(1, round(css_stroke / 2)) if css_stroke else 0
     extra = size * (st["ow2"] if st["o2"] else 0) + size * ((abs(st["sd"]) + st["sb"]) if st["shadow"] else 0) + size * (st["gs"] * 2 if st["glow"] else 0)
-    return {"font": font, "size": size, "lines": lines, "asc": asc, "desc": desc, "lh": lh, "widths": widths,
+    return {"font": font, "size": size, "lines": lines, "asc": asc, "desc": desc, "lh": lh, "widths": widths, "track": track,
             "box_w": max(widths + [1.0]), "box_h": lh * len(lines), "stroke": stroke, "css_stroke": css_stroke, "style": st,
-            "extra": math.ceil(extra), "background": bool(t.get("background")), "fill": color if len(color.lstrip("#")) == 6 else "#ffffff"}
+            "extra": math.ceil(extra), "background": bool(t.get("background")), "bubble": bubble_of(t),
+            "fill": color if len(color.lstrip("#")) == 6 else "#ffffff"}
+
+
+def bubble_of(t):
+    """The bubble behind the text (one rounded shape around the whole block): colour, opacity, corner radius and padding
+    (radius and padding are fractions of the font size). None when there's no bubble."""
+    b = t.get("bubble")
+    if not isinstance(b, dict):
+        return None
+    col = str(b.get("color", "#000000"))
+    if len(col.lstrip("#")) != 6:
+        col = "#000000"
+    return {"color": col, "opacity": min(max(float(b.get("opacity", 0.55)), 0.0), 1.0),
+            "radius": min(max(float(b.get("radius", 0.2)), 0.0), 1.0), "pad": min(max(float(b.get("pad", 0.3)), 0.0), 2.0)}
 
 
 # Text style (CapCut's "Text effects"): outline colour and width, a second outer outline, a drop shadow, a glow and a
@@ -72,6 +88,17 @@ def style_of(t):
 def _rgba(hexc, a=255):
     h = str(hexc).lstrip("#")
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+
+
+def _draw_run(img, x, base, line, L):
+    """Draw one line, letter by letter when there's tracking, else in one go."""
+    if not L["track"]:
+        _glyphs(img, (x, base), line, L)
+        return
+    top, bot = base - L["asc"], base + L["desc"]
+    for ch in line:
+        _glyphs(img, (x, base), ch, L, letter_box=(top, bot))
+        x += L["font"].getlength(ch) + L["track"]
 
 
 def _glyphs(img, xy, text, L, letter_box=None):
@@ -138,23 +165,32 @@ def _draw_block(L, letters=None):
     from PIL import Image, ImageDraw
     size, lh, asc, desc = L["size"], L["lh"], L["asc"], L["desc"]
     pad_x, pad_y, radius = 0.25 * size, 0.08 * size, 0.12 * size
-    margin = math.ceil(L["stroke"] + (pad_x if L["background"] else 0) + 0.3 * size) + L["extra"]
+    bub = L["bubble"]
+    bub_pad = bub["pad"] * size if bub else 0
+    margin = math.ceil(L["stroke"] + (pad_x if L["background"] else 0) + bub_pad + 0.3 * size) + L["extra"]
     W, H = math.ceil(L["box_w"] + 2 * margin), math.ceil(L["box_h"] + 2 * margin)
     W, H = W + W % 2, H + H % 2
     ox, oy = (W - L["box_w"]) / 2, (H - L["box_h"]) / 2
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    if bub and letters is None:  # one rounded shape around the whole text block
+        r, g, b = _rgba(bub["color"])[:3]
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle([ox - bub_pad, oy - bub_pad, ox + L["box_w"] + bub_pad, oy + L["box_h"] + bub_pad],
+                                                radius=min(bub["radius"] * (L["box_h"] + 2 * bub_pad), (L["box_w"] + 2 * bub_pad) / 2, (L["box_h"] + 2 * bub_pad) / 2),
+                                                fill=(r, g, b, round(bub["opacity"] * 255)))
+        img = Image.alpha_composite(img, layer)
     draw = ImageDraw.Draw(img)
     for i, (line, lw) in enumerate(zip(L["lines"], L["widths"])):
         x = ox + (L["box_w"] - lw) / 2
         base = oy + i * lh + (lh - (asc + desc)) / 2 + asc  # CSS centres the font's ascent+descent in the line box
-        if L["background"] and line and letters is None:
+        if L["background"] and not bub and line and letters is None:
             layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             ImageDraw.Draw(layer).rounded_rectangle([x - pad_x, base - asc - pad_y, x + lw + pad_x, base + desc + pad_y],
                                                     radius=radius, fill=(0, 0, 0, 140))
             img = Image.alpha_composite(img, layer)
             draw = ImageDraw.Draw(img)
         if letters is None:
-            _glyphs(img, (x, base), line, L)
+            _draw_run(img, x, base, line, L)
     return _effects(img, L), (ox, oy)
 
 
@@ -197,7 +233,7 @@ def letter_boxes(L):
         for ch in line:
             adv = L["font"].getlength(ch)
             out.append((ch, x + adv / 2 - L["box_w"] / 2, cy, adv, i))
-            x += adv
+            x += adv + L["track"]
     return out
 
 

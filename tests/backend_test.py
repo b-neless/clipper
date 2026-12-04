@@ -213,6 +213,23 @@ app.settings.update({"pulse": {"style": "card", "enabled": False}}); card.event(
 assert len(pulses) == 2, "sound-only and turned-off must not show the card"
 app.settings.update({"pulse": {"enabled": True, "style": "card", "duration": 2.5, "show_saving": True}})
 app.emit = orig_emit
-print("export history:", len(api("exports")["history"]))
+# --- captions: .srt/.vtt written next to the video with times mapped through cuts and speed
+cap_dir = Path(tmp) / "Captions"; cap_dir.mkdir()
+cap_proj = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 2.0, "speed": 1}, {"a": 4.0, "b": 6.0, "speed": 0.5}],
+            "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+            "captions": [{"start": 0.5, "end": 1.5, "text": "First line"}, {"start": 5.0, "end": 6.0, "text": "Second line"}],
+            "export": {"format": "mp4", "resolution": "480", "quality": "low", "audio": "mix", "title": "Capped", "folder": str(cap_dir), "caption_file": "both"}}
+cj = api("export", project=cap_proj)
+wait(lambda: app.exporter.jobs[cj["id"]]["state"] not in ("queued", "running"), 180)
+cjob = app.exporter.jobs[cj["id"]]
+srt = (cap_dir / "Capped.srt"); vtt = (cap_dir / "Capped.vtt")
+print("caption export:", cjob["state"], "files:", cjob.get("captions"), "srt exists:", srt.exists(), "vtt exists:", vtt.exists())
+assert cjob["state"] == "done" and srt.exists() and vtt.exists()
+srt_text = srt.read_text()
+# clip 5.0..6.0 in the half-speed second segment maps to output 4.0..6.0
+assert "00:00:00,500 --> 00:00:01,500" in srt_text and "First line" in srt_text, srt_text
+assert "00:00:04,000 --> 00:00:06,000" in srt_text and "Second line" in srt_text, srt_text
+assert vtt.read_text().startswith("WEBVTT")
+
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

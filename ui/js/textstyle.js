@@ -50,7 +50,20 @@ function renderTextStylePanel(field, x) {
   const toggle = (key, label, on) => h("label", { class: "switch", "aria-label": label }, h("input", { type: "checkbox", checked: !!s[key], onchange: (e) => set((st) => (st[key] = e.target.checked ? on : "")) }), h("span"));
   const tile = (p) => h("button", { class: "ta-pick ts-pick" + (tsSame(x, p) ? " on" : ""), "data-style": p[0], onclick: () => { edit(() => { x.color = p[1]; x.style = { ...p[2] }; if (!Object.keys(x.style).length) delete x.style; }); redraw(); renderInspector(); } },
     h("span", { class: "ts-aa" + (p[2].fill2 ? " grad" : "") + (p[2].o2 ? " o2" : ""), "data-t": "Aa", style: { color: p[1], ...tsCss({ color: p[1], style: p[2] }, 22) } }, h("span", {}, "Aa")), h("small", {}, p[0]));
+  // direct text props (not part of style): line spacing, letter spacing (tracking) and the bubble
+  const prop = (key, min, max, step, dflt) => { let before; return h("input", { type: "range", min, max, step, value: x[key] ?? dflt, "aria-label": key,
+    onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { x[key] = +e.target.value; redraw(); }, onchange: () => { if ((x[key] ?? dflt) === dflt) delete x[key]; edit(null, { before }); } }); };
+  const bub = x.bubble, setBub = (fn) => { edit(() => { if (!x.bubble) x.bubble = { color: "#000000", opacity: 0.55, radius: 0.2, pad: 0.3 }; else x.bubble = { ...x.bubble }; fn(x.bubble); }); redraw(); renderInspector(); };
+  const bubRange = (key, label, min, max, step) => { let before; return h("input", { type: "range", min, max, step, value: bub?.[key], "aria-label": label,
+    onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { x.bubble = { ...x.bubble, [key]: +e.target.value }; redraw(); }, onchange: () => edit(null, { before }) }); };
   return [h("b", {}, "Style"), h("div", { class: "ta-grid ts-grid" }, TS_PRESETS.map(tile)),
+    field("Line spacing", prop("lh", 0.8, 2.5, 0.05, 1.12)),
+    field("Letter spacing", prop("tracking", -0.05, 0.6, 0.01, 0)),
+    field("Bubble", h("div", { class: "num-row" }, h("label", { class: "switch", "aria-label": "Bubble" }, h("input", { type: "checkbox", checked: !!bub, onchange: (e) => { edit(() => { if (e.target.checked) x.bubble = { color: "#000000", opacity: 0.55, radius: 0.2, pad: 0.3 }; else delete x.bubble; }); redraw(); renderInspector(); } }), h("span")),
+      bub ? h("input", { type: "color", value: bub.color || "#000000", "aria-label": "Bubble colour", onchange: (e) => setBub((b) => (b.color = e.target.value)) }) : null)),
+    bub ? field("Bubble opacity", bubRange("opacity", "Bubble opacity", 0, 1, 0.05)) : null,
+    bub ? field("Bubble roundness", bubRange("radius", "Bubble roundness", 0, 1, 0.05)) : null,
+    bub ? field("Bubble padding", bubRange("pad", "Bubble padding", 0, 1.2, 0.05)) : null,
     field("Outline", h("div", { class: "num-row" }, colour("outline", "Outline colour"), range("ow", "Outline width", 0, 0.25, 0.005))),
     field("Second outline", h("div", { class: "num-row" }, toggle("o2", "Second outline", "#ffffff"), s.o2 ? colour("o2", "Second outline colour") : null, s.o2 ? range("ow2", "Second outline width", 0.01, 0.25, 0.005) : null)),
     field("Shadow", h("div", { class: "num-row" }, toggle("shadow", "Shadow", "#000000"), s.shadow ? colour("shadow", "Shadow colour") : null, s.shadow ? range("sd", "Shadow distance", 0, 0.4, 0.01) : null, s.shadow ? range("sb", "Shadow softness", 0, 0.6, 0.01) : null)),
