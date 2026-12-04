@@ -305,5 +305,26 @@ if snd:
     print("sfx mean volume faded vs plain (dB):", df, dp)
     assert jf["state"] == jp["state"] == "done" and df is not None and dp is not None and df < dp - 1.5, (df, dp)
 
+# --- audio volume keyframes (ducking): a track keyframed down in the middle is quieter there than at the ends
+(Path(tmp) / "duck").mkdir(exist_ok=True)
+duck_proj = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 3.0, "speed": 1}],
+             "tracks": [{"index": 0, "volume": 1.0, "vk": [{"t": 0.0, "v": 1.0}, {"t": 1.5, "v": 0.08}, {"t": 3.0, "v": 1.0}]}]
+                       + [{"index": i, "muted": True} for i in range(1, len(assets["tracks"]))],
+             "track_names": [t["name"] for t in assets["tracks"]],
+             "export": {"format": "mp4", "resolution": "480", "quality": "low", "audio": "mix", "title": "Ducked", "folder": str(Path(tmp) / "duck")}}
+dj = api("export", project=duck_proj)
+wait(lambda: app.exporter.jobs[dj["id"]]["state"] not in ("queued", "running"), 180)
+djob = app.exporter.jobs[dj["id"]]
+import subprocess as _sp5, re as _re2
+def seg_db(pth, ss, d):
+    out = _sp5.run([app.ff.path, "-hide_banner", "-ss", str(ss), "-t", str(d), "-i", pth, "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+    m = _re2.search(r"mean_volume:\s*(-?[\d.]+) dB", out)
+    return float(m.group(1)) if m else None
+ends, mid = seg_db(djob["path"], 0.0, 0.4), seg_db(djob["path"], 1.3, 0.4)
+from app.editor import volume_expr
+print("volume expr:", volume_expr(duck_proj["tracks"][0]["vk"])[:60], "...")
+print("ducked track dB start vs middle:", ends, mid)
+assert djob["state"] == "done" and ends is not None and mid is not None and ends - mid > 8, (ends, mid)
+
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

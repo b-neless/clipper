@@ -24,6 +24,15 @@ const defaultExport = () => ({ format: "mp4", codec: "h264", resolution: "source
   audio: "mix", target_mb: 0, fade_in: 0, fade_out: 0, color: colFromAny({}) });
 const uid = () => Math.random().toString(36).slice(2, 8);
 /* Fade factor (0..1) for a sound effect at `at` seconds into it. */
+function trackVolAt(tr, t) {
+  const vk = tr.vk;
+  if (!vk || !vk.length) return tr.volume ?? 1;
+  const pts = [...vk].sort((a, b) => a.t - b.t);
+  if (t <= pts[0].t) return pts[0].v;
+  if (t >= pts[pts.length - 1].t) return pts[pts.length - 1].v;
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1]; if (t >= a.t && t <= b.t) { const f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0; return a.v + (b.v - a.v) * f; } }
+  return tr.volume ?? 1;
+}
 function sfxFade(fx, at) {
   const dur = fx.dur || 1, fi = +fx.fade_in || 0, fo = +fx.fade_out || 0;
   let k = 1;
@@ -110,7 +119,7 @@ Ed.close = function () {
   video.removeAttribute("src"); video.load();
 };
 Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.outT, texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, captions: Ed.captions, capStyle: Ed.capStyle, exp: Ed.exp, marks: Ed.marks,
-  tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })) });
+  tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes, vk: t.vk })) });
 Ed.restore = (snap) => {
   const s = JSON.parse(snap);
   Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || []; Ed.effects = s.effects || []; Ed.marks = s.marks || [];
@@ -231,7 +240,7 @@ function frame(gen) {
   Ed.tracks.forEach((tr, i) => {
     const anySolo = Ed.tracks.some((x) => x.solo);
     const muted = tr.muted || tr.mutes.some(([a, b]) => t >= a && t < b) || (anySolo && !tr.solo);
-    setGain(i, muted ? 0 : tr.volume);
+    setGain(i, muted ? 0 : trackVolAt(tr, t));
     const au = Ed.audios[i];
     if (Ed.playing && au && au.readyState > 1 && Math.abs(au.currentTime - t) > 0.15) au.currentTime = t;
   });
@@ -510,7 +519,8 @@ function renderTL() {
     const ti = +lane.dataset.track, t = Ed.tracks[ti];
     lane.classList.toggle("muted", t.muted);
     put($(".regions", lane), t.mutes.map(([a, b], mi) => h("div", { class: "mute-region" + (sel?.type === "mute" && sel.t === ti && sel.i === mi ? " sel" : ""), "data-mute": mi,
-      style: { left: xOf(a) + "px", width: Math.max(6, xOf(b) - xOf(a)) + "px" }, "data-tip": `Muted ${fmt(a)} to ${fmt(b)}` }, h("span", { class: "grip l" }), xOf(b) - xOf(a) > 46 ? h("span", {}, "Muted") : null, h("span", { class: "grip r" }))));
+      style: { left: xOf(a) + "px", width: Math.max(6, xOf(b) - xOf(a)) + "px" }, "data-tip": `Muted ${fmt(a)} to ${fmt(b)}` }, h("span", { class: "grip l" }), xOf(b) - xOf(a) > 46 ? h("span", {}, "Muted") : null, h("span", { class: "grip r" }))),
+      (t.vk || []).map((k) => h("i", { class: "vk-dot", style: { left: xOf(k.t) + "px", bottom: (k.v / 2 * (LANE.audio - 14)) + "px" }, "data-tip": `${Math.round(k.v * 100)}% at ${fmt(k.t)}` })));
   });
   const top = LANE.ruler;
   put($("#tl-overlay"),
@@ -627,7 +637,7 @@ function wireTimeline() {
       return drag(e, (ev) => { const x2 = canvasX(ev); if (!ghost.parentNode) $(".regions", lane).append(ghost); ghost.style.left = Math.min(x, x2) + "px"; ghost.style.width = Math.abs(x2 - x) + "px"; },
         (ev, moved) => {
           ghost.remove();
-          if (!moved) { Ed.sel = { type: "track", t: ti }; seek(t); renderTL(); updateTools(); return; }
+          if (!moved) { Ed.sel = { type: "track", t: ti }; seek(t); renderTL(); updateTools(); renderInspector("part"); return; }
           const t2 = tOf(canvasX(ev)), a = Math.min(t, t2), b = Math.max(t, t2);
           if (b - a < 0.1) return;
           edit(() => { const m = Ed.tracks[ti].mutes; m.push([a, b]); m.sort((p, q) => p[0] - q[0]); Ed.sel = { type: "mute", t: ti, i: m.findIndex((r) => r[0] === a) }; });
@@ -805,6 +815,34 @@ function renderCaptionsPanel(field, slider, seg) {
   })));
   return parts;
 }
+/* Audio track volume automation (ducking): keyframe a track's volume (vk = [{t, v}]) in source time. */
+const trkNearestKf = (tr, t) => (tr.vk || []).find((k) => Math.abs(k.t - t) < 0.06);
+function trkEnsureKf(tr, t) {
+  let k = trkNearestKf(tr, t);
+  if (!k) { k = { t: +t.toFixed(3), v: +trackVolAt(tr, t).toFixed(3) }; (tr.vk = tr.vk || []).push(k); tr.vk.sort((a, b) => a.t - b.t); }
+  return k;
+}
+function renderTrackPanel(field, slider, tr) {
+  const keyed = !!(tr.vk && tr.vk.length), now = video.currentTime;
+  const parts = [h("b", {}, tr.name + " audio"),
+    h("div", { class: "hint" }, "Set the volume, or keyframe it to duck this track under the action (quieter) and bring it back up.")];
+  if (!keyed) parts.push(slider(tr, "volume", 0, 2, 0.05, "Volume", (v) => `${Math.round(v * 100)}%`));
+  parts.push(h("div", { class: "split-2" },
+    h("button", { class: "btn small" + (trkNearestKf(tr, now) ? " primary" : ""), onclick: () => { edit(() => trkEnsureKf(tr, now)); renderTL(); renderInspector(); } }, ic("sparkle"), keyed ? "Keyframe volume here" : "Automate volume"),
+    keyed ? h("button", { class: "btn small ghost", onclick: () => { edit(() => { delete tr.vk; }); renderTL(); renderInspector(); } }, "Clear keyframes") : null));
+  if (keyed) {
+    let before = null;
+    const vhere = trackVolAt(tr, now);
+    parts.push(field(h("span", {}, "Volume here ", h("span", {}, `${Math.round(vhere * 100)}%`)),
+      h("input", { type: "range", min: 0, max: 2, step: 0.05, value: vhere, "aria-label": "Volume at the playhead",
+        onpointerdown: () => (before = Ed.snapshot()), oninput: (ev) => { trkEnsureKf(tr, video.currentTime).v = +ev.target.value; renderTL(); }, onchange: () => { edit(null, { before }); renderInspector(); } })));
+    parts.push(h("div", { class: "rows" }, [...tr.vk].sort((a, b) => a.t - b.t).map((k) => h("div", { class: "cap-row", style: { gridTemplateColumns: "auto 1fr auto" } },
+      h("button", { class: "btn small ghost", onclick: () => seek(k.t) }, fmt(k.t)),
+      h("span", { class: "hint num", style: { textAlign: "right" } }, `${Math.round(k.v * 100)}%`),
+      h("button", { class: "icon-btn", "aria-label": "Remove keyframe", html: icon("trash"), onclick: () => { edit(() => { tr.vk = tr.vk.filter((x) => x !== k); if (!tr.vk.length) delete tr.vk; }); renderTL(); renderInspector(); } })))));
+  }
+  return parts;
+}
 function muteRangeAtPlayhead() {
   let ti = Ed.sel?.type === "track" || Ed.sel?.type === "mute" ? Ed.sel.t : Ed.tracks.findIndex((t) => t.name === "Mic");
   if (ti < 0) ti = 0;
@@ -946,8 +984,10 @@ function renderInspector(tab) {
         slider(fx, "fade_out", 0, Math.min(3, fx.dur || 3), 0.05, "Fade out", (v) => (v ? `${v.toFixed(2)}s` : "Off")),
         h("button", { class: "btn small", onclick: () => { const a = new Audio(`${BASE}asset/${fx.asset}`); a.volume = clamp(fx.volume, 0, 1); a.play(); } }, ic("play"), "Preview"),
         h("button", { class: "btn small", onclick: () => edit(() => { fx.start = video.currentTime; }) }, "Move to playhead"), h("button", { class: "btn danger", onclick: deleteSel }, "Remove")] : [];
-    } else parts = [h("div", { class: "hint" }, "Select a part of the video to change its speed, or an image or sound effect to adjust it.")];
-    parts.push(h("hr", { style: { border: 0, borderTop: "1px solid var(--line)", width: "100%" } }), h("b", {}, "Whole clip"),
+    } else if (s?.type === "track") {
+      parts = renderTrackPanel(field, slider, Ed.tracks[s.t]);
+    } else parts = [h("div", { class: "hint" }, "Select a part of the video to change its speed, or an image or sound effect to adjust it. Click an audio track to automate its volume.")];
+    if (s?.type !== "track") parts.push(h("hr", { style: { border: 0, borderTop: "1px solid var(--line)", width: "100%" } }), h("b", {}, "Whole clip"),
       slider(e, "fade_in", 0, 3, 0.1, "Fade in", (v) => (v ? `${v.toFixed(1)}s` : "Off")), slider(e, "fade_out", 0, 3, 0.1, "Fade out", (v) => (v ? `${v.toFixed(1)}s` : "Off")));
   } else if (Ed.tab === "media") {
     const sounds = Ed.assets.filter((a) => a.kind === "sound"), images = Ed.assets.filter((a) => a.kind === "image" && a.pack !== "Waver stickers"),
@@ -1027,7 +1067,7 @@ async function startExport(overrides, suffix = "") {
   pause();
   const exp = { ...Ed.exp, ...(overrides || {}) };
   const caps = Ed.captions || [], texts = exp.format && !["mp3", "m4a", "wav", "flac"].includes(exp.format) ? [...Ed.texts, ...caps.map(capText)] : Ed.texts;
-  const project = { clip_id: Ed.id, segments: keptSegs(), tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })),
+  const project = { clip_id: Ed.id, segments: keptSegs(), tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes, vk: t.vk })),
     texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, captions: caps, track_names: Ed.tracks.map((t) => t.name),
     export: { ...exp, title: ((Ed.saveAs || `${Ed.a.title} edit`) + suffix).trim() } };
   try { Ed.job = await api("export", { project }); renderInspector("export"); } catch (e) { errorToast(e); }

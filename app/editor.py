@@ -327,6 +327,21 @@ def transition_file(workdir, k):
     return Path(workdir) / f"transition{k}.mkv"
 
 
+def volume_expr(vk):
+    """An FFmpeg volume expression (piecewise linear in source time t) from [{t, v}] keyframes, or None."""
+    pts = sorted(({"t": float(k.get("t", 0)), "v": max(0.0, float(k.get("v", 1)))} for k in (vk or []) if isinstance(k, dict)), key=lambda x: x["t"])
+    if not pts:
+        return None
+    if len(pts) == 1:
+        return f"{pts[0]['v']:.4f}"
+    expr = f"{pts[-1]['v']:.4f}"
+    for i in range(len(pts) - 1, 0, -1):
+        a, b = pts[i - 1], pts[i]
+        slope = (b["v"] - a["v"]) / (b["t"] - a["t"]) if b["t"] > a["t"] else 0.0
+        expr = f"if(lt(t,{b['t']:.4f}),({a['v']:.4f}+({slope:.5f})*(t-{a['t']:.4f})),{expr})"
+    return f"if(lt(t,{pts[0]['t']:.4f}),{pts[0]['v']:.4f},{expr})"
+
+
 def _ts(seconds, vtt=False):
     seconds = max(0.0, seconds)
     h = int(seconds // 3600); m = int((seconds % 3600) // 60); sec = seconds % 60
@@ -498,7 +513,10 @@ def build(ff, src, info, project, workdir, encoder, assets):
         if t.get("muted") or vol <= 0.001:
             continue
         chain = f"[0:a:{k}]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,apad=whole_dur={dur:.3f}"
-        if abs(vol - 1) > 0.001:
+        vexpr = volume_expr(t.get("vk"))
+        if vexpr:
+            chain += f",volume=eval=frame:volume='{vexpr}'"
+        elif abs(vol - 1) > 0.001:
             chain += f",volume={vol:.3f}"
         mutes = [(float(a), float(b)) for a, b in t.get("mutes", []) if float(b) > float(a)]
         if mutes:

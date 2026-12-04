@@ -86,7 +86,7 @@ function xdProject(st, o, segs) {
   const caps = Ed.captions || [];
   const burn = o.kind === "video" && caps.length && st.capBurn !== false;
   const texts = burn ? [...Ed.texts, ...caps.map(capText)] : Ed.texts;
-  return { clip_id: Ed.id, segments: segs, tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })),
+  return { clip_id: Ed.id, segments: segs, tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes, vk: t.vk })),
     texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, captions: caps, track_names: Ed.tracks.map((t) => t.name),
     estimate_mb: o.mb || 0, export: { ...o.exp, folder: st.folder || "", title: o.title.trim() || `${Ed.a.title} edit`,
       caption_file: o.kind === "video" && caps.length ? st.capFile || "" : "" } };

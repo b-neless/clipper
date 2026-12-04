@@ -208,6 +208,11 @@ try:
         pg.evaluate("setCompare(true)")
         print("compare shows the original:", pg.evaluate("document.getElementById('ed-box').classList.contains('comparing')"))
         pg.evaluate("setCompare(false)")
+        # audio volume keyframes (ducking): the track panel adds keyframes that interpolate and show on the lane
+        pg.evaluate("Ed.sel={type:'track',t:0}; renderInspector('part')"); time.sleep(0.2)
+        pg.evaluate("const tr=Ed.tracks[0]; seek(0); trkEnsureKf(tr,0); tr.vk[0].v=1; seek(1.5); trkEnsureKf(tr,1.5); tr.vk[1].v=0.1; renderTL(); renderInspector('part')"); time.sleep(0.2)
+        print("volume keyframes interpolate:", pg.evaluate("Math.abs(trackVolAt(Ed.tracks[0],0.75)-0.55)<0.05"), "dots:", pg.evaluate("document.querySelectorAll('.lane.audio .vk-dot').length"))
+        pg.evaluate("delete Ed.tracks[0].vk; Ed.sel=null; renderTL()")
         # mute a range on the first audio track by dragging
         lane = pg.query_selector(".lane.audio").bounding_box()
         pg.mouse.move(x(5), lane["y"] + 20); pg.mouse.down(); pg.mouse.move(x(6.5), lane["y"] + 20, steps=6); pg.mouse.up()

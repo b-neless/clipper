@@ -869,3 +869,6 @@ body.frameless.maxed .resize-edges { display: none; }
 .lane-head .ctl .solo { width: 22px; height: 22px; flex: none; border-radius: 6px; font-size: 11px; font-weight: 800; color: var(--dim); background: var(--panel); border: 1px solid var(--line); }
 .lane-head .ctl .solo:hover { color: var(--text); }
 .lane-head .ctl .solo.on { background: var(--warn, #f5b74a); color: #1a1205; border-color: transparent; }
+
+/* audio track volume-automation keyframe dots */
+.lane.audio .regions .vk-dot { position: absolute; width: 9px; height: 9px; margin-left: -4.5px; transform: rotate(45deg); background: var(--accent); border: 1px solid #fff; border-radius: 2px; pointer-events: auto; z-index: 3; }
