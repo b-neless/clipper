@@ -13,7 +13,7 @@ All tests run in **preview mode**. On any OS other than Windows, Waver records F
 
 ## Windows build checks (every release)
 `.github/workflows/release.yml` runs on GitHub's `windows-latest` runner (Windows Server 2025, a virtual machine with no graphics card):
-1. `Waver.exe --self-test` on the packaged folder: Python modules, UI files, data folder, bundled FFmpeg and FFprobe versions, the `ddagrab` and `gfxcapture` filters, libx264, then a 2-second encode that is probed and fully decoded. Any failure stops the release.
+1. `Waver.exe --self-test` on the packaged folder: Python modules, UI files, data folder, bundled FFmpeg and FFprobe versions, the `ddagrab` and `gfxcapture` filters, libx264, then a 2-second encode that is probed and fully decoded. It also makes two throwaway windows (a plain one and a see-through one like the clip card) into clip cards and reads back from Windows that they are tool windows, no-activate, on top, not app windows, click-through (see-through one), didn't take focus when shown, hid again, and what capture affinity Windows gave them. Any failure stops the release.
 2. `Waver.exe --doctor`: boots the whole app headless, runs Smart Setup and the Recording Doctor against real Windows capture and audio, and posts the result. This step is informational, because the runner has no GPU and no microphone.
 3. Builds the installer, installs it silently, runs the self-test again from the installed copy and checks the Start menu shortcut.
 4. **Updates a running Waver** the way the Update button does: the installed `Waver.exe --update-test` starts the new installer and stays alive for 5 seconds; a marker file deleted beforehand must come back, proving the installer finished. Then uninstalls.
@@ -34,6 +34,16 @@ Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/
 - backend_test: all exports finished; the transitions edit exported at 4.5 s (expected 4.5). Vertical edit 404×720 at 7.17 s (expected 7.2). Montage 12.1 s.
 - ui_test: no console errors. Onboarding with the doctor, smart search, shortcuts sheet and editor export all ran. Export duration 12.04 s against the editor's 12.1 s.
 - updater_test: every case behaved as expected. A real download of release v2.1.1 was verified against its published SHA-256 in 2.3 s.
+
+## Export dialog (preview, Linux FFmpeg)
+`tests/backend_test.py` exports through the same options the dialog sends and reads every file back with FFprobe: MP4 at 480p 24 fps with a custom 3 Mbps; MOV H.264 and ProRes; MKV VP9 and AV1; WebM VP9; MP4 HEVC; MP4 without sound; WAV 44.1 kHz mono, M4A 128 kbps, FLAC and MP3 320 kbps (each 2.0 s from a 2 s range). It also checks a folder outside the library is used and the file isn't added to the library, a second export with the same name becomes "Dialog 2" and the first is untouched, a missing folder is refused before rendering, and a cancelled export's half-written file is removed. `tests/ui_test.py` opens the dialog, checks opening it and changing a setting start no export, then exports a video and an MP3 together.
+
+## Manual checklist for the clip notification (real PC, not yet done)
+1. Borderless game focused, press the clip key: the card shows for about 2.5 s in the chosen corner and screen, the game keeps focus (keep moving the mouse/keys), no taskbar button appears, Alt+Tab doesn't list it.
+2. Press the clip key three times quickly: one card counting the clips.
+3. Record the screen with Waver while the card shows: the card isn't in the recording (Windows 10 2004+).
+4. Exclusive full-screen game: no card, the sound plays, the game doesn't minimise.
+5. Second monitor with a different scale: *Where the game is* follows the game; the card is sharp and the right size.
 
 ## Manual checklist for the first real PC
 1. Download and run `Waver-Setup.exe`. Check the Start menu entry, taskbar icon and tray icon show the wave logo.

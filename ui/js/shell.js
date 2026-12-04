@@ -69,12 +69,12 @@ function clipTip(st, buf) {
 function savingToast(data) {
   if (data.fill > 0.5) {
     const len = fmtLen(data.seconds + (data.post_roll || 0));
-    const t = toast(`Saving a ${len} clip`, "", { kind: "info", ms: data.wait * 1000 + 600,
+    const t = toast(`Saving a ${len} clip`, `${fmtDur(data.wait)} to go`, { kind: "info", ms: data.wait * 1000 + 600,
       actions: [{ label: "Save now", run: () => api("save_now").catch(errorToast) }] });
     const end = Date.now() + data.wait * 1000;
     const tick = () => {
       const left = Math.max(0, (end - Date.now()) / 1000);
-      t.sub.textContent = `${fmtDur(left)} to go`;
+      if (t.sub) t.sub.textContent = `${fmtDur(left)} to go`;
       if (left > 0 && t.el.isConnected) setTimeout(tick, 500);
     };
     tick();
@@ -121,7 +121,7 @@ $("#bell").addEventListener("click", (e) => {
   const r = e.currentTarget.getBoundingClientRect();
   S.notes.forEach((x) => (x.seen = true)); renderBell();
   const items = S.notes.slice().reverse().slice(0, 12);
-  const box = openMenu(r.right + 8, r.top - 200, items.length ? items.map((x) => ({ label: x.title, run: () => {}, icon: x.kind === "error" ? "info" : "bell" })) : [{ label: "No notifications", header: true }]);
+  const box = openMenu(r.right + 8, r.top - 200, items.length ? items.map((x) => ({ label: x.text && x.kind === "clip" ? `${x.title}, ${x.text}` : x.title, run: () => { if (x.id) openEditor(x.id); }, icon: x.kind === "error" ? "info" : x.kind === "clip" ? "film" : "bell" })) : [{ label: "No notifications", header: true }]);
   box.style.width = "340px";
   if (items.length) box.append(h("div", { class: "sep" }), h("button", { onclick: () => { S.notes = []; api("dismiss_notifications"); renderBell(); closeLayer(); } }, ic("x"), "Clear all"));
 });
@@ -288,6 +288,7 @@ function connect() {
   };
 }
 function onClipSaved({ entries, game, failed }) {
+  if (entries[0]) S.notes.push({ kind: "clip", title: `Clip saved from ${game || "your game"}`, text: fmt(entries[0].duration || 0, 0), id: entries[0].id, seen: true });
   flashPill();
   bus.emit("flash");
   loadLibrary(entries.map((x) => x.id));

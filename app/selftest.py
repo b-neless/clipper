@@ -151,11 +151,66 @@ def _startup_entry_test():
     return results
 
 
+def _overlay_test():
+    """Windows: make two throwaway windows into clip cards (one plain, one see-through like the real card) and check what
+    Windows reports: tool window (no taskbar button, not in Alt+Tab), never activated, on top, left out of captures."""
+    import ctypes
+    from ctypes import wintypes
+    from . import win32
+    results = []
+    u = win32.user32
+    u.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    u.CreateWindowExW.restype = wintypes.HWND
+    u.DestroyWindow.argtypes = [wintypes.HWND]
+    for name, layered in (("plain", False), ("see-through", True)):
+        hwnd = None
+        try:
+            hwnd = u.CreateWindowExW(0x80000 if layered else 0, "STATIC", "Waver card test", 0x80000000, 40, 40, 380, 104, None, None, None, None)  # WS_POPUP
+            if not hwnd:
+                _check(results, f"Clip card window ({name})", False, f"couldn't create a test window ({ctypes.get_last_error()})")
+                continue
+            if layered:
+                u.SetLayeredWindowAttributes.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_ubyte, wintypes.DWORD]
+                u.SetLayeredWindowAttributes(hwnd, 0, 255, 0x2)
+            fg_before = u.GetForegroundWindow()
+            applied = win32.make_overlay(hwnd)
+            win32.show_overlay(hwnd, 40, 40, 380, 104)
+            ex = u.GetWindowLongW(hwnd, win32.GWL_EXSTYLE) & 0xFFFFFFFF
+            shown = bool(u.IsWindowVisible(hwnd))
+            stole = u.GetForegroundWindow() == hwnd
+            affinity = win32.display_affinity(hwnd)
+            win32.hide_overlay(hwnd)
+            hidden = not u.IsWindowVisible(hwnd)
+            bits = {"tool window": bool(ex & win32.WS_EX_TOOLWINDOW), "no-activate": bool(ex & win32.WS_EX_NOACTIVATE),
+                    "on top": bool(ex & win32.WS_EX_TOPMOST), "no app window": not ex & win32.WS_EX_APPWINDOW,
+                    "click-through": bool(ex & win32.WS_EX_TRANSPARENT)}
+            need = ["tool window", "no-activate", "on top", "no app window"] + (["click-through"] if layered else [])
+            capture = {0x11: "left out of captures", 0x1: "blacked out in captures", 0: "visible in captures (Windows too old)"}.get(affinity, str(affinity))
+            ok = all(bits[k] for k in need) and shown and hidden and not stole
+            _check(results, f"Clip card window ({name})", ok,
+                   f"{', '.join(k for k, v in bits.items() if v)}; shown {shown}, took focus {stole}, hid {hidden}; {capture}; "
+                   f"focus before {bool(fg_before)}; {applied.get('excluded_from_capture')}")
+        except Exception as e:
+            _check(results, f"Clip card window ({name})", False, e)
+        finally:
+            if hwnd:
+                u.DestroyWindow(hwnd)
+    try:
+        mons = win32.monitors()
+        _check(results, "Screens for the clip card", bool(mons), "; ".join(f"{m['w']}x{m['h']} at {m['scale']:.2f}x, work area {m['work']}" for m in mons)
+               + f"; full screen: {win32.fullscreen_state()}")
+    except Exception as e:
+        _check(results, "Screens for the clip card", False, e)
+    return results
+
+
 def main(argv):
     """`--self-test [path]`: writes the report as JSON (stdout isn't available in the windowed app)."""
     results = checks()
     if IS_WIN:
         results += _startup_entry_test()
+        results += _overlay_test()
     report = summary(results)
     text = json.dumps(report, indent=2)
     if argv:

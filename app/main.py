@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -318,41 +319,127 @@ def open_window(app, server, tray, minimized=False):
 
 
 def _make_pulse(webview, app, url):
-    """The clip card: an always-on-top, never-focused card in a corner of the game when a clip is saving and saved."""
+    """The clip card: a small card in a corner of the game when a clip is saving and saved. On Windows it's a tool window
+    that never activates (no taskbar button, not in Alt+Tab, the game keeps focus), is left out of captures where
+    Windows supports it, and is hidden again after a couple of seconds. One window, made once, reused for every clip."""
     try:
-        screen = webview.screens[0]
-        w, h = 380, 104
-
-        def spot():
-            pos = app.settings["pulse"]["position"]
-            return (24 if "left" in pos else screen.width - w - 24), (24 if "top" in pos else screen.height - h - 64)
-
-        x, y = spot()
-        pw = webview.create_window("Waver Pulse", url + "ui/pulse.html", width=w, height=h, x=x, y=y, frameless=True,
+        base_w, base_h = 380, 104
+        pw = webview.create_window("Waver Pulse", url + "ui/pulse.html", width=base_w, height=base_h, x=0, y=0, frameless=True,
                                    on_top=True, transparent=True, focus=False, hidden=True, resizable=False,
                                    background_color="#000000")
-        timer = {"t": None}
-        hold = {"saving": None, "clip_saved": 5.2, "screenshot": 3.6, "bookmark": 3.0, "notify": 5.6}
-
-        def pulse(event, data):
-            if event not in hold or not app.settings["pulse"]["enabled"]:
-                return
-            if event == "notify" and data.get("kind") not in ("error", "warning"):
-                return
-            try:
-                pw.move(*spot())
-            except Exception:
-                pass
-            pw.show()
-            if timer["t"]:
-                timer["t"].cancel()
-            secs = hold[event] or float(data.get("wait") or 0) + 20  # saving: stays up until the clip is saved
-            timer["t"] = threading.Timer(secs, pw.hide)
-            timer["t"].start()
-
-        app.pulse = pulse
+        card = PulseCard(app, pw, base_w, base_h)
+        app.pulse = card.event
     except Exception:
         log.exception("pulse overlay")
+
+
+class PulseCard:
+    HOLD = {"screenshot": 2.0, "bookmark": 1.8, "notify": 4.0}
+
+    def __init__(self, app, pw, base_w, base_h):
+        self.app, self.pw, self.base = app, pw, (base_w, base_h)
+        self.hwnd = None
+        self.timer = None
+        self.lock = threading.Lock()
+        self.last_saved, self.count, self.shown_at = 0.0, 0, 0.0
+        self.applied = {}
+
+    def cfg(self):
+        return self.app.settings["pulse"]
+
+    def _hwnd(self):
+        if self.hwnd and win32.user32.IsWindow(self.hwnd):
+            return self.hwnd
+        found = win32.own_windows("Waver Pulse")
+        self.hwnd = found[0] if found else None
+        if self.hwnd:
+            self.applied = win32.make_overlay(self.hwnd)
+            log.info("clip card window ready: %s", self.applied)
+        return self.hwnd
+
+    def _spot(self, cfg, minimal):
+        """Where the card goes (real pixels) and how big, on the chosen screen and at its scaling."""
+        k = {"small": 0.85, "large": 1.2}.get(cfg.get("size"), 1.0)
+        bw, bh = (280, 64) if minimal else self.base
+        mons = win32.monitors()
+        if not mons:
+            return None
+        pick = cfg.get("monitor", "game")
+        i = win32.foreground_monitor_index(mons) if pick == "game" else (int(pick) - 1 if str(pick).isdigit() else 0)
+        m = mons[min(max(i, 0), len(mons) - 1)]
+        sc = m["scale"] * k
+        w, h = round(bw * sc), round(bh * sc)
+        x0, y0, ww, wh = m["work"]
+        pad = round(14 * m["scale"])
+        pos = cfg.get("position", "top-right")
+        x = x0 + pad if "left" in pos else x0 + ww - w - pad
+        y = y0 + pad if "top" in pos else y0 + wh - h - pad
+        return x, y, w, h, k
+
+    def event(self, event, data):
+        cfg = self.cfg()
+        if event not in ("saving", "clip_saved", "screenshot", "bookmark", "notify") or not cfg.get("enabled", True):
+            return
+        if event == "notify" and data.get("kind") not in ("error", "warning"):
+            return
+        style = cfg.get("style", "card")
+        if style == "sound" or (event == "saving" and not cfg.get("show_saving", True)):
+            return
+        state = win32.fullscreen_state()
+        if state == "exclusive" or (state == "busy" and cfg.get("suppress_fullscreen")):
+            return  # nothing can be drawn over exclusive full screen; the clip sound still plays
+        payload = {"kind": event, "data": data, "style": style, "animation": cfg.get("animation", "slide"),
+                   "streamer": bool(cfg.get("streamer")), "show_duration": cfg.get("show_duration", True),
+                   "show_thumb": cfg.get("show_thumb", True) and not cfg.get("streamer"),
+                   "side": "left" if "left" in cfg.get("position", "top-right") else "right"}
+        with self.lock:
+            now = time.time()
+            if event == "clip_saved":
+                hold = min(max(float(cfg.get("duration") or 2.5), 1.0), 10.0)
+                self.count = self.count + 1 if now - self.last_saved < hold + 0.6 else 1  # quick clips share one card
+                self.last_saved = now
+                payload["count"] = self.count
+                if cfg.get("storage_warning", True):
+                    try:
+                        free = shutil.disk_usage(self.app.settings["clips_dir"]).free
+                        if free < 5 * 1024 ** 3:
+                            payload["low_space"] = free
+                    except OSError:
+                        pass
+            elif event == "saving":
+                hold = min(float(data.get("wait") or 0) + 6, 40)  # up until the clip is saved (that event replaces it)
+            else:
+                hold = self.HOLD[event]
+            payload["ms"] = int(hold * 1000)
+            spot = self._spot(cfg, style == "minimal") if win32.IS_WIN else None
+            if spot:
+                payload["zoom"] = spot[4]
+            self.app.emit("pulse", payload)
+            if self.timer:
+                self.timer.cancel()
+            try:
+                if spot and self._hwnd():
+                    win32.show_overlay(self.hwnd, *spot[:4])
+                else:
+                    self.pw.show()
+            except Exception:
+                log.exception("showing the clip card")
+            self.shown_at = now
+            self.timer = threading.Timer(hold + 0.4, self.hide, args=(now,))  # a moment for the card to slide out
+            self.timer.daemon = True
+            self.timer.start()
+
+    def hide(self, token=None):
+        with self.lock:
+            if token is not None and token != self.shown_at:
+                return  # a newer card took over while this timer was waiting
+            try:
+                if self.hwnd:
+                    win32.hide_overlay(self.hwnd)
+                else:
+                    self.pw.hide()
+            except Exception:
+                log.exception("hiding the clip card")
 
 
 def _headless_doctor(argv):

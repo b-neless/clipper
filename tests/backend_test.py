@@ -137,6 +137,82 @@ proj_ov = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 4.0, "speed": 1}]
            "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
            "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Animated stickers"}}
 print("edit animated images:", run_job(api("export", project=proj_ov)), "expected dur 4.0")
+# --- the export dialog's options, checked with FFprobe on the real files (not the settings that were asked for)
+out_dir = Path(tmp) / "Exported elsewhere"; out_dir.mkdir()
+def dlg(**kw):
+    e = {"format": "mp4", "codec": "h264", "resolution": "source", "quality": "medium", "fps": "source", "audio": "mix", "title": "Dialog", "folder": str(out_dir)}
+    e.update(kw)
+    return {"clip_id": clip["id"], "segments": [{"a": 1.0, "b": 3.0, "speed": 1}], "tracks": [{"index": 0, "volume": 1}],
+            "track_names": [t["name"] for t in assets["tracks"]], "export": e}
+def dlg_job(**kw):
+    j = api("export", project=dlg(**kw))
+    wait(lambda: app.exporter.jobs[j["id"]]["state"] not in ("queued", "running"), 180)
+    return app.exporter.jobs[j["id"]]
+chk = api("export_check", project=dlg())
+assert chk["path"] == str(out_dir / "Dialog.mp4") and not chk["problems"] and chk["in_library"] is False, chk
+j = dlg_job(resolution="480", fps="24", quality="custom", mbps=3)
+r = j["result"]
+print("dialog mp4 480p24 3 Mbps ->", j["state"], j["error"], Path(j["path"]).name, r, "entry:", bool(j["entry"]))
+assert j["state"] == "done" and Path(j["path"]).parent == out_dir and r["height"] == 480 and round(r["fps"]) == 24 and r["codec"] == "h264"
+assert j["entry"] is None  # saved outside the library: not added to it
+chk2 = api("export_check", project=dlg())
+assert chk2["renamed"] and chk2["path"] == str(out_dir / "Dialog 2.mp4"), chk2  # never overwrites
+j2 = dlg_job()
+assert Path(j2["path"]).name == "Dialog 2.mp4" and Path(j["path"]).exists(), j2["path"]
+try:
+    api("export", project=dlg(folder=str(out_dir / "nope")))
+    raise AssertionError("a missing folder should be refused before rendering")
+except ValueError as e:
+    print("missing folder refused:", e)
+opts = app.ff.export_options(); print("export options here:", opts)
+cases = [("mov", "h264", {}), ("mkv", "vp9", {}), ("webm", "vp9", {}), ("mp4", "hevc", {}), ("mp4", "h264", {"audio": "none"})]
+if "prores" in opts["video"].get("mov", []): cases.append(("mov", "prores", {}))
+if "av1" in opts["video"].get("mkv", []): cases.append(("mkv", "av1", {}))
+for fmt_, codec_, extra in cases:
+    jj = dlg_job(format=fmt_, codec=codec_, title=f"Dialog {fmt_} {codec_}", **extra)
+    rr = jj.get("result") or {}
+    print(f"dialog {fmt_}/{codec_}{' no sound' if extra else ''}:", jj["state"], jj["error"], Path(jj["path"] or "").suffix, rr.get("codec"), rr.get("audio_codec"), rr.get("audio_tracks"))
+    want = {"h264": "h264", "hevc": "hevc", "vp9": "vp9", "av1": "av1", "prores": "prores"}[codec_]
+    assert jj["state"] == "done" and Path(jj["path"]).suffix == "." + fmt_ and rr.get("codec") == want, (fmt_, codec_, jj["error"])
+    assert rr.get("audio_tracks") == (0 if extra.get("audio") == "none" else 1)
+for afmt, extra, want in (("wav", {"audio_rate": "44100", "channels": "mono"}, ("pcm_s16le", 44100, 1)),
+                          ("m4a", {"audio_kbps": 128}, ("aac", 48000, 2)), ("flac", {}, ("flac", 48000, 2)), ("mp3", {"audio_kbps": 320}, ("mp3", 48000, 2))):
+    if afmt not in opts["audio"]:
+        continue
+    jj = dlg_job(format=afmt, title=f"Dialog sound {afmt}", **extra)
+    rr = jj.get("result") or {}
+    print(f"dialog audio {afmt}:", jj["state"], jj["error"], Path(jj["path"] or "").suffix, rr.get("audio_codec"), rr.get("sample_rate"), rr.get("channels"), round(rr.get("duration") or 0, 2))
+    assert jj["state"] == "done" and (rr.get("audio_codec"), rr.get("sample_rate"), rr.get("channels")) == want and abs(rr["duration"] - 2.0) < 0.15
+# cancelling removes the half-written file
+jc = api("export", project=dlg(title="Dialog cancel", resolution="source", quality="max", format="mkv", codec="vp9"))
+wait(lambda: app.exporter.jobs[jc["id"]]["state"] == "running", 30); time.sleep(0.4)
+api("export_cancel", job_id=jc["id"]); wait(lambda: app.exporter.jobs[jc["id"]]["state"] not in ("queued", "running"), 30)
+cleaned = wait(lambda: not list(out_dir.glob("Dialog cancel*")), 15)  # the worker removes the half-written file
+print("cancelled:", app.exporter.jobs[jc["id"]]["state"], "half-written file removed:", cleaned)
+assert cleaned
+# --- the clip card: one window reused, quick clips share a card, sound-only and "while saving" settings respected
+from app.main import PulseCard
+class FakeWin:
+    shows = hides = 0
+    def show(self): FakeWin.shows += 1
+    def hide(self): FakeWin.hides += 1
+pulses = []
+orig_emit = app.emit
+app.emit = lambda ev, data: (pulses.append(data) if ev == "pulse" else None, orig_emit(ev, data))
+card = PulseCard(app, FakeWin(), 380, 104)
+app.settings.update({"pulse": {"enabled": True, "style": "card", "duration": 1.0, "show_saving": False}})
+saved_evt = {"entries": [{"id": clip["id"], "duration": 12.0, "game": "Demo"}], "game": "Demo", "failed": []}
+card.event("saving", {"wait": 2})
+card.event("clip_saved", saved_evt); card.event("clip_saved", saved_evt)
+print("card pulses:", [(p["kind"], p.get("count"), p["ms"]) for p in pulses], "shown", FakeWin.shows)
+assert [p["kind"] for p in pulses] == ["clip_saved", "clip_saved"] and pulses[-1]["count"] == 2 and pulses[-1]["ms"] == 1000
+time.sleep(1.6)
+assert FakeWin.hides == 1, FakeWin.hides  # hidden once, after the last card's time (the first timer was replaced)
+app.settings.update({"pulse": {"style": "sound"}}); card.event("clip_saved", saved_evt)
+app.settings.update({"pulse": {"style": "card", "enabled": False}}); card.event("clip_saved", saved_evt)
+assert len(pulses) == 2, "sound-only and turned-off must not show the card"
+app.settings.update({"pulse": {"enabled": True, "style": "card", "duration": 2.5, "show_saving": True}})
+app.emit = orig_emit
 print("export history:", len(api("exports")["history"]))
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

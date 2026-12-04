@@ -66,7 +66,15 @@ DEFAULTS = {
     "auto_update": True,
     "sounds": {"enabled": True, "pack": "waver", "volume": 0.6, "clip_sound": "ocean-sonar-sweep",
                "events": {"clip": True, "screenshot": True, "bookmark": True, "record": True, "export": True, "error": True}},
-    "pulse": {"enabled": True, "position": "top-right"},  # the clip card over games
+    "pulse": {"enabled": True, "position": "top-right",  # the clip card over games
+              "style": "card",          # "card", "minimal" or "sound" (no card, just the clip sound)
+              "duration": 2.5,          # seconds the "Clip saved" card stays up
+              "monitor": "game",        # "game" (the screen the game is on), "primary", or "1", "2"... (screen number)
+              "size": "normal",         # "small", "normal", "large"
+              "animation": "slide",     # "slide", "fade", "none"
+              "show_saving": True, "show_duration": True, "show_thumb": True, "storage_warning": True,
+              "streamer": False,        # no game name or thumbnail on the card
+              "suppress_fullscreen": False},  # no card while any app is full screen (exclusive full screen never gets one)
     "window": {"x": None, "y": None, "w": 1480, "h": 920, "maximized": False},  # remembered between launches
     "custom_titlebar": False,   # Waver Labs: frameless window with Waver's own window buttons
     "update_channel": "stable",
@@ -74,7 +82,8 @@ DEFAULTS = {
     "settings_version": 4,
     "ui": {"theme": "tide", "accent": "", "density": "comfortable", "radius": 8, "motion": "full",
            "font_scale": 100, "card_size": "m", "page_size": 48, "library_view": "grid", "sort": "newest",
-           "group_by_date": True, "onboarded": False, "sidebar_collapsed": False},
+           "group_by_date": True, "onboarded": False, "sidebar_collapsed": False,
+           "export_presets": [], "export_folder": ""},
 }
 
 # Changing any of these restarts the recorder.

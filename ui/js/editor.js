@@ -820,8 +820,8 @@ document.addEventListener("fullscreenchange", () => setTimeout(fitVideo, 60));
 $("#ed-back").onclick = () => back();
 $("#ed-title").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
 $("#ed-title").addEventListener("change", (e) => { const title = e.target.value.trim(); if (title) api("rename", { id: Ed.id, title }).then(() => loadLibrary()).catch(errorToast); });
-$("#ed-export").onclick = () => startExport();
-$("#ed-discord").onclick = () => startExport({ format: "mp4", codec: "h264", target_mb: S.state.settings.discord_limit_mb, audio: "mix", resolution: Ed.exp.resolution === "source" ? "1080" : Ed.exp.resolution }, " (Discord)");
+$("#ed-export").onclick = () => openExportDialog();
+$("#ed-discord").onclick = () => openExportDialog("discord");
 $("#ed-quick").onclick = () => {
   if (!Ed.a) return;
   if (Ed.pieces.some((p) => p.off) || Ed.texts.length || Ed.overlays.length || Ed.sfx.length) toast("Quick trim only keeps the start and end", "Cuts, text and media need a full Export.", { kind: "info" });
@@ -843,21 +843,17 @@ function renderInspector(tab) {
   const e = Ed.exp, f = S.state.ffmpeg.formats || {};
   let parts = [];
   if (Ed.tab === "export") {
-    const job = Ed.job;
-    const name = h("input", { type: "text", value: Ed.saveAs, "aria-label": "Export name", oninput: (ev) => (Ed.saveAs = ev.target.value) });
+    const job = Ed.job, busy = job?.state === "running" || job?.state === "queued";
+    const fmtName = { mp4: "MP4", mov: "MOV", mkv: "MKV", webm: "WebM", gif: "GIF", mp3: "MP3", m4a: "M4A", wav: "WAV", flac: "FLAC" }[e.format] || e.format;
+    const [ow, oh] = xdDims(e);
     parts = [
-      field("Format", seg(e, "format", [["mp4", "MP4"], ["webm", "WebM"], ["gif", "GIF"], ["mp3", "MP3"]].filter(([k]) => k === "mp4" || k === "gif" || f[k] !== false))),
-      e.format === "mp4" ? field("Video codec", seg(e, "codec", [["h264", "H.264"], ["hevc", "HEVC"]])) : null,
-      e.format !== "mp3" ? field("Frame", h("button", { class: "btn small ratio-btn", onclick: (ev) => openRatioMenu(ev.currentTarget) }, ratioIcon(frameShape()), ratioLabel(), fitMode() ? ", fit" : "")) : null,
-      e.format !== "mp3" && frameShape() && !fitMode() ? h("div", { class: "hint" }, "Drag the box on the video to choose what stays in frame.") : null,
-      e.format !== "mp3" ? field("Resolution", seg(e, "resolution", [["source", "Same"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]])) : null,
-      ["mp4", "webm"].includes(e.format) ? field("Quality", seg(e, "quality", [["low", "Low"], ["medium", "Med"], ["high", "High"], ["max", "Max"]])) : null,
-      ["mp4", "webm"].includes(e.format) ? field("Fit under a size", seg(e, "target_mb", [[0, "Off"], [S.state.settings.discord_limit_mb, `${S.state.settings.discord_limit_mb} MB`], [25, "25 MB"], [50, "50 MB"]])) : null,
-      e.format !== "mp3" ? field("Frame rate", seg(e, "fps", [["source", "Same"], ["60", "60"], ["30", "30"]])) : null,
-      ["mp4", "webm"].includes(e.format) ? field("Audio", seg(e, "audio", [["mix", "Mix into one"], ["separate", "Keep tracks"]])) : null,
-      ["mp4", "webm"].includes(e.format) ? h("div", { class: "hint" }, e.audio === "mix" ? "One audio track plays everywhere: Discord, YouTube, TikTok." : "Tracks stay separate for editing elsewhere. Most players only play the first.") : null,
-      field("Save as", name),
-      h("button", { class: "btn primary", disabled: job?.state === "running" || job?.state === "queued", onclick: () => startExport() }, ic("export"), `Export ${fmt(finalLength())}`),
+      field("Frame", h("button", { class: "btn small ratio-btn", onclick: (ev) => openRatioMenu(ev.currentTarget) }, ratioIcon(frameShape()), ratioLabel(), fitMode() ? ", fit" : "")),
+      frameShape() && !fitMode() ? h("div", { class: "hint" }, "Drag the box on the video to choose what stays in frame.") : null,
+      h("table", { class: "list xd-summary" }, [["Format", `${fmtName}${e.codec && !["gif", "mp3", "m4a", "wav", "flac"].includes(e.format) ? `, ${XD_CODEC[e.codec] || e.codec}` : ""}`],
+        ["Size", `${ow} × ${oh}`], ["Frame rate", e.fps === "source" || !e.fps ? "Same as clip" : `${e.fps} fps`], ["Length", fmtDur(finalLength())],
+        ["Save to", e.folder || "Waver library"]].map(([k, v]) => h("tr", {}, h("th", {}, k), h("td", {}, v)))),
+      h("button", { class: "btn primary", disabled: busy, onclick: () => openExportDialog() }, ic("export"), "Export..."),
+      h("div", { class: "hint" }, "Opens the export settings. Nothing is rendered until you press Export there."),
     ];
   } else if (Ed.tab === "part") {
     const s = Ed.sel;
@@ -970,7 +966,7 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"],
+  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"],
   ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
@@ -985,7 +981,7 @@ addEventListener("keydown", (e) => {
   if (k === " ") { e.preventDefault(); Ed.playing ? pause() : play(); }
   else if (ctrl && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (ctrl && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
-  else if (ctrl && k === "e") { e.preventDefault(); startExport(); }
+  else if (ctrl && k === "e") { e.preventDefault(); openExportDialog(); }
   else if (ctrl && k === "0") { e.preventDefault(); fitPreview(); }
   else if (ctrl && (k === "=" || k === "+" || k === "-")) {
     e.preventDefault();

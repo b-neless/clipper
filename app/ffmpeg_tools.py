@@ -87,7 +87,28 @@ class FFmpeg:
                 "encoders": {codec: [{"id": k, "label": VENDORS[k]["label"], "mode": v} for k, v in vendors.items()]
                              for codec, vendors in self.working.items()},
                 "formats": {"webm": self.has_encoder("libvpx-vp9"), "mp3": self.has_encoder("libmp3lame"),
-                            "gif": self.has_encoder("gif")}}
+                            "gif": self.has_encoder("gif")},
+                "export": self.export_options()}
+
+    def export_options(self):
+        """Which containers, video codecs and sound formats this FFmpeg can really write (for the export dialog)."""
+        hw = {k for k in (self.working.get("h264") or {}) if k != "x264"}
+
+        def codec_ok(codec):
+            if codec == "vp9":
+                return self.has_encoder("libvpx-vp9")
+            if codec == "prores":
+                return self.has_encoder("prores_ks")
+            return self.has_encoder(VENDORS["x264"][codec]) or any(self.has_encoder(VENDORS[k][codec]) for k in hw)
+
+        video = {"mp4": ["h264", "hevc", "av1"], "mov": ["h264", "hevc", "prores"], "mkv": ["h264", "hevc", "av1", "vp9"],
+                 "webm": ["vp9", "av1"]}
+        out = {f: [c for c in cs if codec_ok(c)] for f, cs in video.items()}
+        out = {f: cs for f, cs in out.items() if cs}
+        if self.has_encoder("gif"):
+            out["gif"] = []
+        audio = ["m4a", "wav"] + [f for f, enc in (("mp3", "libmp3lame"), ("flac", "flac")) if self.has_encoder(enc)]
+        return {"video": out, "audio": audio, "gpu": sorted(hw)}
 
     # ------------------------------------------------------------ encoders
     def detect_encoders(self, codec="h264", cache=None):
@@ -204,7 +225,9 @@ class FFmpeg:
                 except (TypeError, ValueError):
                     start = 0.0
                 out["audio"].append({"index": len(out["audio"]), "start": start,
-                                     "title": tags.get("title") or tags.get("handler_name") or ""})
+                                     "title": tags.get("title") or tags.get("handler_name") or "",
+                                     "codec": s.get("codec_name"), "sample_rate": int(s.get("sample_rate") or 0) or None,
+                                     "channels": s.get("channels")})
         return out
 
     def verify(self, path, min_duration=0.2, need_video=True):

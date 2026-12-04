@@ -583,3 +583,143 @@ def monitor_rects():
     user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.c_void_p, MonitorEnumProc, wintypes.LPARAM]
     user32.EnumDisplayMonitors(None, None, callback, 0)
     return sorted(found, key=lambda m: (not m["primary"], m["x"], m["y"]))
+
+
+def copy_text_to_clipboard(text):
+    """Put plain text (a file path, say) on the clipboard."""
+    if not IS_WIN:
+        return False
+    quoted = "'" + str(text).replace("'", "''") + "'"
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", f"Set-Clipboard -Value {quoted}"],
+                       capture_output=True, creationflags=0x08000000)
+    return r.returncode == 0
+
+
+# ------------------------------------------------------------------ the clip card over games
+WS_EX_TOPMOST = 0x8
+WS_EX_TRANSPARENT = 0x20
+WS_EX_APPWINDOW = 0x40000
+WS_EX_LAYERED = 0x80000
+WS_EX_NOACTIVATE = 0x08000000
+WDA_EXCLUDEFROMCAPTURE = 0x11
+WDA_MONITOR = 0x1
+
+
+def monitors():
+    """Every monitor with its work area (minus the taskbar) and scale: primary first, then left to right."""
+    if not IS_WIN:
+        return []
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", wintypes.DWORD)]
+
+    found = []
+    MonitorEnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(RECT), wintypes.LPARAM)
+    user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFO)]
+    try:
+        shcore = ctypes.WinDLL("shcore")
+        shcore.GetDpiForMonitor.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT)]
+    except Exception:
+        shcore = None
+
+    @MonitorEnumProc
+    def callback(hmon, _hdc, _rect, _):
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            dx, dy = wintypes.UINT(96), wintypes.UINT(96)
+            if shcore:
+                try:
+                    shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dx), ctypes.byref(dy))  # MDT_EFFECTIVE_DPI
+                except Exception:
+                    pass
+            r, w = mi.rcMonitor, mi.rcWork
+            found.append({"x": r.left, "y": r.top, "w": r.right - r.left, "h": r.bottom - r.top,
+                          "work": (w.left, w.top, w.right - w.left, w.bottom - w.top),
+                          "scale": (dx.value or 96) / 96, "primary": bool(mi.dwFlags & 1), "handle": hmon})
+        return True
+
+    user32.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.c_void_p, MonitorEnumProc, wintypes.LPARAM]
+    user32.EnumDisplayMonitors(None, None, callback, 0)
+    return sorted(found, key=lambda m: (not m["primary"], m["x"], m["y"]))
+
+
+def foreground_monitor_index(mons=None):
+    """Which of monitors() the focused window (the game) is on, or 0."""
+    if not IS_WIN:
+        return 0
+    mons = mons if mons is not None else monitors()
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return 0
+    hmon = user32.MonitorFromWindow(hwnd, 2)
+    return next((i for i, m in enumerate(mons) if m["handle"] == hmon), 0)
+
+
+def fullscreen_state():
+    """What Windows says the focused app is doing: 'exclusive' (a game in exclusive full screen, which no window can
+    draw over), 'busy' (a full-screen app or presentation), or 'normal'."""
+    if not IS_WIN:
+        return "normal"
+    state = ctypes.c_int(0)
+    try:
+        if shell32.SHQueryUserNotificationState(ctypes.byref(state)) != 0:
+            return "normal"
+    except Exception:
+        return "normal"
+    return {3: "exclusive", 2: "busy", 4: "busy"}.get(state.value, "normal")  # QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_BUSY, PRESENTATION
+
+
+def make_overlay(hwnd, exclude_from_capture=True):
+    """Turn a window into a card that floats over games without ever being a 'real' window: no taskbar button, not in
+    Alt+Tab (tool window), never takes focus (no-activate), lets clicks through when it's see-through (layered) and, on
+    Windows 10 2004 and later, is left out of screen captures. Returns what was applied."""
+    if not IS_WIN or not hwnd:
+        return {}
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+    user32.SetWindowLongW.restype = ctypes.c_long
+    ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF
+    want = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST) & ~WS_EX_APPWINDOW
+    if ex & WS_EX_LAYERED:  # click-through only works on a layered (see-through) window; a plain one keeps its clicks
+        want |= WS_EX_TRANSPARENT
+    if want != ex:
+        visible = user32.IsWindowVisible(hwnd)
+        if visible:  # the taskbar only notices a style change while the window is hidden
+            user32.ShowWindow(hwnd, 0)
+        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ctypes.c_long(want - (1 << 32) if want & 0x80000000 else want))
+        if visible:
+            user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+    excluded = False
+    if exclude_from_capture:
+        user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+        excluded = bool(user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+    return {"exstyle": user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF, "excluded_from_capture": excluded}
+
+
+def display_affinity(hwnd):
+    if not IS_WIN:
+        return 0
+    v = wintypes.DWORD(0)
+    user32.GetWindowDisplayAffinity.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowDisplayAffinity(hwnd, ctypes.byref(v))
+    return v.value
+
+
+def show_overlay(hwnd, x, y, w, h):
+    """Show the card at a spot (real pixels) on top of everything, without activating it."""
+    if not IS_WIN or not hwnd:
+        return False
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, wintypes.UINT]
+    # HWND_TOPMOST; SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER
+    return bool(user32.SetWindowPos(hwnd, wintypes.HWND(-1), int(x), int(y), int(w), int(h), 0x0010 | 0x0040 | 0x0200))
+
+
+def hide_overlay(hwnd):
+    if IS_WIN and hwnd:
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.ShowWindow(hwnd, 0)  # SW_HIDE

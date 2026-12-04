@@ -50,7 +50,9 @@ Every item has one status:
 | Discord audio split | Functional | Correctly reports "Discord isn't running" on the runner; not run with Discord open |
 | Microphone | Functional | Correctly reports "No device found" on the runner (no mic) |
 | Encoder detection and automatic fallback when an encoder fails | Tested (runner) for x264 | NVENC, AMF and Quick Sync need real hardware |
-| Global hotkeys, tray, Pulse pop-up, clipboard, Recycle Bin | Functional | Windows-only code, not run on a real desktop |
+| Global hotkeys, tray, clipboard, Recycle Bin | Functional | Windows-only code, not run on a real desktop |
+| Clip notification card (non-activating tool window, excluded from capture, settings) | Functional | Styles, focus and capture affinity checked on the Windows CI runner with test windows; not run over a real game |
+| Export dialog (formats, codecs, audio file, GIF, range, folder, presets, pre-flight, FFprobe readback) | Functional | Every container/codec/audio option exported and probed in backend_test (Linux FFmpeg); dialog driven in ui_test |
 | Game detection | Functional | Preview fakes a game; Microsoft Store apps are no longer treated as games |
 
 ## Library, editor, export

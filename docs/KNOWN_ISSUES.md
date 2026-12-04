@@ -34,7 +34,10 @@ several times faster, and only the frames inside transitions pay this. The expor
 In the preview the sound switches at the middle of a transition; the export crossfades it.
 
 ## Other limits
-- **The clip card can't show over exclusive full-screen games.** It's a normal always-on-top window, so it appears over borderless and windowed games (most games' default) but not over exclusive full screen. ShadowPlay and similar tools draw inside the game with an injected overlay; Waver doesn't inject into games (anti-cheat). The clip sound still plays.
+- **The clip card can't show over exclusive full-screen games.** It's a window that never takes focus, so it appears over borderless and windowed games (most games' default) but not over exclusive full screen; there Waver doesn't try (drawing a window over exclusive full screen can minimise the game) and only the clip sound plays. ShadowPlay and similar tools draw inside the game with an injected overlay; Waver doesn't inject into games (anti-cheat). Leaving the card out of captures needs Windows 10 2004 or later; on older Windows it can show up in a full-screen recording.
+- **The clip card hasn't been run over a real game yet.** The window styles, focus and capture exclusion were checked on the Windows CI runner with test windows; the pywebview card itself, multiple monitors, DPI scaling and Alt+Tab were not tried on a real PC.
+- **"Suppress during competitive games" from the spec isn't there.** Waver can't tell which games are competitive; *Hide over full-screen apps* and *Sound only* cover it for now.
+- **Export: no caption files, colour-space choice or image sequences yet** (there are no captions in the editor yet). The size estimate is the target bitrate times the length; software H.264 often comes in under it on simple footage.
 - **Waver starts with Windows by default (in the tray).** It uses a little memory and keeps the replay buffer running from sign-in. Turn it off in *Settings → General → Open Waver when Windows starts*, or in Windows' *Startup apps*.
 - **The custom title bar (Settings → Labs) is experimental.** It hasn't been tested on Windows. The default uses the native title bar tinted to match.
 - **Some anti-cheat games block window capture.** Record the screen instead. Waver doesn't try to get around anti-cheat.

@@ -33,7 +33,41 @@ from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
 
-EXPORT_MBPS = {"low": 6, "medium": 12, "high": 20, "max": 40}
+EXPORT_MBPS = {"low": 6, "medium": 12, "high": 20, "max": 40}  # at 1080p; scaled by the picture's area
+AUDIO_ONLY = {"mp3", "m4a", "wav", "flac"}
+VIDEO_FORMATS = {"mp4": ("h264", "hevc", "av1"), "mov": ("h264", "hevc", "prores"), "mkv": ("h264", "hevc", "av1", "vp9"),
+                 "webm": ("vp9", "av1"), "gif": ()}
+AUDIO_KBPS = {"mp3": 192, "m4a": 192}
+
+
+def video_mbps(ex, w, h):
+    """The average video bitrate an export aims for: a custom value, or the quality preset scaled to the frame size."""
+    if ex.get("quality") == "custom":
+        try:
+            return min(max(float(ex.get("mbps") or 20), 0.5), 200.0)
+        except (TypeError, ValueError):
+            return 20.0
+    area = min(max((w or 1920) * (h or 1080) / (1920 * 1080), 0.4), 4.0)
+    return round(EXPORT_MBPS.get(ex.get("quality", "high"), 20) * area, 1)
+
+
+def audio_args(ex, fmt):
+    """Sample rate and channel options shared by every format that has sound."""
+    out = []
+    rate = str(ex.get("audio_rate") or "")
+    if rate in ("44100", "48000"):
+        out += ["-ar", rate]
+    if ex.get("channels") == "mono":
+        out += ["-ac", "1"]
+    return out
+
+
+def audio_kbps(ex, default):
+    try:
+        k = int(ex.get("audio_kbps") or 0)
+    except (TypeError, ValueError):
+        k = 0
+    return k if k in (96, 128, 160, 192, 256, 320) else default
 FONTS = {
     "bold": ["C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
@@ -173,7 +207,7 @@ def transition_plan(info, project):
     segs, trs, flips, _ = _segments(project, dur)
     ex = project.get("export", {})
     fps = _fps(info, ex)
-    if ex.get("format") == "mp3" or transitions.np is None:
+    if ex.get("format") in AUDIO_ONLY or transitions.np is None:
         return segs, flips, [], fps
     return segs, flips, transitions.plan(segs, trs, dur, fps), fps
 
@@ -184,7 +218,7 @@ def effect_intervals(info, project):
     dur = float(info.get("duration") or 0)
     segs, _, _, _ = _segments(project, dur)
     _, _, _, fps = transition_plan(info, project)
-    if project.get("export", {}).get("format") == "mp3" or transitions.np is None:
+    if project.get("export", {}).get("format") in AUDIO_ONLY or transitions.np is None:
         return [], fps
     fx = []
     for e in project.get("effects") or []:
@@ -248,7 +282,7 @@ def anim_plan(info, project):
     dur = float(info.get("duration") or 0)
     segs, _, flips, anims = _segments(project, dur)
     _, _, plan, fps = transition_plan(info, project)
-    if project.get("export", {}).get("format") == "mp3" or transitions.np is None:
+    if project.get("export", {}).get("format") in AUDIO_ONLY or transitions.np is None:
         return []
     after = {x["k"]: x for x in plan}
     out = []
@@ -325,6 +359,9 @@ def build(ff, src, info, project, workdir, encoder, assets):
     n = len(segs)
     ex = project.get("export", {})
     fmt = ex.get("format", "mp4")
+    fmt = fmt if fmt in AUDIO_ONLY or fmt in VIDEO_FORMATS else "mp4"
+    audio_only = fmt in AUDIO_ONLY
+    silent = fmt == "gif" or (ex.get("audio") == "none" and not audio_only)  # no sound in the file
     inputs = ["-i", str(src)]
     n_inputs = 1
     g = []
@@ -343,7 +380,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
     normed = bool(plan or aplan or fxs)  # parts normalised and joined one by one (transitions, animations or effects)
 
     # ---------------------------------------------------------------- video pieces
-    if fmt != "mp3" and normed:
+    if not audio_only and normed:
         # Each part keeps only what the transitions around it don't cover; the transitions are clips rendered
         # beforehand (transitions.render_clip), already at the export's shape and size.
         norm = f"fps={fps_out:g}" + "".join("," + f for f in geo) + ",setsar=1,format=yuv420p"  # '@' made unique below
@@ -403,7 +440,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
                     g.append(f"[{idx}:v]setpts=PTS-STARTPTS,fps={fps_out:g},setsar=1,format=yuv420p[fxc{k}]")
                     seq.append(f"[fxc{k}]")
             g.append("".join(seq) + f"concat=n={len(seq)}:v=1:a=0[vcat]")
-    elif fmt != "mp3":
+    elif not audio_only:
         if n == 1:
             a, b, sp = segs[0]
             g.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}{',' + flips[0] if flips[0] else ''}[v0]")
@@ -413,7 +450,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
                 g.append(f"[vs{i}]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}{',' + flips[i] if flips[i] else ''}[v{i}]")
 
     # ---------------------------------------------------------------- audio pieces
-    n_audio = 0 if fmt == "gif" else len(info.get("audio", []))
+    n_audio = 0 if silent else len(info.get("audio", []))
     settings = {t["index"]: t for t in project.get("tracks", [])}
     active = []
     for k in range(n_audio):
@@ -457,7 +494,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
     # ---------------------------------------------------------------- join pieces
     if normed:
         pass  # video and each audio track were joined above
-    elif fmt == "mp3":
+    elif audio_only:
         if m:
             joined = "".join("".join(f"[a{k}_{i}]" for k in active) for i in range(n))
             g.append(f"{joined}concat=n={n}:v=0:a={m}" + "".join(f"[ac{k}]" for k in active))
@@ -470,7 +507,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
     res = str(ex.get("resolution", "source"))
     target_h = int(res) if res.isdigit() else None
     fps = str(ex.get("fps", "source"))
-    if fmt != "mp3":
+    if not audio_only:
         post = [] if normed else list(geo)
         if fps.isdigit() and not normed:
             post.append(f"fps={fps}")
@@ -610,7 +647,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
     # ---------------------------------------------------------------- sound effects
     sfx_labels = []
     for j, fx in enumerate(project.get("sfx", [])):
-        if fmt == "gif":
+        if silent:
             break
         try:
             path = assets.path(fx["asset"])
@@ -624,7 +661,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
         sfx_labels.append(f"[sfx{j}]")
 
     # ---------------------------------------------------------------- audio out
-    maps = [] if fmt == "mp3" else ["-map", "[vout]"]
+    maps = [] if audio_only else ["-map", "[vout]"]
     meta = []
     names = project.get("track_names") or []
     fi, fo = float(ex.get("fade_in", 0)), float(ex.get("fade_out", 0))
@@ -637,8 +674,8 @@ def build(ff, src, info, project, workdir, encoder, assets):
             chain.append(f"afade=t=out:st={max(0, out_dur - fo):.3f}:d={min(fo, out_dur / 2):.2f}")
         g.append(f"{label}" + (",".join(chain) if chain else "anull") + f"[{out_label}]")
 
-    if fmt != "gif":
-        if ex.get("audio", "mix") == "mix" or fmt == "mp3":
+    if not silent:
+        if ex.get("audio", "mix") == "mix" or audio_only:
             parts = [f"[ac{k}]" for k in active]
             if parts or sfx_labels:
                 if not parts:
@@ -670,33 +707,58 @@ def build(ff, src, info, project, workdir, encoder, assets):
                "-progress", "pipe:1", "-nostats"]
         return cmd, out_dur, ".mkv"
     cmd = [ff.path, "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(g), *maps]
-    if fmt == "mp3":
-        lame = ff.has_encoder("libmp3lame")
-        cmd += ["-c:a", "libmp3lame" if lame else "aac", "-b:a", "192k"]
-        ext = ".mp3" if lame else ".m4a"
+    has_sound = any(m_ == "-map" and v_ != "[vout]" for m_, v_ in zip(maps, maps[1:]))
+    a_opts = audio_args(ex, fmt) if has_sound else []
+    if audio_only:
+        if fmt == "wav":
+            cmd += ["-c:a", "pcm_s16le", *a_opts]
+            ext = ".wav"
+        elif fmt == "flac" and ff.has_encoder("flac"):
+            cmd += ["-c:a", "flac", *a_opts]
+            ext = ".flac"
+        elif fmt == "mp3" and ff.has_encoder("libmp3lame"):
+            cmd += ["-c:a", "libmp3lame", "-b:a", f"{audio_kbps(ex, 192)}k", *a_opts]
+            ext = ".mp3"
+        else:  # M4A (AAC), also the stand-in when this FFmpeg has no MP3 or FLAC encoder
+            cmd += ["-c:a", "aac", "-b:a", f"{audio_kbps(ex, 192)}k", *a_opts, "-movflags", "+faststart"]
+            ext = ".m4a"
     elif fmt == "gif":
         cmd += ["-loop", "0"]
         ext = ".gif"
     else:
-        mbps = EXPORT_MBPS.get(ex.get("quality", "high"), 20)
+        codecs = VIDEO_FORMATS[fmt]
+        codec = ex.get("codec") if ex.get("codec") in codecs else codecs[0]
+        mbps = video_mbps(ex, w, h)
         target = float(ex.get("target_mb") or 0)
         if target > 0:  # fit under a size limit (e.g. Discord's)
             kbps = max(150, int(target * 8 * 1024 * 0.94 / max(out_dur, 0.5) - 128))
-            rate = [f"-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * 1.15)}k", "-bufsize", f"{kbps}k"]
         else:
-            rate = ["-b:v", f"{mbps}M", "-maxrate", f"{mbps * 3 // 2}M", "-bufsize", f"{mbps * 2}M"]
-        if fmt == "webm":
-            cmd += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-row-mt", "1", *rate,
-                    "-c:a", "libopus", "-b:a", "128k"]
-            ext = ".webm"
+            kbps = int(mbps * 1000)
+        rate = ["-b:v", f"{kbps}k", "-maxrate", f"{int(kbps * (1.15 if target > 0 else 1.5))}k", "-bufsize", f"{kbps * (1 if target > 0 else 2)}k"]
+        if ex.get("hw") is False:
+            encoder = "x264"
+        if codec == "prores":
+            cmd += ["-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0", "-pix_fmt", "yuv422p10le"]
+        elif codec == "vp9":
+            cmd += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6", "-row-mt", "1", *rate]
         else:
-            codec = ex.get("codec", "h264") if ex.get("codec") in ("h264", "hevc") else "h264"
             vendor = encoder if ff.has_encoder(ffmpeg_tools.VENDORS[encoder][codec]) else "x264"
-            cmd += [*ffmpeg_tools.codec_args(vendor, codec), *rate, "-c:a", "aac", "-b:a", "192k" if not target else "128k"]
-            if codec == "hevc":
+            if vendor == "x264" and codec == "av1":
+                rate = ["-b:v", f"{kbps}k"]  # SVT-AV1 takes an average bitrate on its own
+            cmd += [*ffmpeg_tools.codec_args(vendor, codec), *rate]
+            if codec == "hevc" and fmt in ("mp4", "mov"):
                 cmd += ["-tag:v", "hvc1"]
+        if has_sound:
+            if codec == "prores":
+                cmd += ["-c:a", "pcm_s16le"]
+            elif fmt == "webm" or codec == "vp9":
+                cmd += ["-c:a", "libopus", "-b:a", f"{audio_kbps(ex, 128)}k"]
+            else:
+                cmd += ["-c:a", "aac", "-b:a", f"{audio_kbps(ex, 128 if target else 192)}k"]
+            cmd += a_opts
+        if fmt in ("mp4", "mov"):
             cmd += ["-movflags", "+faststart"]
-            ext = ".mp4"
+        ext = "." + fmt
     cmd += [*meta, "-progress", "pipe:1", "-nostats"]
     (workdir / "graph.txt").write_text(";\n".join(g), encoding="utf-8")  # kept for debugging
     return cmd, out_dur, ext
@@ -763,6 +825,7 @@ class Exporter:
         if not entry:
             raise KeyError("Clip not found")
         title = (project.get("export", {}).get("title") or f"{entry['title']} edit").strip()
+        self.out_dir(project, self.app.library.path(entry["id"]))  # a missing folder fails now, not after rendering
         return self._new_job("edit", title, project=project, clip_id=entry["id"])
 
     def fast_trim(self, clip_id, a, b, title=None):
@@ -853,17 +916,94 @@ class Exporter:
 
     def _done(self, job, out, kind_entry, parent, tracks, expect=None):
         ff = self.app.ff
-        is_audio = out.suffix in (".mp3", ".m4a")
+        is_audio = out.suffix in (".mp3", ".m4a", ".wav", ".flac")
+        job["phase"] = "Checking the file"
+        self.app.emit("export", self.public(job))
         if not out.exists() or (not is_audio and not ff.verify(out)):
             job["state"], job["error"] = "error", "The exported file didn't check out (empty or unreadable)."
             out.unlink(missing_ok=True)
             return
         job["path"] = str(out)
         job["size"] = out.stat().st_size
-        if not is_audio:
+        job["result"] = self.describe(out)
+        job.pop("phase", None)
+        if not is_audio and self._in_library(out):
             game = self.app.library.get(parent)["game"] if parent else kind_entry
             job["entry"] = self.app.library.add(out, title=job["title"], game=game, kind="edit", parent=parent, tracks=tracks)
         job["state"], job["progress"] = "done", 1.0
+
+    def _in_library(self, path):
+        try:
+            Path(path).resolve().relative_to(Path(self.app.library.root).resolve())
+            return True
+        except ValueError:
+            return False
+
+    def describe(self, path):
+        """What the finished file really is, read back with FFprobe (not the settings that were asked for)."""
+        info = self.app.ff.probe(path) if self.app.ff.ok else {}
+        audio = info.get("audio") or []
+        first = audio[0] if audio and isinstance(audio[0], dict) else {}
+        return {"width": info.get("width"), "height": info.get("height"), "fps": info.get("fps"), "codec": info.get("codec"),
+                "duration": info.get("duration"), "audio_tracks": len(audio), "audio_codec": first.get("codec"),
+                "sample_rate": first.get("sample_rate"), "channels": first.get("channels")}
+
+    def out_dir(self, project, src):
+        """The folder an edit is saved in: the one picked in the export dialog, or next to its clip."""
+        folder = str(project.get("export", {}).get("folder") or "").strip()
+        if not folder:
+            return Path(src).parent
+        d = Path(folder).expanduser()
+        if not d.is_dir():
+            raise ValueError(f"The folder {folder} isn't available. Pick another one.")
+        return d
+
+    def check(self, project):
+        """Everything worth knowing before an export starts: where it goes, and anything that would stop it."""
+        lib, ff = self.app.library, self.app.ff
+        problems, warnings = [], []
+        entry = lib.get(project.get("clip_id"))
+        if not entry:
+            return {"problems": ["This clip isn't in the library any more."], "warnings": [], "path": None}
+        src = lib.path(entry["id"])
+        if not Path(src).exists():
+            problems.append("The clip's video file is missing.")
+        try:
+            d = self.out_dir(project, src)
+        except ValueError as e:
+            return {"problems": [str(e)], "warnings": [], "path": None}
+        ex = project.get("export", {})
+        title = (ex.get("title") or f"{entry['title']} edit").strip()
+        fmt = ex.get("format", "mp4")
+        ext = "." + (fmt if fmt in VIDEO_FORMATS or fmt in AUDIO_ONLY else "mp4")
+        if fmt == "mp3" and not ff.has_encoder("libmp3lame"):
+            ext = ".m4a"
+        if fmt == "flac" and not ff.has_encoder("flac"):
+            ext = ".m4a"
+        want = d / f"{safe_name(title)}{ext}"
+        path = unique_path(want)
+        probe = d / f".waver-write-test-{uuid.uuid4().hex[:6]}"
+        try:
+            probe.write_bytes(b"")
+            probe.unlink()
+        except OSError:
+            problems.append(f"Waver can't save files in {d}. Pick another folder.")
+        free = shutil.disk_usage(d).free if d.exists() else 0
+        need = float(project.get("estimate_mb") or 0) * 1024 * 1024
+        if free and free < max(need * 1.2, 200 * 1024 * 1024):
+            problems.append(f"Only {free / 1024 ** 3:.1f} GB free on that drive.")
+        for kind, items in (("image", project.get("overlays") or []), ("sound", project.get("sfx") or [])):
+            missing = 0
+            for it in items:
+                try:
+                    if not Path(self.app.assets.path(it["asset"])).exists():
+                        missing += 1
+                except (KeyError, TypeError):
+                    missing += 1
+            if missing:
+                warnings.append(f"{missing} {kind}{'s' if missing > 1 else ''} can't be found and will be left out.")
+        return {"problems": problems, "warnings": warnings, "path": str(path), "renamed": path != want, "folder": str(d),
+                "in_library": self._in_library(path), "free": free}
 
     def _run_edit(self, job):
         lib, ff = self.app.library, self.app.ff
@@ -882,9 +1022,11 @@ class Exporter:
                 return
             encoder = ff.file_encoder(self.app.settings["encoder"], "h264")
             target = float(ex.get("target_mb") or 0)
+            folder = self.out_dir(project, src)
+            job["phase"] = "Encoding"
             for attempt in (encoder, "x264"):
                 cmd, out_dur, ext = build(ff, src, info, project, workdir, attempt, self.app.assets)
-                out = unique_path(src.parent / f"{safe_name(job['title'])}{ext}")
+                out = unique_path(folder / f"{safe_name(job['title'])}{ext}")
                 code, err = self._run_ffmpeg(job, cmd, out, out_dur, cwd=workdir, p0=p0)
                 if job["state"] == "cancelled":
                     out.unlink(missing_ok=True)
@@ -903,7 +1045,7 @@ class Exporter:
                     return
                 log.error("export with %s failed: %s", attempt, err[-2000:])
                 out.unlink(missing_ok=True)
-                if attempt == "x264" or encoder == "x264" or ext not in (".mp4",):
+                if attempt == "x264" or encoder == "x264" or ext in (".gif", ".mp3", ".m4a", ".wav", ".flac"):
                     job["state"], job["error"] = "error", (err.splitlines()[-1] if err else "Export failed")
                     return
                 job["progress"] = 0.0  # GPU encoder refused; retry on the CPU

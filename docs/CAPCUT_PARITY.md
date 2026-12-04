@@ -62,7 +62,8 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 | 5.8-inch size | CapCut 9.9 shows no pixel size for it (Resolution "Adapted"). Measured in its full-screen player at 1920×1080: a 499 × 1080 px canvas, 0.462 wide per 1 tall (±0.002). Waver uses 1125:2436, the 5.8-inch iPhone X screen (0.4618), which matches within that measurement; 9:19.5 (0.4615) would too |
 | Crop tool (freeform, ratios, handles, rotate) | Not started; only the frame-shape crop exists |
 | Mirror, upside down | Done per part. Reverse, freeze frame and 90° rotation: not started |
-| Main track magnet, auto snapping, linkage, preview axis | Not started |
+| Main track magnet, auto snapping, linkage, preview axis | Snapping done (magnet toggle, guide line, Alt to skip). Main track magnet, linkage and preview axis not started |
+| Export dialog (name, export to, Video: resolution, bit rate, codec, format, frame rate; Audio: format; GIF; size estimate; Export/Cancel) | Done and wider: MP4/MOV/MKV/WebM/GIF, H.264/HEVC/AV1/VP9/ProRes as the FFmpeg build allows, custom height, custom Mbps, size limit, sound mixed/separate/none, audio file MP3/M4A/WAV/FLAC with rate and channels, range (whole, selected parts, from-to), saved presets, pre-flight checks, per-file progress, a finished screen from FFprobe. Not yet: cover editing, caption files, colour space, copyright check (CapCut-only) |
 | Voiceover recording | Not started |
 | Animation In / Out / Combo / Loop | Done: video parts 28 In, 28 Out, 10 Combo; texts 31 In, 31 Out, 15 Loop; images In/Out/Loop |
 | Keyframes (diamonds, step between them, eased motion) | Done for texts and images: position, size, rotation, opacity. Not yet: keyframes on video parts and on colour/effect sliders, and the speed-curve (graph) editor |

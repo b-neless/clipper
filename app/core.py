@@ -226,6 +226,11 @@ class App:
             log.exception("stopping recorder")
 
     def emit(self, event, data):
+        if event == "clip_saved" and data.get("entries"):  # clips go in the notification history too (no badge)
+            e0 = data["entries"][0]
+            secs = int(round(e0.get("duration") or 0))
+            self.notifications = (self.notifications + [{"kind": "clip", "title": f"Clip saved from {data.get('game') or 'your game'}",
+                                                         "text": f"{secs // 60}:{secs % 60:02d}", "time": time.time(), "id": e0.get("id")}])[-50:]
         if self.server:
             self.server.broadcast(event, data)
         if self.pulse and event in ("clip_saved", "screenshot", "bookmark", "saving", "notify", "status"):
@@ -776,6 +781,14 @@ class Api:
 
     def export(self, project):
         return self.app.exporter.start(project)
+
+    def export_check(self, project):
+        return self.app.exporter.check(project)
+
+    def copy_text(self, text):
+        if not win32.copy_text_to_clipboard(str(text)):
+            raise ValueError("Couldn't copy to the clipboard on this PC")
+        return True
 
     def export_trim(self, id, a, b, title=None):
         return self.app.exporter.fast_trim(id, a, b, title)
