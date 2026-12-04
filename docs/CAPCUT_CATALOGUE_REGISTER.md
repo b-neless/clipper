@@ -442,3 +442,4 @@ Bronze Patina (a bronze monochrome), Pixel …e Menu, Grunge Brush*, Footage Fli
 Retro families: film grain, dust, scratches, flicker and weave; tints (sepia, bronze, green, blue); vignettes; burnt film edges and frame rolls; VHS and camcorder looks; rain on the window; pixel/8-bit looks.
 Waver's effects for more Retro families (added 2026-12-04): Old film, Rain.
 Waver's part animations added from CapCut's In/Out lists (2026-12-04): Panels, Tiles, Zoom blur, Swirl, Shake, Split open, Roll, Liquid fill, Colour split, Smear slide (each In and Out).
+Waver's Combo animations added from CapCut's Combo list (2026-12-04): Slow zoom and pan, Zoom spin, Bounce, 3D wobble, Pass through.

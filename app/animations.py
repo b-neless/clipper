@@ -408,6 +408,72 @@ def _sway(_t):
     return placed(dx=p("amount") * sin(ph), rot=p("amount") * 30.0 * sin(ph + 0.6), scale=1.0 + p("amount") * 4.0)
 
 
+@combo("kenburns", "Slow zoom and pan", "Move", "A slow push in or pull out with a gentle pan across the whole part (the documentary look).",
+       ["ken burns", "slow zoom", "pan", "push in", "documentary", "photo"],
+       [EN("way", "Zoom", [("in", "Push in"), ("out", "Pull out")]), R("amount", "Zoom", 0.02, 0.6, 0.15, step=0.01),
+        EN("pan", "Pan", [("none", "None"), ("left", "Towards the left"), ("right", "Towards the right"), ("up", "Upwards"), ("down", "Downwards")])])
+def _kenburns(_t):
+    """Scale eases from 1 to 1 + amount (or back) over the part; the pan moves by up to half the extra margin."""
+    q = r * r * (3.0 - 2.0 * r)
+    z = T.Switch("way", [1.0 + p("amount") * q, 1.0 + p("amount") * (1.0 - q)])
+    m = (z - 1.0) / (2.0 * z)  # the margin the zoom gives on each side
+    dx = T.Switch("pan", [0.0, m * (q - 0.5) * 1.8, -m * (q - 0.5) * 1.8, 0.0, 0.0])
+    dy = T.Switch("pan", [0.0, 0.0, 0.0, m * (q - 0.5) * 1.8, -m * (q - 0.5) * 1.8])
+    return placed(scale=z, dx=dx, dy=dy)
+
+
+@combo("zoomspin", "Zoom spin", "Rotate", "Turns slowly round while zoomed in enough to keep the frame filled.", ["zoom", "spin", "rotate", "turn", "loop"],
+       [R("turns", "Turns", -3, 3, 0.15, step=0.05), R("zoom", "Extra zoom", 0, 0.5, 0.05, step=0.01)])
+def _zoomspin(_t):
+    """Rotation by turns over the part; the scale covers the corners of the turned frame."""
+    ang = p("turns") * 360.0 * r
+    a = deg(ang)
+    need = fabs(cos(a)) + fabs(sin(a)) * aspect
+    return placed(rot=ang, scale=need + p("zoom"))
+
+
+@combo("bouncy", "Bounce", "Bounce", "Hops up and lands with a squash, over and over.", ["bounce", "hop", "jump", "jelly", "loop"],
+       [R("height", "Height", 0.01, 0.3, 0.08, step=0.005), R("speed", "Hops", 0.5, 12, 3, step=0.5)])
+def _bouncy(_t):
+    """Height is |sin| of the part's progress; at each landing the picture squashes wider and shorter for a moment."""
+    ph = r * PI * p("speed")
+    h = fabs(sin(ph)) * p("height")
+    land = exp(-fabs(sin(ph)) * 8.0)
+    return placed(dy=-h, sx=1.0 + 0.08 * land, sy=1.0 - 0.08 * land, pivot=(0.5, 1.0), scale=1.0 + p("height") * 0.6)
+
+
+@combo("card3d", "3D wobble", "3D", "Tilts back and forth in 3D like a card held in the hand.", ["3d", "card", "tilt", "wobble", "float", "loop"],
+       [R("angle", "Tilt", 2, 40, 14, step=1, unit="°"), R("speed", "Tilts", 0.5, 10, 1.5, step=0.5), R("perspective", "Perspective", 0.5, 4, 1.8, step=0.1, simple=False)])
+def _card3d(_t):
+    """The flip animation's projection with a sine angle about the upright axis and a smaller one about the level axis."""
+    th = deg(p("angle")) * sin(r * PI * 2.0 * p("speed"))
+    D = p("perspective")
+    sc = 0.86
+    a_ = (u - 0.5) * aspect / sc
+    b_ = (v - 0.5) / sc
+    den = D * cos(th) - a_ * sin(th)
+    X = a_ * D / fmax(den, 0.0001)
+    Y = b_ * (D + X * sin(th)) / D
+    uu, vv = X / aspect + 0.5, Y + 0.5
+    ok = gt(den, 0.0) * gt(uu, 0.0) * lt(uu, 1.0) * gt(vv, 0.0) * lt(vv, 1.0)
+    return Cond(ok, CScale(A(uu, vv), 0.8 + 0.2 * cos(th * 3.0)), Solid(BLACK))
+
+
+@combo("train", "Pass through", "Move", "Slides in from one side, holds, and carries on out of the other side.", ["train", "pass", "slide", "through", "carousel"],
+       [EN("direction", "Moves", [("left", "Towards the left"), ("right", "Towards the right"), ("up", "Upwards"), ("down", "Downwards")]), R("hold", "Time held", 0, 0.9, 0.5)])
+def _train(_t):
+    """Position runs from one side to the middle in the first part, holds, then leaves on the far side."""
+    h = p("hold")
+    a = (1.0 - h) * 0.5
+    q_in = clamp(r / fmax(a, 0.001), 0.0, 1.0)
+    q_out = clamp((r - 1.0 + a) / fmax(a, 0.001), 0.0, 1.0)
+    e_in, e_out = 1.0 - sq(1.0 - q_in), sq(q_out)
+    k = (1.0 - e_in) - e_out  # +1 at the start, 0 when held, -1 at the end
+    dx = T.Switch("direction", [k, -k, 0.0, 0.0])
+    dy = T.Switch("direction", [0.0, 0.0, k, -k])
+    return placed(dx=dx, dy=dy)
+
+
 def catalogue():
     """Everything the editor needs: metadata, parameters and the preview shader of every animation."""
     out = []
