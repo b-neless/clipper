@@ -39,7 +39,11 @@ def variant(tid):
         else:
             v[prm["id"]] = "#3fa7ff"
     v["ease"] = 3
-    return [d, v]
+    last = dict(v)  # and every choice on its last option (new options are usually added at the end)
+    for prm in T.BY_ID[tid]["params"]:
+        if prm["kind"] == "enum":
+            last[prm["id"]] = len(prm["options"]) - 1
+    return [d, v] + ([last] if last != v else [])
 
 
 PAGE = """<canvas id=c width=%d height=%d></canvas><script>
@@ -110,7 +114,7 @@ for (tid, vi), (psnr, off) in worst.items():
     ok = psnr >= 30 and off <= 0.01
     if not ok:
         failed.append((tid, vi))
-    print(f"{tid:10s} {'defaults' if vi == 0 else 'changed '}  worst PSNR {psnr:5.1f} dB   pixels off by >10%: {off * 100:5.2f}%  {'ok' if ok else 'DIFFERENT'}")
+    print(f"{tid:10s} {('defaults', 'changed ', 'last opts')[vi]}  worst PSNR {psnr:5.1f} dB   pixels off by >10%: {off * 100:5.2f}%  {'ok' if ok else 'DIFFERENT'}")
 
 shots = ROOT / "tests" / "shots"; shots.mkdir(exist_ok=True)
 sheet = Image.new("RGB", (W + 134, H * len(rows) // 2 + 4), (16, 20, 28)); d = ImageDraw.Draw(sheet)

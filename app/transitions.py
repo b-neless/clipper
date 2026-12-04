@@ -802,10 +802,10 @@ def _wipe(t):
     return Light(c, pcol("color"), gt(p("edge"), 0.0) * exp(-sq((th - f * 0.5 - d) / ew)) * bell(t))
 
 
-@transition("shape", "Shape reveal", "Shapes", "The next shot opens out of a circle, diamond, square or star.",
+@transition("shape", "Shape reveal", "Shapes", "The next shot opens out of a circle, diamond, square, star or heart.",
             "Spotlight a subject or close in on a detail; set the centre on the action.",
-            ["iris", "circle", "diamond", "star", "spotlight", "shape", "reveal"], (0.7, 0.2, 2.0),
-            [EN("shape", "Shape", [("circle", "Circle"), ("diamond", "Diamond"), ("square", "Square"), ("star", "Star")]),
+            ["iris", "circle", "diamond", "star", "heart", "love", "spotlight", "shape", "reveal"], (0.7, 0.2, 2.0),
+            [EN("shape", "Shape", [("circle", "Circle"), ("diamond", "Diamond"), ("square", "Square"), ("star", "Star"), ("heart", "Heart")]),
              EN("mode", "Way", [("open", "Open out"), ("close", "Close in")]), *POINT("focus", "Centre"),
              R("feather", "Feather", 0.002, 0.3, 0.03, step=0.002, simple=False), R("rotation", "Rotation", -180, 180, 0, step=1, unit="°", simple=False)])
 def _shape(t):
@@ -824,7 +824,23 @@ def _shape(t):
     f = p("feather")
     opened = CMix(A(), B(), clamp((t * (mx + f) - here) / f, 0.0, 1.0))
     closed = CMix(B(), A(), clamp(((1.0 - t) * (mx + f) - here) / f, 0.0, 1.0))
-    return Switch("mode", [opened, closed])
+    # heart: an exact signed distance (two arcs and a point), scaled up until it covers the frame
+    hx, hy = (u - fx) * aspect, -(v - fy)
+    hx, hy = hx * c + hy * s, -hx * s + hy * c
+    big = fmax(fmax(far(fx, fy), 0.05) / 0.3, 0.05)
+
+    def heart(rad):
+        rad = fmax(rad, 0.0005)
+        x, y = fabs(hx / rad), hy / rad + 0.55
+        d_top = hypot(x - 0.25, y - 0.75) - 0.35355
+        k = fmax(x + y, 0.0) * 0.5
+        d_low = sqrt(fmin(sq(x) + sq(y - 1.0), sq(x - k) + sq(y - k))) * Cond(gt(x - y, 0.0), 1.0, -1.0)
+        return Cond(gt(y + x, 1.0), d_top, d_low) * rad
+    hopen = CMix(A(), B(), clamp(-heart(t * (big + f)) / f, 0.0, 1.0))
+    hclose = CMix(B(), A(), clamp(-heart((1.0 - t) * (big + f)) / f, 0.0, 1.0))
+    base = Switch("mode", [opened, closed])
+    hearts = Switch("mode", [hopen, hclose])
+    return Switch("shape", [base, base, base, base, hearts])
 
 
 @transition("clock", "Clock wipe", "Shapes", "A hand sweeps round like a clock and uncovers the next shot.",

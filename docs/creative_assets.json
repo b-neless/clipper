@@ -1722,13 +1722,15 @@
    "category": "Transition",
    "subcategory": "Shapes",
    "name": "Shape reveal",
-   "description": "The next shot opens out of a circle, diamond, square or star.",
+   "description": "The next shot opens out of a circle, diamond, square, star or heart.",
    "purpose": "Spotlight a subject or close in on a detail; set the centre on the action.",
    "tags": [
     "iris",
     "circle",
     "diamond",
     "star",
+    "heart",
+    "love",
     "spotlight",
     "shape",
     "reveal"
@@ -1755,6 +1757,10 @@
       [
        "star",
        "Star"
+      ],
+      [
+       "heart",
+       "Heart"
       ]
      ],
      "default": 0,

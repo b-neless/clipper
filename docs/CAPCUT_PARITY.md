@@ -87,7 +87,7 @@ The full list of CapCut 9.9's transitions, by category, is in [CAPCUT_CATALOGUE_
 | Strobe, Flash cuts | Strobe cut (new) |
 | Left/Right/Up/Down, Slide, push and cover slides | Slide (push, cover, reveal) and Whip pan |
 | Wipe Left/Right/Up/Down, angled wipes, light-bar wipes | Wipe (angle, feather, glowing edge) |
-| Circle, Circle 2, Star, Heart, Christmas Tree, iris shapes | Shape reveal (circle, diamond, square, star); heart and tree shapes not yet |
+| Circle, Circle 2, Star, Heart, Christmas Tree, iris shapes | Shape reveal (circle, diamond, square, star, heart); tree shape not yet |
 | Clock wipe, 180 Wipe, Radar Wipe | Clock wipe |
 | Open Vertically/Horizontally, Open, Center Split, Curtain Split | Doors (new) |
 | Split II/III/IV, Slice Shift, Strip Shrink, bars | Sliding strips, Quarters (new), Shutter |

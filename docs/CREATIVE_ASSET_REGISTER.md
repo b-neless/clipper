@@ -48,7 +48,7 @@ A gaming PC with more cores is several times faster; the frames are rendered on 
 | Liquid | Swirl | The picture twists into a whirlpool and untwists into the next shot. | Twist, Direction, Centre (left to right), Centre (top to bottom), Size | 0.8 s | medium |
 | Liquid | Wave | The picture ripples sideways in waves and settles on the next shot. | Height, Waves, Waves move | 0.8 s | medium |
 | Shapes | Wipe | A straight edge sweeps across at any angle. | Direction, Feather, Edge line, Edge colour | 0.6 s | light |
-| Shapes | Shape reveal | The next shot opens out of a circle, diamond, square or star. | Shape, Way, Centre (left to right), Centre (top to bottom), Feather, Rotation | 0.7 s | light |
+| Shapes | Shape reveal | The next shot opens out of a circle, diamond, square, star or heart. | Shape, Way, Centre (left to right), Centre (top to bottom), Feather, Rotation | 0.7 s | light |
 | Shapes | Clock wipe | A hand sweeps round like a clock and uncovers the next shot. | Direction, Start angle, Centre (left to right), Centre (top to bottom), Feather | 0.8 s | light |
 | Shapes | Shutter | Slats open across the frame, one after another. | Slats, Slats run, Stagger | 0.7 s | light |
 | Shapes | Grid mosaic | Tiles flip from one shot to the next in a sweep, from the centre or at random. | Tiles across, Order, Variation | 0.8 s | light |

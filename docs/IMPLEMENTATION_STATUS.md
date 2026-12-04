@@ -28,6 +28,7 @@ Every item has one status:
 | Updates from GitHub releases with SHA-256 check | Functional | Downloaded and verified v2.1.1 from the real release; the silent install-and-relaunch step hasn't run on a real PC |
 | Repair Waver | Functional | Same path as updates with `force` |
 | Self-test (`Waver.exe --self-test`) | Tested (runner) | Runs on every build |
+| Moved/rotated text drawn for exports (Pillow) | Tested (runner) | Self-test draws a rotated text with the installed Arial Bold on every build (first seen passing on build b14011c) |
 | Smart Setup (hardware detection, recommended settings) | Tested (runner) | Detects CPU, RAM and working encoders on the runner (x264 only, no GPU); GPU vendors not yet seen on real hardware |
 | Recording Doctor (records real seconds, checks picture and each audio track) | Tested (runner) | Runs headless on every build; on the runner it correctly reports that Desktop Duplication can't get a graphics card |
 | Midnight Tide title bar (dark native caption tinted with DWM) | Functional | DWM calls are documented Windows 11 APIs; not seen on a real desktop |
