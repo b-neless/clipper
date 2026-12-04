@@ -45,9 +45,12 @@ def _text_check(results):
             framed = (Path(d) / "a.png").stat().st_size > 200
             styled = textrender.render({"text": "GG", "size": 8, "color": "#fff07a", "style": {"o2": "#ffffff", "shadow": "#000000", "glow": "#ff6a00",
                                                                                            "fill2": "#ff3b1a"}}, 1280, 720, font, Path(d) / "s.png")
-        ok = bool(size) and size[0] > 40 and size[1] > 40 and framed and bool(styled) and styled[0] > size[0] * 0.3
-        return _check(results, "Text drawing", ok, f"rotated text {size[0]}x{size[1]}, an animated frame and a styled text {styled[0]}x{styled[1]} "
-                      f"with {Path(font).name if font else 'the default font'}", "Repair Waver")
+            from . import stickers
+            stickers.ensure(Path(d) / "stickers", font)
+            drawn = len(list((Path(d) / "stickers").glob("*.png")))
+        ok = bool(size) and size[0] > 40 and size[1] > 40 and framed and bool(styled) and styled[0] > size[0] * 0.3 and drawn == len(stickers.STICKERS)
+        return _check(results, "Text drawing", ok, f"rotated text {size[0]}x{size[1]}, an animated frame, a styled text {styled[0]}x{styled[1]} "
+                      f"and {drawn} stickers with {Path(font).name if font else 'the default font'}", "Repair Waver")
     except Exception as e:
         return _check(results, "Text drawing", False, e, "Repair Waver")
 

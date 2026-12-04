@@ -63,7 +63,8 @@ Every item has one status:
 | Text and image animations; text drawn by Pillow for exports | Functional; drawing Tested (runner) | `tests/anim_test.py`, `backend_test`; the runner self-test draws a rotated text and an animated frame with Arial Bold |
 | Text on the video: drag, resize, rotate, snapping, typing in place | Functional | `tests/gizmo_test.py` (mouse drags in Chromium, then export compared) |
 | Keyframes for texts and images | Functional | `tests/gizmo_test.py` (two keyframes, eased middle, export compared halfway) |
-| Text styles (presets, outlines, shadow, glow, gradient) | Functional | `tests/gizmo_test.py` (preview and export compared for two presets); not yet drawn on Windows by the runner's self-test |
+| Text styles (presets, outlines, shadow, glow, gradient) | Functional; drawing Tested (runner) | `tests/gizmo_test.py` (preview and export compared for two presets); the packaged app's self-test drew a styled text with Arial Bold on the Windows runner (build b88d264) |
+| Sticker pack (22, drawn on first use) | Functional | `tests/backend_test.py`; the self-test draws the pack from the next build on |
 
 ## Not started (needs a backend, accounts and your authorisation)
 Everything in the PROJECT WAVER ecosystem sections that needs servers: accounts, profiles, cloud clips and share links, messaging, voice, communities, streaming, mobile apps, AI features that need a hosted model, and moderation. None of it is shown in the app. See [ROADMAP](ROADMAP.md).
