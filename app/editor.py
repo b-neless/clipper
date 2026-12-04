@@ -18,6 +18,7 @@ All times are clip times; the server maps them through cuts and speed changes.
 """
 
 import logging
+import math
 import shutil
 import subprocess
 import tempfile
@@ -27,16 +28,17 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import ffmpeg_tools, transitions
+from . import ffmpeg_tools, textrender, transitions
 from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
 
 EXPORT_MBPS = {"low": 6, "medium": 12, "high": 20, "max": 40}
 FONTS = {
-    "bold": ["C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
+    "bold": ["C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
     "impact": ["C:/Windows/Fonts/impact.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
-    "clean": ["C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
+    "clean": ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
     "serif": ["C:/Windows/Fonts/georgiab.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"],
 }
 COLOR_PRESETS = {
@@ -57,18 +59,24 @@ def _segments(project, dur):
     items = []
     for s in project.get("segments") or [[0, dur]]:
         tr = None
+        flip = ""
         if isinstance(s, dict):
-            a, b, sp, tr = s.get("a", 0), s.get("b", dur), s.get("speed", 1), s.get("tr")
+            a, b, sp, tr, flip = s.get("a", 0), s.get("b", dur), s.get("speed", 1), s.get("tr"), str(s.get("flip") or "")
         else:
             a, b, sp = s[0], s[1], (s[2] if len(s) > 2 else 1)
         a, b = max(0.0, float(a)), min(dur, float(b))
         sp = min(max(float(sp or 1), 0.25), 4.0)
         if b - a >= 0.05:
-            items.append(((a, b, sp), tr if isinstance(tr, dict) else None))
+            items.append(((a, b, sp), tr if isinstance(tr, dict) else None, flip_filters(flip)))
     items.sort(key=lambda x: x[0])
     if not items:
         raise ValueError("Nothing left to export - every part is cut out")
-    return [x[0] for x in items], [x[1] for x in items]
+    return [x[0] for x in items], [x[1] for x in items], [x[2] for x in items]
+
+
+def flip_filters(flip):
+    """'h' mirrors a part, 'v' turns it upside down (both: rotated half a turn). Applied before the frame's crop."""
+    return ",".join(f for k, f in (("h", "hflip"), ("v", "vflip")) if k in (flip or ""))
 
 
 def frame_shape(ex):
@@ -150,12 +158,12 @@ def _fps(info, ex):
 def transition_plan(info, project):
     """The transitions this export will render (see transitions.plan), with what's needed to render them."""
     dur = float(info.get("duration") or 0)
-    segs, trs = _segments(project, dur)
+    segs, trs, flips = _segments(project, dur)
     ex = project.get("export", {})
     fps = _fps(info, ex)
     if ex.get("format") == "mp3" or transitions.np is None:
-        return segs, trs, [], fps
-    return segs, trs, transitions.plan(segs, trs, dur, fps), fps
+        return segs, flips, [], fps
+    return segs, flips, transitions.plan(segs, trs, dur, fps), fps
 
 
 def transition_file(workdir, k):
@@ -194,7 +202,7 @@ def _ranges(ranges):
 def build(ff, src, info, project, workdir, encoder, assets):
     """Return (ffmpeg args without the output path, output duration, file extension)."""
     dur = float(info.get("duration") or 0)
-    segs, _, plan, fps_out = transition_plan(info, project)
+    segs, flips, plan, fps_out = transition_plan(info, project)
     plan = [x for x in plan if transition_file(workdir, x["k"]).exists()]  # rendered ones only; others are cuts
     out_dur = sum((b - a) / sp for a, b, sp in segs)
     n = len(segs)
@@ -216,7 +224,8 @@ def build(ff, src, info, project, workdir, encoder, assets):
         g.append(f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)))
         order = []
         for i, (a, b, sp) in enumerate(segs):
-            g.append(f"[vs{i}]trim=start={a + h_in[i] * sp:.4f}:end={b - h_out[i] * sp:.4f},setpts=(PTS-STARTPTS)/{sp:.4f},{norm.replace('@', f'g{i}')}[v{i}]")
+            fl = f"{flips[i]}," if flips[i] else ""
+            g.append(f"[vs{i}]trim=start={a + h_in[i] * sp:.4f}:end={b - h_out[i] * sp:.4f},setpts=(PTS-STARTPTS)/{sp:.4f},{fl}{norm.replace('@', f'g{i}')}[v{i}]")
             order.append(f"[v{i}]")
             if i in after:
                 idx, n_inputs = n_inputs, n_inputs + 1
@@ -227,11 +236,11 @@ def build(ff, src, info, project, workdir, encoder, assets):
     elif fmt != "mp3":
         if n == 1:
             a, b, sp = segs[0]
-            g.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}[v0]")
+            g.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}{',' + flips[0] if flips[0] else ''}[v0]")
         else:
             g.append(f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)))
             for i, (a, b, sp) in enumerate(segs):
-                g.append(f"[vs{i}]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}[v{i}]")
+                g.append(f"[vs{i}]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}{',' + flips[i] if flips[i] else ''}[v{i}]")
 
     # ---------------------------------------------------------------- audio pieces
     n_audio = 0 if fmt == "gif" else len(info.get("audio", []))
@@ -316,20 +325,53 @@ def build(ff, src, info, project, workdir, encoder, assets):
             b = to_output_time(float(ov.get("end", out_dur)), segs)
             ow = max(8, int(w * min(max(float(ov.get("w", 0.3)), 0.02), 2.0)) // 2 * 2)
             x, y = float(ov.get("x", 0.5)), float(ov.get("y", 0.5))
-            g.append(f"[{idx}:v]scale={ow}:-2,format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[ov{j}]")
+            rot = float(ov.get("rot", 0) or 0)
+            turn = f",rotate={math.radians(rot):.5f}:ow=rotw({math.radians(rot):.5f}):oh=roth({math.radians(rot):.5f}):c=none" if abs(rot) > 0.01 else ""
+            g.append(f"[{idx}:v]scale={ow}:-2,format=rgba{turn},setpts=PTS-STARTPTS+{a:.3f}/TB[ov{j}]")
             g.append(f"[{base}][ov{j}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='between(t,{a:.3f},{b:.3f})'"
                      f":shortest=1:eof_action=pass[vb{j + 1}]")
             base = f"vb{j + 1}"
 
+        # texts placed, scaled or rotated on the preview: drawn like the preview's CSS into a PNG, centred on (x, y)
+        n_ov, drawn = len(project.get("overlays", [])), set()
+        for i, t in enumerate(project.get("texts", [])):
+            if t.get("x") is None or not str(t.get("text", "")).strip():
+                continue
+            font = next((f for f in FONTS.get(t.get("font"), FONTS["bold"]) if Path(f).exists()), None)
+            size = textrender.render(t, w, h, font, workdir / f"text{i}.png")
+            if not size:
+                continue
+            idx, n_inputs = n_inputs, n_inputs + 1
+            inputs += ["-loop", "1", "-framerate", "30", "-i", str(workdir / f"text{i}.png")]
+            a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+            x, y = float(t["x"]), float(t.get("y", 0.5))
+            k = n_ov + i + 1
+            g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[tx{i}]")
+            g.append(f"[{base}][tx{i}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='between(t,{a:.3f},{b:.3f})'"
+                     f":shortest=1:eof_action=pass[vb{k}]")
+            base = f"vb{k}"
+            drawn.add(i)
+
         post = []
         for i, t in enumerate(project.get("texts", [])):
             text = str(t.get("text", "")).strip()
-            if not text:
+            if not text or i in drawn:
                 continue
             (workdir / f"text{i}.txt").write_text(text, encoding="utf-8")
             font = next((f for f in FONTS.get(t.get("font"), FONTS["bold"]) if Path(f).exists()), None)
             if font:
                 shutil.copy(font, workdir / f"font{i}.ttf")
+            if t.get("x") is not None:  # no Pillow: same place, without rotation
+                size = int(textrender.font_px(t, w, h))
+                (workdir / f"text{i}.txt").write_text(str(t.get("text", "")), encoding="utf-8")
+                a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+                color = str(t.get("color", "#ffffff")).lstrip("#")
+                post.append((f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
+                            + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={'0x' + color if len(color) == 6 else 'white'}"
+                            + f":borderw={max(1, round(max(2, size / 14) / 2))}:bordercolor=black@0.85"
+                            + f":x={float(t['x']):.4f}*w-text_w/2:y={float(t.get('y', 0.5)):.4f}*h-text_h/2"
+                            + f":enable='between(t,{a:.3f},{b:.3f})'")
+                continue
             size = int(min(w, h) * float(t.get("size", 8)) / 100)
             longest = max(len(line) for line in text.splitlines())
             size = max(8, min(size, int(0.92 * w / (0.58 * max(longest, 1)))))
@@ -653,7 +695,7 @@ class Exporter:
     def _render_transitions(self, job, src, info, project, workdir):
         """Render every transition to a short lossless clip before the main encode. Returns the progress share used."""
         ff = self.app.ff
-        segs, _, plan, fps = transition_plan(info, project)
+        segs, flips, plan, fps = transition_plan(info, project)
         if not plan:
             return 0.0
         geo, w, h = _geometry(info, project.get("export", {}))
@@ -674,7 +716,7 @@ class Exporter:
             try:
                 transitions.render_clip(ff.path, src, item, b0 - half * s0, s0, a1 - half * s1, s1, f"{fps:g}", ",".join(geo),
                                         w, h, transition_file(workdir, k), lossless, progress=prog,
-                                        cancelled=lambda: job["state"] == "cancelled")
+                                        cancelled=lambda: job["state"] == "cancelled", flips=(flips[k], flips[k + 1]))
             except InterruptedError:
                 return share
             except Exception:

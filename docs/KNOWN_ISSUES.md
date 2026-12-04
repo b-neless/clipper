@@ -44,3 +44,7 @@ In the preview the sound switches at the middle of a transition; the export cros
 - **Most players only play the first audio track** of a "Keep tracks" export. Use "Mix into one" for anything you post.
 - **The library database is per clips folder.** Moving the clips folder starts a new library there.
 - **Running from source** (`python clipper.py`) still needs Python and FFmpeg on PATH. That's for development only; the installer has neither requirement.
+
+## A paused transition can show a slightly different moment than the export (under investigation)
+Pausing the editor inside a Slide transition and comparing with the exported frame at the same time showed the slide further along in the export (roughly 0.1 of the transition) in one test on 2026-12-04. Playback and the transition formulas themselves are checked by tests/transitions_test.py; the timing of the paused preview against the export frame isn't yet.
+

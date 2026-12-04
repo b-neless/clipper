@@ -45,3 +45,6 @@ Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/
 7. Close the window; the tray icon still saves clips. Open Waver again from the Start menu: the old copy closes and a new one opens.
 8. Performance page: encoder speed ≥ 1.00× at your settings.
 9. After the next push, check *Settings → Updates* finds and installs the new build and Waver comes back on its own.
+
+## On-preview editing
+`python tests/gizmo_test.py` drives the editor with the mouse: drag, snap, corner scale, rotate (with snapping), double-click typing, × delete, undo, Q/W delete left/right, markers and mirror. It then exports a white, scaled, rotated text and checks its centre, angle and size match the preview, and that a mirrored part exports mirrored.

@@ -31,7 +31,7 @@ for pkg in ("clr_loader", "pythonnet", "pyaudiowpatch"):
 
 hiddenimports = (collect_submodules("app")
                  + ["webview.platforms.winforms", "webview.platforms.edgechromium", "clr", "clr_loader",
-                    "pystray._win32", "pyaudiowpatch", "psutil", "PIL.Image", "PIL.ImageDraw"])
+                    "pystray._win32", "pyaudiowpatch", "psutil", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont"])
 
 a = Analysis(
     [str(ROOT / "packaging" / "entry.py")],

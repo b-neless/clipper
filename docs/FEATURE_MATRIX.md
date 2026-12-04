@@ -58,6 +58,9 @@ How each feature was checked:
 | Speed per part (0.25×–4×), pitch kept | Auto (duration matches) |
 | Per-track volume, mute track, mute ranges by dragging | Auto |
 | Text (4 fonts, colour, box, position, size, timing) | Auto (frame checked) |
+| Text and images on the preview: select, move with centre snapping, corner scale, rotate handle with snapping, × delete, double-click to type, align buttons, numeric X/Y/scale/rotate | Auto (tests/gizmo_test.py drives it with the mouse; export matches preview: centre within 0.5% of the frame, angle within 0.1°, size within 1%) |
+| Delete left / right of the playhead (Q / W), markers (N, [ ]) | Auto (tests/gizmo_test.py) |
+| Mirror / upside down per part (preview, transitions, export) | Auto (export frame matches the mirrored source; transition preview checked by eye) |
 | Image/GIF/sticker overlays (drag to place, size, timing) | Auto (frame checked) |
 | Sound effects (12 built-in, import your own) | Auto |
 | Looks (8 presets + brightness/contrast/saturation), fades | Auto (frame checked) |

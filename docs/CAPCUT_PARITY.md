@@ -9,6 +9,7 @@ no CapCut code, assets, effect files or branding.
   go-ahead; until then, nothing here claims a frame-level match.
 - **Sources so far:** the owner's screenshots of CapCut for Windows (installer, timeline toolbar, Effects, Transitions
   and Animation panels, captured December 2026, version not shown) and the owner's written brief.
+- What was seen in CapCut 9.9 on the owner's PC on 2026-12-04 is in [CAPCUT_INSPECTION_NOTES](CAPCUT_INSPECTION_NOTES.md).
 - Reference names below are **names seen in a screenshot only**. Their behaviour, durations and settings are *not
   inspected*; a "possible Waver match" is a guess from the name and thumbnail, to be confirmed or replaced after
   inspection.
@@ -55,17 +56,18 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 | Audio crossfade under transitions | Done in export; the preview hard-cuts the sound at the middle |
 | Undo / redo buttons and Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z | Done (buttons sit above the timeline); history panel not built |
 | Split at playhead, delete selected | Done |
-| Delete left / right, ripple delete, duplicate | Not started |
-| Markers (add, name, colour, jump) | Gameplay bookmarks show on the ruler; editing markers not started |
+| Delete left / right (Q / W) | Done. Ripple delete is how Waver always works (cut parts close up). Duplicate: not started |
+| Markers (add, name, colour, jump) | Added with N in rotating colours, jump with [ and ]; renaming and recolouring not built |
 | Ratio menu under the player (Original, Custom, 16:9, 4:3, 2.35:1, 2:1, 1.85:1, 9:16, 3:4, 5.8-inch, 1:1) | Done, plus 4:5, 5:4, 3:2, 2:3, 21:9, 32:9, 2.39:1, 2.40:1, recent shapes, and fill or fit (blur/colour). CapCut letterboxes with black by default |
 | 5.8-inch size | CapCut 9.9 shows no pixel size for it (Resolution "Adapted"). Measured in its full-screen player at 1920×1080: a 499 × 1080 px canvas, 0.462 wide per 1 tall (±0.002). Waver uses 1125:2436, the 5.8-inch iPhone X screen (0.4618), which matches within that measurement; 9:19.5 (0.4615) would too |
 | Crop tool (freeform, ratios, handles, rotate) | Not started; only the frame-shape crop exists |
-| Reverse, freeze frame, mirror, flip, rotate | Not started |
+| Mirror, upside down | Done per part. Reverse, freeze frame and 90° rotation: not started |
 | Main track magnet, auto snapping, linkage, preview axis | Not started |
 | Voiceover recording | Not started |
 | Animation In / Out / Combo / Loop, keyframes and graphs | Not started |
 | Effects, filters beyond 8 looks, adjustments workspace | Not started |
-| Text styles, text animation, automatic captions | Plain text overlays only; captions not started |
+| Text on the preview: drag, corner scale, rotate handle, × delete, double-click to type, centre snapping | Done, matching what CapCut 9.9 does (seen on the owner's PC) |
+| Text styles, text animation, automatic captions | Fonts, colour and box only; animation and captions not started |
 | One-screen branded installer with feature carousel | Not started (the current installer is Inno Setup's wizard) |
 
 ## Order of work

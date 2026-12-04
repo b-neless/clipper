@@ -1173,16 +1173,16 @@ def _read_frames(proc, w, h, n):
 
 
 def render_clip(ff_path, src, item, a_start, a_speed, b_start, b_speed, fps, geometry, w, h, out, encoder_args,
-                progress=None, cancelled=lambda: False):
+                progress=None, cancelled=lambda: False, flips=("", "")):
     """Render one transition to `out`: decode its two windows, run the formula on every frame, encode losslessly."""
     n = item["frames"]
 
-    def decoder(start, speed):
-        vf = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={fps}" + (f",{geometry.replace('@', 'g')}" if geometry else "") + f",scale={w}:{h},format=yuv444p"
+    def decoder(start, speed, flip):
+        vf = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={fps}" + (f",{flip}" if flip else "") + (f",{geometry.replace('@', 'g')}" if geometry else "") + f",scale={w}:{h},format=yuv444p"
         return subprocess.Popen([ff_path, "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, start):.4f}", "-i", str(src),
                                  "-an", "-sn", "-vf", vf, "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "yuv444p", "-"],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_no_window())
-    da, db = decoder(a_start, a_speed), decoder(b_start, b_speed)
+    da, db = decoder(a_start, a_speed, flips[0]), decoder(b_start, b_speed, flips[1])
     fa, fb = [], []
     ta = threading.Thread(target=lambda: fa.extend(_read_frames(da, w, h, n)))
     tb = threading.Thread(target=lambda: fb.extend(_read_frames(db, w, h, n)))

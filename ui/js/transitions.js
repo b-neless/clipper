@@ -130,7 +130,10 @@ TR.reset = () => {
   TR.hide();
 };
 TR.hide = () => { if (TR.canvas) TR.canvas.hidden = true; };
-TR.draw = (id, params, A, B, prog) => {
+/* A part shown mirrored or upside down: sample its texture backwards (a negative width or height in the crop). */
+const flipCrop = (c, fl) => { c = [...c]; if (fl?.includes("h")) { c[0] = 1 - c[0]; c[2] = -c[2]; } if (fl?.includes("v")) { c[1] = 1 - c[1]; c[3] = -c[3]; } return c; };
+TR.draw = (it, params, A, B, prog) => {
+  const id = it.tr.id;
   const c = trCanvas();
   if (!TR.G || !video.videoWidth) return false;
   const r = frameRect(), vw = video.clientWidth || 1, vh = video.clientHeight || 1;
@@ -144,7 +147,7 @@ TR.draw = (id, params, A, B, prog) => {
   if (c.height !== H) c.height = H;
   if (fit) { A = trCompose(0, A, W, H); B = trCompose(1, B, W, H); }
   let ok = false;
-  try { ok = glDraw(TR.G, id, params, A, B, prog, res, crop, crop, W, H); } catch (e) { console.warn(e); }
+  try { ok = glDraw(TR.G, id, params, A, B, prog, res, flipCrop(crop, it.s0?.flip), flipCrop(crop, it.s1?.flip), W, H); } catch (e) { console.warn(e); }
   c.hidden = !ok;
   return ok;
 };
@@ -187,7 +190,7 @@ TR.redraw = () => {
   const w = TR.stillState;
   if (!w || TR.active || TR.ending || Ed.playing || !TR.vB) return;
   if (video.readyState < 2 || TR.vB.readyState < 2) return;
-  TR.draw(w.it.tr.id, TR.params(w.it.tr), w.mainIsA ? video : TR.vB, w.mainIsA ? TR.vB : video, w.prog);
+  TR.draw(w.it, TR.params(w.it.tr), w.mainIsA ? video : TR.vB, w.mainIsA ? TR.vB : video, w.prog);
 };
 video.addEventListener("seeked", () => { if (!Ed.playing) TR.redraw(); });
 
@@ -233,7 +236,7 @@ TR.tick = (tMain, rate) => {
   if (Math.abs(video.playbackRate - rm) > 0.001) video.playbackRate = rm;
   if (Math.abs(vB.playbackRate - rb) > 0.001) vB.playbackRate = rb;
   if (vB.paused) vB.play().catch(() => {});
-  if (video.readyState >= 2 && vB.readyState >= 2) TR.draw(it.tr.id, TR.params(it.tr), mainIsA ? video : vB, mainIsA ? vB : video, Math.max(0, prog));
+  if (video.readyState >= 2 && vB.readyState >= 2) TR.draw(it, TR.params(it.tr), mainIsA ? video : vB, mainIsA ? vB : video, Math.max(0, prog));
   return logical;
 };
 TR.finish = () => {
@@ -252,7 +255,7 @@ TR.finish = () => {
 };
 TR.endingTick = () => {
   const { it } = TR.ending, vB = TR.vB;
-  if (video.readyState >= 2 && vB.readyState >= 2) TR.draw(it.tr.id, TR.params(it.tr), video, vB, 1);
+  if (video.readyState >= 2 && vB.readyState >= 2) TR.draw(it, TR.params(it.tr), video, vB, 1);
   return vB.currentTime;
 };
 /* Pausing mid-transition: settle on the playhead's clip time. */

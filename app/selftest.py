@@ -31,6 +31,22 @@ def _check(results, name, ok, detail="", fix=""):
     return ok
 
 
+def _text_check(results):
+    """Draw a rotated text the way exports draw moved, scaled or rotated text."""
+    try:
+        import tempfile
+        from . import editor, textrender
+        if not textrender.available():
+            return _check(results, "Text drawing", False, "Pillow is missing: moved or rotated text exports without rotation", "Repair Waver")
+        font = next((f for f in editor.FONTS["bold"] if Path(f).exists()), None)
+        with tempfile.TemporaryDirectory() as d:
+            size = textrender.render({"text": "GG", "size": 8, "scale": 1, "rot": 30}, 1920, 1080, font, Path(d) / "t.png")
+        ok = bool(size) and size[0] > 40 and size[1] > 40
+        return _check(results, "Text drawing", ok, f"rotated text {size[0]}x{size[1]} with {Path(font).name if font else 'the default font'}", "Repair Waver")
+    except Exception as e:
+        return _check(results, "Text drawing", False, e, "Repair Waver")
+
+
 def _transition_check(results):
     """Render one frame of the Waver wave transition, the way exports do."""
     try:
@@ -62,6 +78,7 @@ def checks(ff=None, encode=True):
                 _check(results, label, True, f"{mod} isn't installed in this developer copy (optional)")
     ui = RES_DIR / "ui"
     _transition_check(results)
+    _text_check(results)
     _check(results, "Interface files", (ui / "index.html").exists() and (ui / "js" / "editor.js").exists(), ui, "Repair Waver")
     try:
         probe = data_dir() / ".write-test"

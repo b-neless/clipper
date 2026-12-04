@@ -57,7 +57,7 @@ async function openEditor(id) {
   Ed.pieces = [{ a: 0, b: a.duration, off: false, speed: 1 }];
   Ed.inT = 0; Ed.outT = a.duration;
   Ed.tracks = a.tracks.map((t, i) => ({ index: t.index, name: t.name, file: t.file, peaks: t.peaks, color: trackColor(t.name, i), volume: 1, muted: false, mutes: [] }));
-  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
+  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.marks = []; Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
   Ed.saveAs = `${a.title} edit`;
   if (a.project?.snap) { try { Ed.restore(a.project.snap); } catch { /* fresh edit */ } }
   $("#t-zoom").value = 1;
@@ -99,11 +99,11 @@ Ed.close = function () {
   if (Ed.ctx) { Ed.ctx.close().catch(() => {}); Ed.ctx = null; }
   video.removeAttribute("src"); video.load();
 };
-Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.outT, texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, exp: Ed.exp,
+Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.outT, texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, exp: Ed.exp, marks: Ed.marks,
   tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })) });
 Ed.restore = (snap) => {
   const s = JSON.parse(snap);
-  Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || [];
+  Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || []; Ed.marks = s.marks || [];
   Ed.exp = { ...defaultExport(), ...s.exp, color: { ...defaultExport().color, ...(s.exp?.color || {}) } };
   if (LEGACY_ASPECT[Ed.exp.aspect]) Ed.exp.aspect = LEGACY_ASPECT[Ed.exp.aspect];
   (s.tracks || []).forEach((st) => { const t = Ed.tracks.find((x) => x.index === st.index); if (t) Object.assign(t, st); });
@@ -140,8 +140,8 @@ function keptSegs() {
     const a = Math.max(p.a, Ed.inT), b = Math.min(p.b, Ed.outT);
     if (b - a > 0.04) {
       const last = out[out.length - 1];
-      if (last && !last.tr && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1)) { last.b = b; last.p = i; last.tr = p.tr || null; }
-      else out.push({ a, b, speed: p.speed || 1, p: i, tr: p.tr || null });
+      if (last && !last.tr && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1) && last.flip === (p.flip || "")) { last.b = b; last.p = i; last.tr = p.tr || null; }
+      else out.push({ a, b, speed: p.speed || 1, p: i, tr: p.tr || null, flip: p.flip || "" });
     }
   });
   return out;
@@ -233,6 +233,8 @@ function drawPlayhead(t) {
   const ph = $("#tl-playhead");
   if (ph) ph.style.left = xOf(t) + "px";
   $("#ed-veil").hidden = !!segAt(t) || !Ed.a;
+  const fl = segAt(t)?.flip || "", tf = fl ? `scale(${fl.includes("h") ? -1 : 1}, ${fl.includes("v") ? -1 : 1})` : "";
+  if (video.style.transform !== tf) { video.style.transform = tf; const bg = $("#ed-bg"); if (bg) bg.style.transform = tf; }
   renderTextLayer(t); renderOverlayLayer(t);
   if (!Ed.playing) TR.still(t);
   if (Ed.playing) { const sc = $("#tl-scroll"), x = xOf(t); if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
@@ -294,6 +296,7 @@ function applyPreviewZoom() {
   $("#ed-screen").classList.toggle("zoomed", Ed.pz > 1);
   badge.hidden = !off;
   badge.textContent = `${Math.round(Ed.pz * 100)}%`;
+  renderGizmo();
 }
 function clampPan() {
   const box = $("#ed-box"), wrap = $("#ed-screen"), z = Ed.pz;
@@ -381,40 +384,6 @@ $("#ed-crop").addEventListener("mousedown", (e) => {
   const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); edit(null, { before }); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 });
-function renderTextLayer(t) {
-  const layer = $("#ed-text-layer");
-  if (!Ed.active || !Ed.a) return put(layer);
-  const r = frameRect();
-  Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
-  put(layer, Ed.texts.filter((x) => t >= x.start && t < x.end && x.text.trim()).map((x) => {
-    let size = Math.min(r.w, r.h) * x.size / 100;
-    const longest = Math.max(...x.text.split("\n").map((l) => l.length), 1);
-    size = Math.min(size, (0.92 * r.w) / (0.58 * longest));
-    const pos = x.pos === "top" ? { top: "7%" } : x.pos === "center" ? { top: "50%", transform: "translateY(-50%)" } : { bottom: "12%" };
-    return h("div", { class: x.background ? "boxed" : "", style: { ...pos, fontSize: size + "px", fontFamily: FONT_CSS[x.font] || FONT_CSS.bold, color: x.color || "#fff", webkitTextStroke: `${Math.max(2, size / 14)}px rgba(0,0,0,.85)`, paintOrder: "stroke fill" } }, h("span", {}, x.text));
-  }));
-}
-function renderOverlayLayer(t) {
-  const layer = $("#ed-ov-layer");
-  if (!Ed.active || !Ed.a) return put(layer);
-  const r = frameRect();
-  Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
-  const vis = Ed.overlays.filter((o) => t >= o.start && t < o.end);
-  if (layer.dataset.k === vis.map((o) => `${o.id}${o.x}${o.y}${o.w}${r.w}${Ed.sel?.id === o.id}`).join()) return;
-  layer.dataset.k = vis.map((o) => `${o.id}${o.x}${o.y}${o.w}${r.w}${Ed.sel?.id === o.id}`).join();
-  put(layer, vis.map((o) => {
-    const img = h("img", { src: `${BASE}asset/${o.asset}`, alt: "", draggable: "false", class: Ed.sel?.id === o.id ? "sel" : "", style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px" } });
-    img.addEventListener("mousedown", (e) => {
-      e.preventDefault(); Ed.sel = { type: "img", id: o.id }; renderTL(); renderInspector("part");
-      const before = Ed.snapshot(), sx = e.clientX, sy = e.clientY, ox = o.x, oy = o.y;
-      const move = (ev) => { o.x = clamp(ox + (ev.clientX - sx) / Ed.pz / r.w, 0, 1); o.y = clamp(oy + (ev.clientY - sy) / Ed.pz / r.h, 0, 1); img.style.left = o.x * 100 + "%"; img.style.top = o.y * 100 + "%"; };
-      const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); edit(null, { before }); };
-      addEventListener("mousemove", move); addEventListener("mouseup", up);
-    });
-    return img;
-  }));
-}
-
 /* ---------------------------------------------------------------- timeline */
 const xOf = (t) => (t / Ed.D) * Ed.W;
 const tOf = (x) => clamp((x / Ed.W) * Ed.D, 0, Ed.D);
@@ -464,7 +433,8 @@ function drawRuler() {
     ticks.push(h("div", { class: "tick" + (major ? " major" : ""), style: { left: xOf(t) + "px" } }, major ? h("span", {}, step < 1 ? fmt(t) : fmtDur(t)) : null));
   }
   const markers = (Ed.a.markers || []).map((m) => h("div", { class: "marker", style: { left: xOf(m.t) + "px" }, "data-tip": `${m.label} at ${fmt(m.t, 0)}`, "data-marker": m.t }));
-  put($("#tl-ruler"), ticks, markers);
+  const mine = (Ed.marks || []).map((m) => h("div", { class: "marker mine", style: { left: xOf(m.t) + "px", "--mk": m.color || "#38bdf8" }, "data-tip": `${m.label || "Marker"} at ${fmt(m.t)}`, "data-marker": m.t }));
+  put($("#tl-ruler"), ticks, markers, mine);
 }
 function drawWave(canvas, t) {
   const dpr = devicePixelRatio || 1;
@@ -609,6 +579,40 @@ function splitAt(t) {
   if (i < 0) return toast("Can't split here", "Move the playhead inside a part, away from its edges.", { kind: "error", ms: 3000 });
   edit(() => { const p = Ed.pieces[i]; Ed.pieces.splice(i, 1, { ...p, b: t, tr: null }, { ...p, a: t }); Ed.sel = { type: "piece", i: i + 1 }; });
 }
+/* Delete everything in the part under the playhead before it (left) or after it (right); the rest closes up. */
+function deleteSide(side) {
+  const t = video.currentTime, i = Ed.pieces.findIndex((p) => !p.off && t > p.a + 0.04 && t < p.b - 0.04);
+  if (i < 0) return toast(`Can't delete ${side} here`, "Move the playhead inside a part that isn't cut.", { kind: "error", ms: 3000 });
+  edit(() => {
+    const p = Ed.pieces[i];
+    // the transition at the part's end stays with whichever side is kept
+    Ed.pieces.splice(i, 1, { ...p, b: t, tr: side === "right" ? p.tr || null : null, off: side === "left" }, { ...p, a: t, tr: side === "left" ? p.tr || null : null, off: side === "right" });
+    Ed.sel = { type: "piece", i: side === "left" ? i + 1 : i };
+  });
+  if (side === "left") seek(t);
+}
+/* Your own markers on the ruler (game bookmarks are separate). */
+const MARK_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#4ade80", "#a78bfa"];
+function addMarker() {
+  const t = +video.currentTime.toFixed(3);
+  if ((Ed.marks || []).some((m) => Math.abs(m.t - t) < 0.05)) return toast("There's already a marker here", null, { kind: "info", ms: 1500 });
+  edit(() => { Ed.marks = [...(Ed.marks || []), { id: "m" + Date.now().toString(36), t, label: `Marker ${(Ed.marks || []).length + 1}`, color: MARK_COLORS[(Ed.marks || []).length % MARK_COLORS.length] }].sort((a, b) => a.t - b.t); });
+  drawRuler();
+}
+function jumpMarker(dir) {
+  const t = video.currentTime, list = [...(Ed.marks || []).map((m) => m.t), ...(Ed.a.markers || []).map((m) => m.t)].sort((a, b) => a - b);
+  const next = dir > 0 ? list.find((x) => x > t + 0.02) : [...list].reverse().find((x) => x < t - 0.02);
+  if (next != null) seek(next);
+}
+/* Mirror ('h') or turn upside down ('v') the selected parts. */
+function toggleFlip(axis) {
+  const parts = selection().filter((x) => x.type === "piece");
+  if (!parts.length) { const i = Ed.pieces.findIndex((p) => video.currentTime >= p.a && video.currentTime < p.b); if (i >= 0) parts.push({ type: "piece", i }); }
+  if (!parts.length) return;
+  edit(() => parts.forEach(({ i }) => { const p = Ed.pieces[i], f = p.flip || ""; p.flip = (f.includes(axis) ? f.replace(axis, "") : f + axis).split("").sort().join(""); if (!p.flip) delete p.flip; }));
+  drawPlayhead(video.currentTime);
+  if (Ed.tab === "part") renderInspector();
+}
 /* Selection: Ed.sel is the item the inspector shows; Shift/Ctrl-click adds more to Ed.multi. */
 const selKey = (s) => (s.type === "piece" ? `piece:${s.i}` : s.type === "mute" ? `mute:${s.t}:${s.i}` : `${s.type}:${s.id}`);
 function selection() { return [Ed.sel, ...(Ed.multi || [])].filter(Boolean); }
@@ -657,7 +661,7 @@ function deleteSel() {
 }
 function addText() {
   const t = video.currentTime, id = uid();
-  edit(() => { Ed.texts.push({ id, text: "Nice shot", start: t, end: Math.min(Ed.D, t + 3), pos: "bottom", size: 8, font: "impact", color: "#ffffff", background: false }); Ed.sel = { type: "text", id }; });
+  edit(() => { Ed.texts.push({ id, text: "Nice shot", start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: TEXT_SLOTS.bottom, scale: 1, rot: 0, size: 8, font: "impact", color: "#ffffff", background: false }); Ed.sel = { type: "text", id }; });
   renderInspector("text");
   setTimeout(() => $("#insp textarea")?.select(), 0);
 }
@@ -686,6 +690,11 @@ $("#t-delete").onclick = deleteSel;
 $("#t-in").onclick = () => edit(() => { Ed.inT = clamp(video.currentTime, 0, Ed.outT - 0.2); });
 $("#t-out").onclick = () => edit(() => { Ed.outT = clamp(video.currentTime, Ed.inT + 0.2, Ed.D); });
 $("#t-text").onclick = addText;
+$("#t-dl").onclick = () => deleteSide("left");
+$("#t-dr").onclick = () => deleteSide("right");
+$("#t-mark").onclick = addMarker;
+$("#t-mirror").onclick = () => toggleFlip("h");
+$("#t-flip").onclick = () => toggleFlip("v");
 $("#t-media").onclick = () => renderInspector("media");
 $("#t-mute").onclick = muteRangeAtPlayhead;
 $("#t-undo").onclick = undo;
@@ -793,11 +802,13 @@ function renderInspector(tab) {
       const p = Ed.pieces[s.i];
       parts = [h("b", {}, `Part ${s.i + 1}: ${fmt(p.a)} to ${fmt(p.b)}`), field("Speed", seg(p, "speed", SPEEDS.map((v) => [v, `${v}×`]))),
         h("div", { class: "hint" }, (p.speed || 1) < 1 ? "Slow motion. The sound keeps its pitch." : (p.speed || 1) > 1 ? "Sped up. The sound keeps its pitch." : "Pick a speed for just this part. Split first (S) to slow down a single moment."),
+        field("Mirror and flip", h("div", { class: "seg" }, h("button", { class: (p.flip || "").includes("h") ? "on" : "", onclick: () => toggleFlip("h") }, "Mirror"),
+          h("button", { class: (p.flip || "").includes("v") ? "on" : "", onclick: () => toggleFlip("v") }, "Upside down"))),
         h("button", { class: "btn", onclick: deleteSel }, p.off ? "Restore this part" : "Cut this part")];
     } else if (s?.type === "img") {
       const o = Ed.overlays.find((x) => x.id === s.id);
-      parts = o ? [h("b", {}, assetName(o.asset)), slider(o, "w", 0.05, 1, 0.01, "Size", (v) => `${Math.round(v * 100)}%`),
-        h("div", { class: "hint" }, "Drag it on the video to move it. Drag its block on the timeline to change when it shows."),
+      parts = o ? [h("b", {}, assetName(o.asset)), ...transformFields("img", o, field),
+        h("div", { class: "hint" }, "On the video: drag to move, drag a corner to resize, drag the round handle to rotate. Drag its block on the timeline to change when it shows."),
         h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => edit(() => { o.start = video.currentTime; o.end = Math.max(o.end, o.start + 0.2); }) }, "Start at playhead"), h("button", { class: "btn small", onclick: () => edit(() => { o.end = Math.max(video.currentTime, o.start + 0.2); }) }, "End at playhead")),
         h("button", { class: "btn danger", onclick: deleteSel }, "Remove")] : [];
     } else if (s?.type === "sfx") {
@@ -826,13 +837,16 @@ function renderInspector(tab) {
       let before = null;
       parts.push(field("Text", h("textarea", { value: sel.text, "aria-label": "Text", onfocus: () => (before = Ed.snapshot()), oninput: (ev) => { sel.text = ev.target.value; renderTL(); renderTextLayer(video.currentTime); const b = $(`[data-text="${sel.id}"] b`); if (b) b.textContent = sel.text || "Text"; }, onchange: () => edit(null, { before }) })),
         slider(sel, "size", 3, 20, 0.5, "Size", (v) => `${v}`),
-        field("Position", seg(sel, "pos", [["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]])),
+        field("Place", h("div", { class: "seg" }, [["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]].map(([k, l]) => h("button", {
+          class: sel.x != null ? (Math.abs(sel.x - 0.5) < 0.001 && Math.abs(sel.y - TEXT_SLOTS[k]) < 0.001 ? "on" : "") : (sel.pos || "bottom") === k ? "on" : "",
+          onclick: () => { edit(() => { makeFree(sel); sel.x = 0.5; sel.y = TEXT_SLOTS[k]; sel.pos = k; }); renderTextLayer(video.currentTime); renderInspector(); } }, l)))),
+        transformFields("text", sel, field),
         field("Font", seg(sel, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]])),
         field("Colour", h("div", { class: "swatches" }, ["#ffffff", "#fbbf24", "#ff5a6e", "#67e8f9", "#34d399", "#c084fc"].map((c) => h("button", { class: sel.color === c ? "on" : "", style: { "--c": c }, "aria-label": c, onclick: () => { edit(() => (sel.color = c)); renderInspector(); } })))),
         field("Background box", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: sel.background, onchange: (ev) => edit(() => (sel.background = ev.target.checked)) }), h("span"))),
         h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(video.currentTime, sel.end - 0.2); }); renderInspector(); } }, `Start ${fmt(sel.start)}`),
           h("button", { class: "btn small", onclick: () => { edit(() => { sel.end = Math.max(video.currentTime, sel.start + 0.2); }); renderInspector(); } }, `End ${fmt(sel.end)}`)),
-        h("div", { class: "hint" }, "Click Start or End to set it to the playhead, or drag the yellow block."),
+        h("div", { class: "hint" }, "On the video: drag to move, drag a corner to resize, drag the round handle to rotate, double-click to type. Click Start or End to set it to the playhead."),
         h("button", { class: "btn danger", onclick: () => { Ed.sel = { type: "text", id: sel.id }; deleteSel(); renderInspector(); } }, "Delete text"));
     }
   } else if (Ed.tab === "look") {
@@ -892,7 +906,7 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"],
+  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"],
   ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
@@ -900,7 +914,7 @@ function showShortcuts() {
 }
 $("#t-keys").onclick = showShortcuts;
 addEventListener("keydown", (e) => {
-  if (S.page !== "editor" || e.target.closest("input, textarea, select") || $("#layer").children.length) return;
+  if (S.page !== "editor" || e.target.closest("input, textarea, select") || e.target.isContentEditable || $("#layer").children.length) return;
   if (!Ed.a || Ed.loading) { if (e.key === " ") { e.preventDefault(); Ed.wantPlay = !Ed.wantPlay; } return; }
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (e.key === "?") { e.preventDefault(); showShortcuts(); return; }
@@ -916,7 +930,12 @@ addEventListener("keydown", (e) => {
   }
   else if (ctrl && k === "a") { e.preventDefault(); selectAll(); }
   else if (ctrl) return;
-  else if (k === "s") splitAt(video.currentTime);
+  else if (k === "s" || (k === "b" && !e.shiftKey)) splitAt(video.currentTime);
+  else if (k === "q") deleteSide("left");
+  else if (k === "w") deleteSide("right");
+  else if (k === "n") addMarker();
+  else if (k === "[") jumpMarker(-1);
+  else if (k === "]") jumpMarker(1);
   else if (k === "delete" || k === "backspace") deleteSel();
   else if (k === "i") $("#t-in").click();
   else if (k === "o") $("#t-out").click();

@@ -1,0 +1,201 @@
+"""On-preview text and image handling, and preview-vs-export placement of text.
+
+Drives the real editor with the mouse in preview mode: drag text (with centre snapping), scale from a corner, rotate
+from the handle, double-click to type, delete with the ×, undo. Then compares where a white, scaled, rotated text sits
+in the preview with where the export draws it (centre, angle and size of its pixels).
+Needs Playwright and Chrome (WAVER_CHROME). Run from the repo root: python tests/gizmo_test.py"""
+import json, os, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+CHROME = os.environ.get("WAVER_CHROME", "/usr/bin/google-chrome")
+SHOTS = ROOT / "tests" / "shots"; SHOTS.mkdir(exist_ok=True)
+tmp = Path(tempfile.mkdtemp()); (tmp / "Waver").mkdir()
+(tmp / "Waver" / "settings.json").write_text(json.dumps({"clips_dir": str(tmp / "clips"), "clip_seconds": 10, "fps": 30, "screens": [0],
+                                                          "ui": {"onboarded": True}, "settings_version": 4}))
+env = dict(os.environ, XDG_CONFIG_HOME=str(tmp), CLIPPER_NO_BROWSER="1")
+app = subprocess.Popen([sys.executable, str(ROOT / "clipper.py"), "--app"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+inst = tmp / "Waver" / "instance.json"
+for _ in range(150):
+    time.sleep(0.2)
+    if inst.exists():
+        break
+url = json.loads(inst.read_text())["url"]
+fails, errors = [], []
+
+
+def api(name, **k):
+    req = urllib.request.Request(url + "api/" + name, data=json.dumps(k).encode(), method="POST", headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(req, timeout=60).read())["result"]
+
+
+def check(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name, detail)
+    if not ok:
+        fails.append(name)
+
+
+def green_stats(img):
+    """Centre (fractions), principal-axis angle (degrees, clockwise) and sqrt(area fraction) of the white text pixels."""
+    a = np.asarray(img.convert("RGB")).astype(int)
+    m = (a.min(axis=2) > 225)
+    ys, xs = np.nonzero(m)
+    if len(xs) < 50:
+        return None
+    H, W = m.shape
+    cx, cy = xs.mean(), ys.mean()
+    cov = np.cov(np.vstack([xs - cx, ys - cy]))
+    vals, vecs = np.linalg.eigh(cov)
+    vx, vy = vecs[:, np.argmax(vals)]
+    ang = np.degrees(np.arctan2(vy, vx))
+    ang = (ang + 90) % 180 - 90
+    return cx / W, cy / H, ang, (len(xs) / (W * H)) ** 0.5
+
+
+time.sleep(13); api("clip_now")
+for _ in range(120):
+    time.sleep(0.5)
+    items = [e for e in api("library")["items"] if e["kind"] == "clip"]
+    if items:
+        break
+clip = items[0]
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(executable_path=CHROME, args=["--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        pg = b.new_page(viewport={"width": 1440, "height": 900})
+        pg.on("console", lambda m: errors.append(f"{m.type}: {m.text}") if m.type == "error" else None)
+        pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+        pg.goto(url); pg.wait_for_timeout(1500)
+        pg.evaluate(f"setTimeout(() => openEditor('{clip['id']}'), 0)")
+        pg.wait_for_function("Ed.a && !Ed.loading", timeout=60000); pg.wait_for_timeout(800)
+        pg.evaluate("seek(2); addText()"); pg.wait_for_timeout(500)
+        tid = pg.evaluate("Ed.sel.id")
+        T = f"Ed.texts.find(x => x.id === '{tid}')"
+        check("new text is free-positioned", pg.evaluate(f"{T}.x === 0.5 && {T}.y === TEXT_SLOTS.bottom"))
+        check("selection box shows", pg.evaluate("!$('#gz-box').hidden"))
+        pg.screenshot(path=str(SHOTS / "gizmo_selected.png"))
+
+        def el_box(sel):
+            return pg.query_selector(sel).bounding_box()
+
+        def centre(sel):
+            bb = el_box(sel); return bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2
+
+        frame = el_box("#ed-gizmo")
+        # move: drag the text up and left by a known amount
+        x0, y0 = centre(f'#ed-text-layer [data-id="{tid}"]')
+        pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x0 - 60, y0 - 90, steps=8); pg.mouse.up(); pg.wait_for_timeout(200)
+        t = pg.evaluate(T)
+        check("drag moves the text", abs(t["x"] - (0.5 - 60 / frame["width"])) < 0.01 and abs(t["y"] - (0.86 - 90 / frame["height"])) < 0.01, f"{t['x']:.3f},{t['y']:.3f}")
+        # snapping: drag back close to the centre lines
+        x0, y0 = centre(f'#ed-text-layer [data-id="{tid}"]')
+        tx, ty = frame["x"] + frame["width"] * 0.5 + 4, frame["y"] + frame["height"] * 0.5 - 3
+        pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(tx, ty, steps=10)
+        guides = pg.evaluate("[!$('#gz-gv').hidden, !$('#gz-gh').hidden]")
+        pg.screenshot(path=str(SHOTS / "gizmo_snap.png"))
+        pg.mouse.up(); pg.wait_for_timeout(200)
+        t = pg.evaluate(T)
+        check("snaps to the centre lines with guides", t["x"] == 0.5 and t["y"] == 0.5 and guides == [True, True], f"{t['x']},{t['y']} guides {guides}")
+        # scale from the bottom-right corner
+        se = centre("#gz-box .gz-h.se"); cx, cy = frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
+        pg.mouse.move(*se); pg.mouse.down(); pg.mouse.move(cx + (se[0] - cx) * 1.5, cy + (se[1] - cy) * 1.5, steps=8); pg.mouse.up(); pg.wait_for_timeout(200)
+        t = pg.evaluate(T)
+        check("corner drag scales about the middle", abs(t["scale"] - 1.5) < 0.05 and t["x"] == 0.5, f"scale {t['scale']}")
+        # rotate: drag the handle a quarter turn clockwise around the centre, nudged 2° off to test the snap
+        rh = centre("#gz-box .gz-rot"); r = ((rh[0] - cx) ** 2 + (rh[1] - cy) ** 2) ** 0.5
+        import math
+        a0 = math.atan2(rh[1] - cy, rh[0] - cx)
+        pg.mouse.move(*rh); pg.mouse.down()
+        for k in range(1, 13):
+            a = a0 + math.radians(92) * k / 12
+            pg.mouse.move(cx + r * math.cos(a), cy + r * math.sin(a))
+        badge = pg.evaluate("$('#gz-badge').hidden ? '' : $('#gz-badge').textContent")
+        pg.mouse.up(); pg.wait_for_timeout(200)
+        t = pg.evaluate(T)
+        check("rotate handle turns it and snaps to 90°", t["rot"] == 90, f"rot {t['rot']} badge {badge!r}")
+        pg.mouse.move(*centre("#gz-box .gz-rot")); pg.mouse.down()
+        a1 = math.atan2(centre("#gz-box .gz-rot")[1] - cy, centre("#gz-box .gz-rot")[0] - cx)
+        for k in range(1, 9):
+            a = a1 - math.radians(60) * k / 8
+            pg.mouse.move(cx + r * math.cos(a), cy + r * math.sin(a))
+        pg.mouse.up(); pg.wait_for_timeout(200)
+        t = pg.evaluate(T)
+        check("free rotation between snaps", abs(t["rot"] - 30) < 1.5, f"rot {t['rot']}")
+        pg.screenshot(path=str(SHOTS / "gizmo_rotated.png"))
+        # double-click to type
+        pg.mouse.dblclick(cx, cy); pg.wait_for_timeout(300)
+        check("double-click starts typing on the video", pg.evaluate("!!Ed.textEditing && document.activeElement.isContentEditable"))
+        pg.keyboard.type("WAVE 42"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+        t = pg.evaluate(T)
+        check("typed text replaces it", t["text"] == "WAVE 42", repr(t["text"]))
+        check("typing didn't trigger shortcuts", pg.evaluate("Ed.pieces.length") == 1)
+        pg.keyboard.press("Control+z"); pg.wait_for_timeout(200)
+        check("undo restores the text", pg.evaluate(f"{T}.text") == "Nice shot")
+        pg.keyboard.press("Control+y"); pg.wait_for_timeout(200)
+        # delete with the × and undo
+        pg.evaluate(f"Ed.sel = {{type: 'text', id: '{tid}'}}; renderTL(); renderGizmo()"); pg.wait_for_timeout(150)
+        pg.click("#gz-box .gz-del"); pg.wait_for_timeout(200)
+        check("× deletes it", pg.evaluate(f"!{T}"))
+        pg.keyboard.press("Control+z"); pg.wait_for_timeout(300)
+        check("undo brings it back", pg.evaluate(f"!!{T}"))
+        # clicking the video away from it clears the selection
+        pg.evaluate(f"Ed.sel = {{type: 'text', id: '{tid}'}}; renderTL(); renderGizmo()")
+        pg.mouse.click(frame["x"] + 20, frame["y"] + 20); pg.wait_for_timeout(200)
+        check("clicking empty video deselects", pg.evaluate("$('#gz-box').hidden && !Ed.sel"))
+
+        # preview vs export: a white text, scaled and rotated, off-centre
+        pg.evaluate(f"""Object.assign({T}, {{ text: 'WAVE 42', color: '#ffffff', x: 0.34, y: 0.42, scale: 1.6, rot: 30, font: 'bold', background: false, start: 1, end: 4 }});
+                       Ed.sel = null; changed(); seek(2)""")
+        pg.wait_for_timeout(1200)
+        prev = SHOTS / "gizmo_preview_frame.png"
+        pg.locator("#ed-box").screenshot(path=str(prev))
+        sp = green_stats(Image.open(prev))
+        pg.evaluate("Ed.exp.resolution = 'source'; startExport()")
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        j = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+        check("export finished", j["s"] == "done", j["e"] or "")
+        exp = SHOTS / "gizmo_export_frame.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2.0", "-i", j["path"], "-frames:v", "1", str(exp)], check=True)
+        se_ = green_stats(Image.open(exp))
+        print("preview", sp, "\nexport ", se_)
+        ok = sp and se_ and abs(sp[0] - se_[0]) < 0.015 and abs(sp[1] - se_[1]) < 0.015 and abs(sp[2] - se_[2]) < 2.5 and abs(sp[3] / se_[3] - 1) < 0.12
+        check("export puts the text where the preview shows it", bool(ok))
+
+        # timeline quick buttons: delete left / right, markers, mirror
+        pg.evaluate(f"Ed.texts = []; Ed.sel = null; changed(); seek(3)"); pg.wait_for_timeout(300)
+        pg.mouse.click(5, 5); pg.keyboard.press("q"); pg.wait_for_timeout(200)
+        segs = pg.evaluate("keptSegs()")
+        check("Q deletes left of the playhead", abs(segs[0]["a"] - 3) < 0.05, json.dumps(segs)[:120])
+        pg.keyboard.press("Control+z"); pg.evaluate("seek(6)"); pg.wait_for_timeout(200)
+        pg.click("#t-dr"); pg.wait_for_timeout(200)
+        segs = pg.evaluate("keptSegs()")
+        check("Delete right button cuts after the playhead", abs(segs[-1]["b"] - 6) < 0.05 and abs(segs[0]["a"]) < 0.05, json.dumps(segs)[:120])
+        pg.keyboard.press("Control+z"); pg.evaluate("seek(2.5)"); pg.wait_for_timeout(200)
+        pg.keyboard.press("n"); pg.evaluate("seek(7)"); pg.click("#t-mark"); pg.wait_for_timeout(200)
+        check("markers added and drawn", pg.evaluate("Ed.marks.length === 2 && document.querySelectorAll('.ruler .marker.mine').length === 2"))
+        pg.evaluate("seek(5)"); pg.keyboard.press("BracketLeft"); pg.wait_for_timeout(300)
+        check("[ jumps to the previous marker", abs(pg.evaluate("video.currentTime") - 2.5) < 0.05, str(pg.evaluate("video.currentTime")))
+        pg.evaluate("seek(1)"); pg.click("#t-mirror"); pg.wait_for_timeout(300)
+        check("mirror flips the part in the preview", pg.evaluate("Ed.pieces[0].flip === 'h' && video.style.transform === 'scale(-1, 1)'"), pg.evaluate("video.style.transform"))
+        pg.locator("#ed-box").screenshot(path=str(SHOTS / "mirror_preview.png"))
+        pg.evaluate("startExport()")
+        pg.wait_for_function("Ed.job && Ed.job.state === 'running'", timeout=60000)
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        j = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+        out_f, src_f = SHOTS / "mirror_export.png", SHOTS / "mirror_source.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1.0", "-i", j["path"], "-frames:v", "1", "-vf", "scale=320:180", str(out_f)], check=True)
+        clip_path = str(tmp / "clips" / clip["path"])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1.0", "-i", clip_path, "-frames:v", "1", "-vf", "scale=320:180", str(src_f)], check=True)
+        A = np.asarray(Image.open(out_f).convert("L")).astype(float); B = np.asarray(Image.open(src_f).convert("L")).astype(float)
+        d_flip, d_same = np.abs(A - B[:, ::-1]).mean(), np.abs(A - B).mean()
+        check("export mirrors that part", d_flip < d_same / 3, f"diff mirrored {d_flip:.1f} vs as-is {d_same:.1f}")
+        b.close()
+finally:
+    app.terminate(); app.wait(15)
+print("console errors:", errors[:6])
+print("FAILED:" if fails else "ALL PASSED", fails)
+sys.exit(1 if fails else 0)
