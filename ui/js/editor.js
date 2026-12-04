@@ -566,10 +566,16 @@ function wireTimeline() {
       const starts = items.map((o) => o.start), before = Ed.snapshot();
       const lo = Math.min(...starts), hi = Math.max(...items.map((o) => o.end ?? o.start + (o.dur || 1)));
       return drag(e, (ev, dx) => {
-        const dt = clamp((dx / Ed.W) * Ed.D, -lo, Ed.D - hi);
+        let dt = clamp((dx / Ed.W) * Ed.D, -lo, Ed.D - hi), guideX = null;
+        if (!ev.altKey) {  // snap whichever group edge (leading or trailing) lands closest to a landmark
+          const sl = snapTime(lo + dt, items), sh = snapTime(hi + dt, items);
+          if (sl.x != null && (sh.x == null || Math.abs(sl.x - xOf(lo + dt)) <= Math.abs(sh.x - xOf(hi + dt)))) { dt = clamp(sl.t - lo, -lo, Ed.D - hi); guideX = xOf(lo + dt); }
+          else if (sh.x != null) { dt = clamp(sh.t - hi, -lo, Ed.D - hi); guideX = xOf(hi + dt); }
+        }
         items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; o.start = starts[k] + dt; if (o.end != null) o.end = o.start + len; });
         renderTL();
-      }, (_, moved) => { if (moved) edit(null, { before }); else seek(t); });
+        guideX == null ? hideGuide() : showGuide(guideX);
+      }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); else seek(t); });
     }
     if (blk || muteEl) Ed.multi = [];
     if (blk || muteEl) {

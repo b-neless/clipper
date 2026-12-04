@@ -81,4 +81,4 @@ If Waver is ended without closing normally (killed from Task Manager, a crash, o
 - **One video per round.** Auto-share posts the first recording source only; it doesn't send a separate file per screen/window, and it mixes the audio tracks into one so Discord plays them all.
 
 ## Timeline snapping limits
-Snapping covers dragging and trimming a single text, image, effect or sound, the in/out trims, and mute ranges. Moving several selected items at once does not snap yet, and there is no main-track magnet or ripple-close on the single video track (the parts there are cut, not free clips). Snapping is on by default; the magnet button and Alt (bypass) control it.
+Snapping covers dragging and trimming a single text, image, effect or sound, moving several selected items at once (whichever group edge lands closest snaps), the in/out trims, and mute ranges. There is no main-track magnet or ripple-close on the single video track (the parts there are cut, not free clips). Snapping is on by default; the magnet button and Alt (bypass) control it.
