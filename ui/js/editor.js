@@ -439,10 +439,31 @@ const showGuide = (x) => { const g = $("#tl-guide"); if (g) { g.style.left = x +
 const hideGuide = () => { const g = $("#tl-guide"); if (g) g.hidden = true; };
 function updateSnapBtn() { $("#t-snap")?.classList.toggle("on", !!Ed.snap); }
 
+/* ---- overlay tracks (CapCut-style): images/GIFs and text each get a stack of tracks you can drag items between, with an
+   empty "new track" lane always on top. Higher track = drawn on top (z-order honored in the preview and the export). */
+const OV_GROUPS = { text: () => Ed.texts, img: () => Ed.overlays };
+function trackCount(items) { return (items || []).reduce((m, x) => Math.max(m, (x.track | 0) + 1), 0); }
+function laneRows(group) {
+  const used = trackCount(OV_GROUPS[group]());
+  if (!used) return [{ track: 0, phantom: false }];               // empty group: a single plain track to drop onto
+  const rows = []; for (let k = used; k >= 0; k--) rows.push({ track: k, phantom: k === used });  // phantom on top
+  return rows;
+}
+function realTrackCount(group) { const r = laneRows(group).filter((x) => !x.phantom); return r.length; }
+function ovLaneEls(group, rows) {
+  const cls = group === "text" ? "lane text overlay" : "lane media overlay";
+  return rows.map((r) => h("div", { class: cls + (r.phantom ? " phantom" : ""), "data-lane": group, "data-track": r.track, style: { height: LANE[group] + "px" } },
+    r.phantom ? h("span", { class: "ph-label" }, group === "text" ? "Drag text here for a new track" : "Drag here for a new track") : null));
+}
+
 function buildHeads() {
   const head = (h_, c, name, sub) => h("div", { class: "lane-head", style: { height: h_ + "px", "--c": c } }, h("span", { class: "sw" }), h("div", { class: "info" }, h("span", { class: "nm" }, name), sub ? h("span", { class: "sub" }, sub) : null));
-  const heads = [h("div", { class: "ruler-head" }), head(LANE.video, "var(--text)", "Video", "Click a part to select it"), head(LANE.fx, "var(--t-fx, #c084fc)", "Effects"), head(LANE.text, "var(--t-text)", "Text"),
-    head(LANE.img, "var(--t-img)", "Images & GIFs"), head(LANE.sfx, "var(--t-sfx)", "Sound effects")];
+  const ovHeads = (group, label, color) => {
+    const multi = realTrackCount(group) > 1;
+    return laneRows(group).map((r) => head(LANE[group], color, r.phantom ? "" : (multi ? `${label} ${r.track + 1}` : label), r.phantom ? "New track" : null));
+  };
+  const heads = [h("div", { class: "ruler-head" }), head(LANE.video, "var(--text)", "Video", "Click a part to select it"), head(LANE.fx, "var(--t-fx, #c084fc)", "Effects"),
+    ...ovHeads("text", "Text", "var(--t-text)"), ...ovHeads("img", "Images & GIFs", "var(--t-img)"), head(LANE.sfx, "var(--t-sfx)", "Sound effects")];
   Ed.tracks.forEach((t) => {
     let before = null;
     const volLabel = h("span", { class: "vol" }, Math.round(t.volume * 100) + "%");
@@ -460,7 +481,8 @@ function buildHeads() {
 }
 function buildTimeline() {
   if (!Ed.a) return;
-  const need = 44 + LANE.ruler + LANE.video + LANE.fx + LANE.text + LANE.img + LANE.sfx + LANE.audio * Ed.tracks.length + 16;
+  const textRows = laneRows("text"), imgRows = laneRows("img");
+  const need = 44 + LANE.ruler + LANE.video + LANE.fx + LANE.text * textRows.length + LANE.img * imgRows.length + LANE.sfx + LANE.audio * Ed.tracks.length + 16;
   $("#timeline").style.height = Math.min(Math.round(innerHeight * 0.5), need) + "px";
   const cw = $("#tl-scroll").clientWidth || 800;
   Ed.pps = Math.max(1, (cw / Math.max(Ed.D, 0.5)) * Ed.zoom);  // zoom 1 fits the whole clip to the viewport width
@@ -474,14 +496,16 @@ function buildTimeline() {
   const clipx = clipW();
   put(canvas, h("div", { class: "ruler", id: "tl-ruler" }),
     h("div", { class: "lane video", id: "tl-video" }, Ed.a.strip ? h("div", { class: "filmstrip", style: { backgroundImage: `url("${BASE}cache/${Ed.id}/${Ed.a.strip}")`, width: clipx + "px", right: "auto" } }) : null, h("div", { id: "tl-pieces" })),
-    h("div", { class: "lane media fx", id: "tl-fx", "data-lane": "fx" }), h("div", { class: "lane text", id: "tl-text", "data-lane": "text" }), h("div", { class: "lane media", id: "tl-img", "data-lane": "img" }), h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
+    h("div", { class: "lane media fx", id: "tl-fx", "data-lane": "fx" }),
+    ...ovLaneEls("text", textRows), ...ovLaneEls("img", imgRows),
+    h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
     alanes, h("div", { id: "tl-overlay" }),
     h("div", { class: "tl-trail", style: { left: clipx + "px" } }),             // dimmed empty room past the end of the clip
     h("div", { class: "tl-end", style: { left: clipx + "px" }, "data-tip": "End of the clip" }),
     h("div", { class: "snap-guide", id: "tl-guide", hidden: true }), h("div", { class: "playhead", id: "tl-playhead" }));
   drawRuler();
   alanes.forEach((lane, i) => drawWave($("canvas", lane), Ed.tracks[i]));
-  wireTimeline(); renderTL(); updateTools(); drawPlayhead(video.currentTime || 0);
+  wireTimeline(); Ed._building = true; renderTL(); Ed._building = false; updateTools(); drawPlayhead(video.currentTime || 0);
 }
 function drawRuler() {
   const pps = Ed.pps, steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
@@ -517,6 +541,9 @@ function drawWave(canvas, t) {
 const assetName = (id) => (id || "").split("/").pop().replace(/\.[^.]+$/, "");
 function renderTL() {
   if (!Ed.a || !$("#tl-pieces")) return;
+  if (!Ed._building && $$(".lane.overlay").length !== laneRows("img").length + laneRows("text").length) {
+    return buildTimeline();   // a track was added or removed: rebuild the lane stack (which calls renderTL again)
+  }
   const sel = Ed.sel;
   put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
     style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } }, (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
@@ -526,9 +553,11 @@ function renderTL() {
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null,
     [...(item.keys || []), ...(type === "fx" ? (item.pk || []) : [])].map((k) => h("i", { class: "kf", style: { left: xOf(k.t) - xOf(item.start) + "px" } })));
   put($("#tl-fx"), (Ed.effects || []).map((x) => block("fx", x, FX.byId[x.effect]?.name || "Effect", "fx")));
-  put($("#tl-text"), Ed.texts.map((x) => block("text", x, x.text || "Text", "text")));
-  put($("#tl-img"), Ed.overlays.map((o) => block("img", o, assetName(o.asset), "img")));
   put($("#tl-sfx"), Ed.sfx.map((f) => block("sfx", { ...f, end: f.start + (f.dur || 1) }, assetName(f.asset), "sfx")));
+  $$(".lane.overlay .blk").forEach((b) => b.remove());   // keep each lane's "new track" label, drop old blocks
+  const intoTrack = (group, item, label) => { const l = $(`.lane[data-lane="${group}"][data-track="${item.track | 0}"]`); if (l) l.appendChild(block(group, item, label, group)); };
+  Ed.texts.forEach((x) => intoTrack("text", x, x.text || "Text"));
+  Ed.overlays.forEach((o) => intoTrack("img", o, assetName(o.asset)));
   $$(".lane.audio").forEach((lane) => {
     const ti = +lane.dataset.track, t = Ed.tracks[ti];
     lane.classList.toggle("muted", t.muted);
@@ -557,9 +586,9 @@ function updateTools() {
 }
 function drag(e, onMove, onUp) {
   e.preventDefault();
-  const sx = e.clientX;
+  const sx = e.clientX, sy = e.clientY;
   let moved = false;
-  const move = (ev) => { if (Math.abs(ev.clientX - sx) > 3) moved = true; if (moved) onMove(ev, ev.clientX - sx); };
+  const move = (ev) => { if (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3) moved = true; if (moved) onMove(ev, ev.clientX - sx); };
   const up = (ev) => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); onUp(ev, moved); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 }
@@ -626,6 +655,8 @@ function wireTimeline() {
       Ed.sel = blk ? { type, id: obj.id } : { type: "mute", t: ti, i: mi };
       renderTL(); updateTools(); renderInspector(type === "text" ? "text" : type === "fx" ? "fx" : type === "mute" ? Ed.tab : "part");
       const dragItem = blk ? obj : Ed.tracks[ti].mutes[mi];
+      const canTrack = blk && grip === "move" && (type === "text" || type === "img");  // these can be dragged between tracks
+      let dropTrack = canTrack ? (obj.track | 0) : 0;
       return drag(e, (ev, dx) => {
         const dt = dtOf(dx), len = range[1] - range[0];
         let [a, b] = range, guideX = null;
@@ -642,9 +673,15 @@ function wireTimeline() {
           }
         }
         if (blk) { obj.start = a; if (type !== "sfx") obj.end = b; if (keys0 && grip === "move") obj.keys = keys0.map((k) => ({ ...k, t: +(k.t + a - range[0]).toFixed(3) })); } else Ed.tracks[ti].mutes[mi] = [a, b];
+        if (canTrack) {  // find the track to drop onto, but don't move it live (that would relayout the lanes under the cursor)
+          const el = document.elementFromPoint(ev.clientX, ev.clientY), ln = el && el.closest(`.lane[data-lane="${type}"]`);
+          dropTrack = ln ? +ln.dataset.track : dropTrack;
+          $$(`.lane[data-lane="${type}"]`).forEach((l) => l.classList.toggle("drop", +l.dataset.track === dropTrack && dropTrack !== (obj.track | 0)));
+        }
         renderTL();
+        if (canTrack) $$(`.lane[data-lane="${type}"]`).forEach((l) => l.classList.toggle("drop", +l.dataset.track === dropTrack && dropTrack !== (obj.track | 0)));
         guideX == null ? hideGuide() : showGuide(guideX);
-      }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); else seek(t); });
+      }, (_, moved) => { hideGuide(); if (canTrack && moved && dropTrack !== (obj.track | 0)) obj.track = dropTrack; if (moved) edit(null, { before }); else seek(t); });
     }
     if (lane?.classList.contains("audio")) {
       const ti = +lane.dataset.track, ghost = h("div", { class: "drag-ghost" });
