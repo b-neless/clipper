@@ -83,9 +83,13 @@ function xdOutputs(st) {
 }
 
 function xdProject(st, o, segs) {
+  const caps = Ed.captions || [];
+  const burn = o.kind === "video" && caps.length && st.capBurn !== false;
+  const texts = burn ? [...Ed.texts, ...caps.map(capText)] : Ed.texts;
   return { clip_id: Ed.id, segments: segs, tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })),
-    texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, track_names: Ed.tracks.map((t) => t.name),
-    estimate_mb: o.mb || 0, export: { ...o.exp, folder: st.folder || "", title: o.title.trim() || `${Ed.a.title} edit` } };
+    texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, captions: caps, track_names: Ed.tracks.map((t) => t.name),
+    estimate_mb: o.mb || 0, export: { ...o.exp, folder: st.folder || "", title: o.title.trim() || `${Ed.a.title} edit`,
+      caption_file: o.kind === "video" && caps.length ? st.capFile || "" : "" } };
 }
 
 /* ---------------------------------------------------------------- opening */
@@ -98,7 +102,7 @@ function openExportDialog(preset) {
   const audioOnly = ["mp3", "m4a", "wav", "flac"].includes(e.format);
   XD.st = { exp: audioOnly ? { ...e, format: "mp4" } : e, name: Ed.saveAs || `${Ed.a.title} edit`, folder: e.folder ?? (ui().export_folder || ""),
     video: !audioOnly, audioFile: audioOnly, gif: false, audioFmt: audioOnly ? e.format : opts.audio.includes("mp3") ? "mp3" : "m4a",
-    aud: { audio_kbps: 192, audio_rate: "48000", channels: "stereo" }, range: selection().some((x) => x.type === "piece") && selection().length > 1 ? "parts" : "all", preset: "custom" };
+    aud: { audio_kbps: 192, audio_rate: "48000", channels: "stereo" }, capBurn: true, capFile: "srt", range: selection().some((x) => x.type === "piece") && selection().length > 1 ? "parts" : "all", preset: "custom" };
   XD.from = Ed.inT; XD.to = Ed.outT;
   if (preset) xdApplyPreset(preset, true);
   xdFixCodec();
@@ -207,6 +211,11 @@ function xdRender() {
     h("p", { class: "xd-note" }, "Saved as its own file, with every unmuted track mixed together."));
 
   const gifSec = xdSection("GIF", st.gif, (v) => xdSet(() => (st.gif = v)), h("p", { class: "xd-note" }, "Up to 24 fps, no sound. Best for a few seconds."));
+  const caps = Ed.captions || [];
+  const capSec = caps.length ? xdSection("Captions", true, null,
+    xdRow("Burn in", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: st.capBurn !== false, "aria-label": "Burn captions into the video", onchange: (ev) => xdSet(() => (st.capBurn = ev.target.checked)) }), h("span")), h("span", { class: "hint" }, `${caps.length} caption${caps.length > 1 ? "s" : ""} drawn on the video`)),
+    xdRow("Caption file", xdSel(st.capFile || "", [["", "None"], ["srt", "SRT (.srt)"], ["vtt", "WebVTT (.vtt)"], ["both", "SRT and VTT"]], (v) => xdSet(() => (st.capFile = v)), "Caption file")),
+    st.capFile ? h("p", { class: "xd-note" }, "Saved next to the video, with times matched to the cut edit.") : null) : null;
 
   const rangeSec = xdSection("Range", true, null,
     h("div", { class: "seg xd-range" }, [["all", "Whole edit"], ["parts", `Selected parts${nParts ? ` (${nParts})` : ""}`], ["custom", "From and to"]].map(([v, l]) =>
@@ -235,7 +244,7 @@ function xdRender() {
           st.folder ? h("button", { class: "btn small ghost", onclick: () => { st.folder = ""; saveSettings({ ui: { export_folder: "" } }, true); xdRender(); xdCheckSoon(); } }, "Library") : null),
         xdRow("Preset", presetSel, h("button", { class: "btn small ghost", onclick: xdSavePreset }, "Save preset"),
           user.some((p) => p.name === st.preset) ? h("button", { class: "btn small ghost", onclick: () => xdDeletePreset(st.preset) }, "Delete") : null),
-        videoSec, audioSec, gifSec, rangeSec)),
+        videoSec, audioSec, gifSec, capSec, rangeSec)),
     h("footer", { class: "xd-foot", id: "xd-foot" }));
   xdRenderFoot();
 }

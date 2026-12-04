@@ -23,6 +23,10 @@ const FONT_CSS = { bold: "Arial, sans-serif", impact: "Impact, 'Arial Black', sa
 const defaultExport = () => ({ format: "mp4", codec: "h264", resolution: "source", quality: "high", fps: "source", aspect: "original", crop_x: 0.5, crop_y: 0.5, fit: "fill", bg: "blur", bg_color: "#000000", custom_w: 1080, custom_h: 1920,
   audio: "mix", target_mb: 0, fade_in: 0, fade_out: 0, color: colFromAny({}) });
 const uid = () => Math.random().toString(36).slice(2, 8);
+const defaultCapStyle = () => ({ size: 6.5, color: "#ffffff", background: true, font: "clean", pos: "bottom" });
+/* A caption drawn as a bottom-anchored text item (so the preview and export use the matched text renderer). */
+const capText = (c) => ({ id: "cap-" + c.id, text: c.text, start: c.start, end: c.end, pos: Ed.capStyle.pos || "bottom",
+  size: Ed.capStyle.size, font: Ed.capStyle.font, color: Ed.capStyle.color, background: Ed.capStyle.background, caption: true });
 
 PAGES.editor = { render() {} };
 
@@ -54,7 +58,7 @@ async function openEditor(id) {
   Ed.pieces = [{ a: 0, b: a.duration, off: false, speed: 1 }];
   Ed.inT = 0; Ed.outT = a.duration;
   Ed.tracks = a.tracks.map((t, i) => ({ index: t.index, name: t.name, file: t.file, peaks: t.peaks, color: trackColor(t.name, i), volume: 1, muted: false, mutes: [] }));
-  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.effects = []; Ed.marks = []; Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
+  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.effects = []; Ed.marks = []; Ed.captions = []; Ed.capStyle = defaultCapStyle(); Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
   Ed.saveAs = `${a.title} edit`;
   if (a.project?.snap) { try { Ed.restore(a.project.snap); } catch { /* fresh edit */ } }
   $("#t-zoom").value = 1;
@@ -97,11 +101,12 @@ Ed.close = function () {
   if (Ed.ctx) { Ed.ctx.close().catch(() => {}); Ed.ctx = null; }
   video.removeAttribute("src"); video.load();
 };
-Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.outT, texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, exp: Ed.exp, marks: Ed.marks,
+Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.outT, texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, captions: Ed.captions, capStyle: Ed.capStyle, exp: Ed.exp, marks: Ed.marks,
   tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })) });
 Ed.restore = (snap) => {
   const s = JSON.parse(snap);
   Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || []; Ed.effects = s.effects || []; Ed.marks = s.marks || [];
+  Ed.captions = s.captions || []; Ed.capStyle = { ...defaultCapStyle(), ...(s.capStyle || {}) };
   Ed.exp = { ...defaultExport(), ...s.exp, color: colFromAny(s.exp?.color) };
   if (LEGACY_ASPECT[Ed.exp.aspect]) Ed.exp.aspect = LEGACY_ASPECT[Ed.exp.aspect];
   (s.tracks || []).forEach((st) => { const t = Ed.tracks.find((x) => x.index === st.index); if (t) Object.assign(t, st); });
@@ -743,6 +748,44 @@ function addAsset(a) {
   toast(`Added ${a.name}`, "Drag it on the timeline to move it.", { kind: "info", ms: 2000 });
   renderInspector("part");
 }
+/* Captions (subtitles): shown at the bottom of the preview, burned into the export, and saved as .srt/.vtt. They share
+   one style (Ed.capStyle) and each has a start, end and text. */
+function addCaption() {
+  const t = +video.currentTime.toFixed(3), id = uid();
+  const prev = [...Ed.captions].sort((a, b) => a.start - b.start).filter((c) => c.start <= t).pop();
+  const start = prev && prev.end > t ? +prev.end.toFixed(3) : t;  // don't overlap the previous one
+  edit(() => { Ed.captions.push({ id, start, end: Math.min(Ed.D, start + 2), text: "Caption" }); });
+  renderTextLayer(video.currentTime); renderInspector("captions");
+  setTimeout(() => { const el = $(`#insp .cap-row[data-cap="${id}"] input[type=text]`); el?.focus(); el?.select(); }, 0);
+}
+function renderCaptionsPanel(field, slider, seg) {
+  const cs = Ed.capStyle;
+  const setStyle = (fn) => { edit(() => { Ed.capStyle = { ...Ed.capStyle }; fn(Ed.capStyle); }); renderTextLayer(video.currentTime); renderInspector(); };
+  const list = [...Ed.captions].sort((a, b) => a.start - b.start);
+  const parts = [h("button", { class: "btn", onclick: addCaption }, ic("plus"), "Add caption at playhead"),
+    h("div", { class: "hint" }, "Captions show along the bottom. On export they're burned into the video, and you can also save a .srt or .vtt file in the export settings."),
+    field("Size", slider(cs, "size", 3, 14, 0.5, "Caption size", (v) => `${v}`)),
+    field("Place", seg(cs, "pos", [["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]], () => renderTextLayer(video.currentTime))),
+    field("Font", seg(cs, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]], () => renderTextLayer(video.currentTime))),
+    field("Colour", h("div", { class: "swatches" }, ["#ffffff", "#fbbf24", "#ff5a6e", "#67e8f9", "#34d399"].map((c) => h("button", { class: cs.color === c ? "on" : "", style: { "--c": c }, "aria-label": c, onclick: () => setStyle((s) => (s.color = c)) })))),
+    field("Background", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: cs.background, onchange: (ev) => setStyle((s) => (s.background = ev.target.checked)) }), h("span")))];
+  if (!list.length) parts.push(h("div", { class: "hint" }, "No captions yet."));
+  else parts.push(h("div", { class: "rows cap-list" }, list.map((c) => {
+    let before = null;
+    return h("div", { class: "cap-row", "data-cap": c.id },
+      h("div", { class: "cap-times" },
+        h("button", { class: "btn small ghost", "data-tip": "Go to the start", onclick: () => seek(c.start) }, fmt(c.start)),
+        h("span", {}, "–"),
+        h("button", { class: "btn small ghost", "data-tip": "Go to the end", onclick: () => seek(c.end) }, fmt(c.end))),
+      h("input", { type: "text", value: c.text, "aria-label": "Caption text",
+        onfocus: () => (before = Ed.snapshot()), oninput: (ev) => { c.text = ev.target.value; renderTextLayer(video.currentTime); }, onchange: () => edit(null, { before }) }),
+      h("div", { class: "split-2" },
+        h("button", { class: "btn small", onclick: () => { edit(() => { c.start = Math.min(video.currentTime, c.end - 0.2); }); renderInspector(); } }, "Start here"),
+        h("button", { class: "btn small", onclick: () => { edit(() => { c.end = Math.max(video.currentTime, c.start + 0.2); }); renderInspector(); } }, "End here")),
+      h("button", { class: "icon-btn", "aria-label": "Delete caption", html: icon("trash"), onclick: () => { edit(() => { Ed.captions = Ed.captions.filter((x) => x.id !== c.id); }); renderTextLayer(video.currentTime); renderInspector(); } }));
+  })));
+  return parts;
+}
 function muteRangeAtPlayhead() {
   let ti = Ed.sel?.type === "track" || Ed.sel?.type === "mute" ? Ed.sel.t : Ed.tracks.findIndex((t) => t.name === "Mic");
   if (ti < 0) ti = 0;
@@ -919,6 +962,8 @@ function renderInspector(tab) {
         h("div", { class: "hint" }, "On the video: drag to move, drag a corner to resize, drag the round handle to rotate, double-click to type. Click Start or End to set it to the playhead."),
         h("button", { class: "btn danger", onclick: () => { Ed.sel = { type: "text", id: sel.id }; deleteSel(); renderInspector(); } }, "Delete text"));
     }
+  } else if (Ed.tab === "captions") {
+    parts = renderCaptionsPanel(field, slider, seg);
   } else if (Ed.tab === "look") {
     parts = renderColourPanel(field);
   } else if (Ed.tab === "fx") {
@@ -959,8 +1004,9 @@ async function startExport(overrides, suffix = "") {
   if (!keptSegs().length) return toast("Everything is cut", "Restore a part before exporting.", { kind: "error" });
   pause();
   const exp = { ...Ed.exp, ...(overrides || {}) };
+  const caps = Ed.captions || [], texts = exp.format && !["mp3", "m4a", "wav", "flac"].includes(exp.format) ? [...Ed.texts, ...caps.map(capText)] : Ed.texts;
   const project = { clip_id: Ed.id, segments: keptSegs(), tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })),
-    texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, track_names: Ed.tracks.map((t) => t.name),
+    texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, captions: caps, track_names: Ed.tracks.map((t) => t.name),
     export: { ...exp, title: ((Ed.saveAs || `${Ed.a.title} edit`) + suffix).trim() } };
   try { Ed.job = await api("export", { project }); renderInspector("export"); } catch (e) { errorToast(e); }
 }

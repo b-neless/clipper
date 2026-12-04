@@ -321,6 +321,39 @@ def transition_file(workdir, k):
     return Path(workdir) / f"transition{k}.mkv"
 
 
+def _ts(seconds, vtt=False):
+    seconds = max(0.0, seconds)
+    h = int(seconds // 3600); m = int((seconds % 3600) // 60); sec = seconds % 60
+    sep = "." if vtt else ","
+    return f"{h:02d}:{m:02d}:{sec:06.3f}".replace(".", sep)
+
+
+def caption_cues(project, info):
+    """Captions mapped to output time (after cuts and speed), in order, each clipped to the exported length."""
+    dur = float(info.get("duration") or 0)
+    segs, _, _, _ = _segments(project, dur)
+    out_dur = sum((b - a) / sp for a, b, sp in segs)
+    cues = []
+    for c in project.get("captions") or []:
+        text = str(c.get("text", "")).strip()
+        if not text:
+            continue
+        a = max(0.0, min(to_output_time(float(c.get("start", 0)), segs), out_dur))
+        b = max(0.0, min(to_output_time(float(c.get("end", 0)), segs), out_dur))
+        if b - a > 0.05:
+            cues.append((a, b, text))
+    cues.sort()
+    return cues
+
+
+def captions_srt(cues):
+    return "".join(f"{i}\n{_ts(a)} --> {_ts(b)}\n{text}\n\n" for i, (a, b, text) in enumerate(cues, 1))
+
+
+def captions_vtt(cues):
+    return "WEBVTT\n\n" + "".join(f"{_ts(a, True)} --> {_ts(b, True)}\n{text}\n\n" for a, b, text in cues)
+
+
 def to_output_time(t, segs):
     """Where clip time t lands in the exported video (after cuts and speed changes)."""
     out = 0.0
@@ -934,6 +967,25 @@ class Exporter:
             job["entry"] = self.app.library.add(out, title=job["title"], game=game, kind="edit", parent=parent, tracks=tracks)
         job["state"], job["progress"] = "done", 1.0
 
+    def _write_captions(self, job, out, project, info, ex):
+        """Save .srt and/or .vtt next to the video when the export asked for a caption file."""
+        want = ex.get("caption_file")  # "srt", "vtt", "both" or falsy
+        if not want or not (project.get("captions")):
+            return
+        cues = caption_cues(project, info)
+        if not cues:
+            return
+        made = []
+        out = Path(out)
+        try:
+            if want in ("srt", "both"):
+                p = out.with_suffix(".srt"); p.write_text(captions_srt(cues), encoding="utf-8"); made.append(p.name)
+            if want in ("vtt", "both"):
+                p = out.with_suffix(".vtt"); p.write_text(captions_vtt(cues), encoding="utf-8"); made.append(p.name)
+            job["captions"] = made
+        except OSError:
+            log.exception("writing caption file")
+
     def _in_library(self, path):
         try:
             Path(path).resolve().relative_to(Path(self.app.library.root).resolve())
@@ -1044,6 +1096,8 @@ class Exporter:
                     mixed = ex.get("audio", "mix") == "mix"
                     names = ["Mixed audio"] if mixed else [t for t in (project.get("track_names") or [])]
                     self._done(job, out, None, entry["id"], names)
+                    if job["state"] == "done":
+                        self._write_captions(job, out, project, info, ex)
                     return
                 log.error("export with %s failed: %s", attempt, err[-2000:])
                 out.unlink(missing_ok=True)

@@ -34,7 +34,8 @@ function renderTextLayer(t) {
   if (Ed.textEditing) return;
   const r = frameRect();
   Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
-  const vis = Ed.texts.filter((x) => t >= x.start && t < x.end && x.text.trim() && !x.hidden);
+  const caps = (Ed.captions || []).filter((c) => t >= c.start && t < c.end && String(c.text || "").trim()).map(capText);
+  const vis = [...Ed.texts.filter((x) => t >= x.start && t < x.end && x.text.trim() && !x.hidden), ...caps];
   const effs = vis.map((x) => kfAt(x, t));
   const key = JSON.stringify([r.w, r.h, effs]);
   if (layer.dataset.k !== key) {
@@ -45,10 +46,12 @@ function renderTextLayer(t) {
       const pos = x.x != null ? { left: x.x * 100 + "%", top: x.y * 100 + "%", transform: `translate(-50%, -50%) rotate(${x.rot || 0}deg)` }
         : x.pos === "top" ? { left: "4%", right: "4%", top: "7%" } : x.pos === "center" ? { left: "4%", right: "4%", top: "50%", transform: "translateY(-50%)" }
           : { left: "4%", right: "4%", bottom: "12%" };
-      const el = h("div", { class: ((x.background && !x.bubble) ? "boxed " : "") + (x.x != null ? "free" : "") + (x.style?.fill2 ? " grad" : "") + (x.style?.o2 ? " o2" : ""),
+      const el = h("div", { class: ((x.background && !x.bubble) ? "boxed " : "") + (x.x != null ? "free" : "") + (x.style?.fill2 ? " grad" : "") + (x.style?.o2 ? " o2" : "") + (x.caption ? " caption" : ""),
         "data-id": x.id, "data-t": x.text, style: { ...pos, ...textStyle(x, size), opacity: x.opacity ?? 1 } }, h("span", { style: bubbleStyle(x, size) }, x.text));
-      el.addEventListener("mousedown", (e) => startMove(e, "text", x0));
-      el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x0); });
+      if (!x0.caption) {
+        el.addEventListener("mousedown", (e) => startMove(e, "text", x0));
+        el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x0); });
+      }
       return el;
     }));
   }
