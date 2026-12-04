@@ -4,6 +4,8 @@
 Releases are numbered `2.1.<build>`; each push to `main` that changes the app makes a new build.
 
 **New**
+- **A clip card over your game.** When you press the clip key, a card slides into the corner: *Saving clip* with a countdown while it records the rest, then *Clip saved* with the thumbnail, length and game. It's on by default (*Settings → Overlay*), never takes focus, and the setting and corner now apply straight away.
+- **Sonar Sweep is the clip sound** (you can still pick any of the 100 in *Settings → Sounds*).
 - **Starts with Windows, in the tray.** Waver now opens quietly at sign-in with no window, so the replay buffer is ready before you start a game (existing installs are switched on once; turn it off in *Settings → General*). Opening Waver from the Start menu while it's in the tray brings the window up instead of restarting it, so the buffer keeps going. The installer no longer has its own start-up checkbox; Waver keeps the entry pointing at the current install, and uninstalling removes it.
 - **100 clip sounds** to choose from in *Settings → Sounds*: 50 instruments (mallets, bells, keys, plucks, pops, tones, swooshes, game sounds) and 50 ocean sounds (drops, bubbles, waves, underwater, sonar, ripples, sea life, tide chimes). They're made in Waver with modal and FM synthesis and a stereo room reverb, then levelled so none is louder than the rest.
 - **A simpler Home**: one status line, the clip key and length, a live recording strip, Save clip / Record / Screenshot, and each source with its audio meters.

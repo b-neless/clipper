@@ -281,8 +281,7 @@ def open_window(app, server, tray, minimized=False):
             win.events.shown += lambda *_: threading.Thread(target=app.window.on_shown, daemon=True).start()
         except Exception:
             pass
-        if app.settings["pulse"]["enabled"]:
-            _make_pulse(webview, app, url)
+        _make_pulse(webview, app, url)  # the clip card; the setting is checked each time it would show
         webview.start(storage_path=str(data_dir() / "webview"), private_mode=False)
         return
     except ImportError:
@@ -319,25 +318,36 @@ def open_window(app, server, tray, minimized=False):
 
 
 def _make_pulse(webview, app, url):
-    """Pulse: a small always-on-top notification for when a game covers the Waver window."""
+    """The clip card: an always-on-top, never-focused card in a corner of the game when a clip is saving and saved."""
     try:
         screen = webview.screens[0]
-        w, h = 360, 96
-        pos = app.settings["pulse"]["position"]
-        x = 24 if "left" in pos else screen.width - w - 24
-        y = 24 if "top" in pos else screen.height - h - 64
+        w, h = 380, 104
+
+        def spot():
+            pos = app.settings["pulse"]["position"]
+            return (24 if "left" in pos else screen.width - w - 24), (24 if "top" in pos else screen.height - h - 64)
+
+        x, y = spot()
         pw = webview.create_window("Waver Pulse", url + "ui/pulse.html", width=w, height=h, x=x, y=y, frameless=True,
                                    on_top=True, transparent=True, focus=False, hidden=True, resizable=False,
                                    background_color="#000000")
         timer = {"t": None}
+        hold = {"saving": None, "clip_saved": 5.2, "screenshot": 3.6, "bookmark": 3.0, "notify": 5.6}
 
         def pulse(event, data):
-            if event not in ("clip_saved", "screenshot", "bookmark", "notify"):
+            if event not in hold or not app.settings["pulse"]["enabled"]:
                 return
+            if event == "notify" and data.get("kind") not in ("error", "warning"):
+                return
+            try:
+                pw.move(*spot())
+            except Exception:
+                pass
             pw.show()
             if timer["t"]:
                 timer["t"].cancel()
-            timer["t"] = threading.Timer(3.2, pw.hide)
+            secs = hold[event] or float(data.get("wait") or 0) + 20  # saving: stays up until the clip is saved
+            timer["t"] = threading.Timer(secs, pw.hide)
             timer["t"].start()
 
         app.pulse = pulse

@@ -84,7 +84,7 @@ How each feature was checked:
 | Custom frameless title bar (Labs, off by default) | Seen in preview; Windows behaviour unrun |
 | Sound packs and custom sounds per event | Auto (files generated). Playback via `winsound` is Windows-only, unrun |
 | 100 synthesised clip sounds (50 instruments, 50 ocean), picker with families, prev/next and preview | clip_sounds.py, ocean_sounds.py, pages.js | Auto (all 100 render; peak, stereo correlation, spectral centroid measured; spectrograms checked for clicks). Heard by the owner on the audition page. In-app playback on Windows: unrun |
-| Pulse pop-up (always on top, no focus) | Windows-only, unrun (needs pywebview) |
+| Clip card over games (saving countdown, saved card with thumbnail; on by default; applies without restart) | Card states and layout: Seen (headless Chrome screenshots). The always-on-top window: Windows-only, unrun on a real desktop |
 | Tray menu, close to tray | Windows-only, unrun |
 | Start with Windows in the tray (on by default; entry rewritten at each launch; hidden pywebview window) | main.py, win32.py, settings.py | Settings default and one-time migration: Auto. Registry write/read/remove: Windows runner self-test (from 2.1.9). Starting hidden at a real sign-in: unrun |
 | A second launch of the same version brings up the running copy (quietly with `--minimized`) | instances.py, core.py | Auto (two real launches in preview: second exits in 0.2 s, first keeps running) |

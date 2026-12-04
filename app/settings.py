@@ -64,14 +64,14 @@ DEFAULTS = {
     "start_with_windows": True,   # opens quietly in the tray at sign-in
     "close_to_tray": True,
     "auto_update": True,
-    "sounds": {"enabled": True, "pack": "waver", "volume": 0.6, "clip_sound": "tide",
+    "sounds": {"enabled": True, "pack": "waver", "volume": 0.6, "clip_sound": "ocean-sonar-sweep",
                "events": {"clip": True, "screenshot": True, "bookmark": True, "record": True, "export": True, "error": True}},
-    "pulse": {"enabled": False, "position": "top-right"},
+    "pulse": {"enabled": True, "position": "top-right"},  # the clip card over games
     "window": {"x": None, "y": None, "w": 1480, "h": 920, "maximized": False},  # remembered between launches
     "custom_titlebar": False,   # Waver Labs: frameless window with Waver's own window buttons
     "update_channel": "stable",
     "smart_setup": {},          # last hardware check + the settings it recommended
-    "settings_version": 3,
+    "settings_version": 4,
     "ui": {"theme": "tide", "accent": "", "density": "comfortable", "radius": 8, "motion": "full",
            "font_scale": 100, "card_size": "m", "page_size": 48, "library_view": "grid", "sort": "newest",
            "group_by_date": True, "onboarded": False, "sidebar_collapsed": False},
@@ -190,6 +190,12 @@ class Settings:
             if saved.get("settings_version", 1) < 3:  # Waver 2.2 -> start with Windows (in the tray) by default
                 saved["start_with_windows"] = True
                 saved["settings_version"] = 3
+            if saved.get("settings_version", 1) < 4:  # Waver 2.2 -> clip card on, Sonar Sweep as the clip sound
+                saved.setdefault("pulse", {})["enabled"] = True
+                snd = saved.setdefault("sounds", {})
+                if snd.get("clip_sound") in (None, "", "tide"):
+                    snd["clip_sound"] = "ocean-sonar-sweep"
+                saved["settings_version"] = 4
             for key, value in saved.items():
                 if key in DEFAULTS:
                     try:
