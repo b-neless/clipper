@@ -63,6 +63,23 @@ LOOKS = {
     "greennight": ("Green night", {"tint": -0.35, "temp": -0.2, "exposure": -0.1, "split": ("#062a24", "#a0ffcf", 0.25)}),
     "softglow": ("Soft glow", {"exposure": 0.08, "contrast": -0.12, "highlights": 0.12, "temp": 0.12, "fade": 0.08, "saturation": -0.05}),
     "landscape": ("Vivid landscape", {"saturation": 0.4, "contrast": 0.15, "tint": -0.1, "split": ("#0a2a4a", "#fff0b0", 0.12)}),
+    # more, after going through CapCut's Food, Travel, Portrait, Fashion, Seasons and Film-stock filters (our own grades)
+    "food": ("Food", {"temp": 0.3, "saturation": 0.3, "contrast": 0.12, "highlights": 0.08, "split": ("#4a2a10", "#ffdca0", 0.14)}),
+    "cafe": ("Cafe", {"temp": 0.38, "fade": 0.18, "saturation": -0.08, "contrast": 0.06, "split": ("#3a2416", "#f4dcbe", 0.2)}),
+    "travel": ("Travel", {"saturation": 0.28, "contrast": 0.14, "tint": -0.08, "whites": 0.1, "split": ("#0c3a52", "#ffe6a6", 0.14)}),
+    "vlog": ("Vlog", {"contrast": 0.1, "saturation": 0.12, "highlights": 0.08, "temp": 0.1, "fade": 0.06}),
+    "portrait": ("Portrait", {"temp": 0.14, "saturation": -0.06, "highlights": 0.1, "contrast": -0.06, "split": ("#3a2a28", "#ffe4d2", 0.16)}),
+    "glam": ("Glam", {"exposure": 0.08, "contrast": 0.08, "saturation": 0.08, "highlights": 0.12, "whites": 0.12, "split": ("#4a2838", "#ffe0ec", 0.12)}),
+    "fashion": ("Fashion", {"saturation": -0.12, "contrast": 0.22, "whites": 0.15, "blacks": -0.1, "temp": -0.06}),
+    "clean": ("Clean", {"exposure": 0.06, "contrast": 0.06, "whites": 0.1, "saturation": -0.04}),
+    "autumn": ("Autumn", {"temp": 0.4, "tint": 0.08, "saturation": 0.14, "contrast": 0.1, "split": ("#3a1c0a", "#ffbe6a", 0.24)}),
+    "spring": ("Spring", {"tint": -0.12, "exposure": 0.08, "saturation": 0.18, "highlights": 0.08, "split": ("#1e3a24", "#ffe8c0", 0.12)}),
+    "winter": ("Winter", {"temp": -0.4, "saturation": -0.12, "contrast": 0.08, "whites": 0.14, "split": ("#123050", "#e4f2ff", 0.18)}),
+    "summer": ("Summer", {"temp": 0.22, "saturation": 0.26, "exposure": 0.06, "contrast": 0.08, "split": ("#0e3a52", "#fff0b8", 0.12)}),
+    "kodak": ("Kodak", {"temp": 0.2, "saturation": 0.16, "contrast": 0.12, "fade": 0.08, "split": ("#2a3a18", "#ffe2b0", 0.16)}),
+    "fuji": ("Fuji", {"temp": -0.08, "tint": -0.1, "saturation": 0.1, "contrast": 0.06, "split": ("#123a3a", "#f6e8c6", 0.14)}),
+    "vhs": ("VHS colour", {"saturation": 0.2, "contrast": -0.08, "fade": 0.2, "tint": 0.12, "split": ("#201050", "#ffd0b0", 0.22)}),
+    "teal": ("Teal fade", {"temp": -0.25, "tint": -0.12, "fade": 0.2, "saturation": -0.08, "split": ("#0a3a44", "#dff6ff", 0.2)}),
 }
 LEGACY = {"bw": "bw", "vintage": "vintage", "cinematic": "cinematic", "warm": "warm", "cool": "cool", "punchy": "punchy",
           "faded": "faded", "vivid": "vivid", "none": "none"}
