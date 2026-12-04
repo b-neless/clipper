@@ -1536,6 +1536,28 @@ def _read_frames(proc, w, h, n):
     return frames
 
 
+def _interp_params(base, pk, p):
+    """base params with the keyframed ones interpolated at progress p (0..1 within the effect). pk is sorted
+    [(p, params)]; numbers are eased linearly, anything else takes the keyframe at or before p."""
+    if not pk:
+        return base
+    if p <= pk[0][0]:
+        kp = pk[0][1]
+    elif p >= pk[-1][0]:
+        kp = pk[-1][1]
+    else:
+        kp = pk[0][1]
+        for (p0, a), (p1, b) in zip(pk, pk[1:]):
+            if p0 <= p <= p1:
+                f = (p - p0) / (p1 - p0) if p1 > p0 else 0.0
+                kp = {}
+                for k in set(a) | set(b):
+                    va, vb = a.get(k), b.get(k)
+                    kp[k] = va + (vb - va) * f if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and not isinstance(va, bool) else (a[k] if k in a else b[k])
+                break
+    return {**base, **kp}
+
+
 def render_passes(ff_path, src, passes, start, n, fps, w, h, out, encoder_args, progress=None, cancelled=lambda: False):
     """n frames of `src` from `start` seconds (already at the export's size and rate) through one or more one-picture
     formulas in turn; passes = [(id, params, progress at the first frame, progress after the last)]."""
@@ -1558,8 +1580,10 @@ def render_passes(ff_path, src, passes, start, n, fps, w, h, out, encoder_args, 
             if last is None:
                 raise RuntimeError("Couldn't read the frames for an effect")
             rgb = last
-            for pid, params, q0, q1 in passes:
-                rgb = render_frame(pid, params, rgb, rgb, q0 + (q1 - q0) * i / n)
+            for pid, params, q0, q1, *rest in passes:
+                p = q0 + (q1 - q0) * i / n
+                pf = _interp_params(params, rest[0], p) if rest and rest[0] else params
+                rgb = render_frame(pid, pf, rgb, rgb, p)
             enc.stdin.write(b"".join(q.tobytes() for q in rgb_to_yuv(rgb)))
             if progress:
                 progress((i + 1) / n)

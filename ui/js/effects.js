@@ -4,6 +4,36 @@
    r runs 0..1 over the effect's stretch and the hidden "len" parameter is its length in seconds. */
 
 const FX = { cat: null, byId: {}, canvas: null, G: null, shown: false };
+/* The effect's parameters at time t, with any keyframes (e.pk = [{t, params}]) eased linearly over its stretch. */
+function fxParamsAt(e, t) {
+  const base = { ...TR.defaults(e.effect), ...(e.params || {}) };
+  const pk = e.pk;
+  if (!pk || !pk.length) return base;
+  const span = Math.max(1e-6, e.end - e.start), prog = (t - e.start) / span;
+  const pts = pk.map((k) => ({ p: Math.min(1, Math.max(0, (k.t - e.start) / span)), params: k.params })).sort((a, b) => a.p - b.p);
+  let kp = pts[0].params;
+  if (prog >= pts[pts.length - 1].p) kp = pts[pts.length - 1].params;
+  else if (prog > pts[0].p) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (prog >= a.p && prog <= b.p) {
+        const f = b.p > a.p ? (prog - a.p) / (b.p - a.p) : 0; kp = {};
+        new Set([...Object.keys(a.params), ...Object.keys(b.params)]).forEach((key) => {
+          const va = a.params[key], vb = b.params[key];
+          kp[key] = typeof va === "number" && typeof vb === "number" ? va + (vb - va) * f : (va !== undefined ? va : vb);
+        });
+        break;
+      }
+    }
+  }
+  return { ...base, ...kp };
+}
+const fxNearestKf = (e, t) => (e.pk || []).find((k) => Math.abs(k.t - t) < 0.06);
+function fxEnsureKf(e, t) {  // the keyframe at t, created from the current look if there isn't one
+  let k = fxNearestKf(e, t);
+  if (!k) { k = { t: +t.toFixed(3), params: { ...fxParamsAt(e, t) } }; delete k.params.len; (e.pk = e.pk || []).push(k); e.pk.sort((a, b) => a.t - b.t); }
+  return k;
+}
 FX.load = async () => {
   if (FX.cat) return FX.cat;
   try { const c = await api("effects"); c.effects.forEach((e) => { FX.byId[e.id] = e; TR.byId[e.id] = e; }); FX.cat = c; } catch { FX.cat = { effects: [] }; }
@@ -33,7 +63,7 @@ FX.update = (t) => {
   let crop = over ? [0, 0, 1, 1] : flipCrop(fit ? [0, 0, 1, 1] : [r.x / vw, r.y / vh, r.w / vw, r.h / vh], segAt(t)?.flip);
   const res = [W, H];
   live.forEach((e, i) => {  // several effects at once: each one draws over the previous result
-    const params = { ...TR.defaults(e.effect), ...(e.params || {}), len: Math.max(0.1, e.end - e.start) };
+    const params = { ...fxParamsAt(e, t), len: Math.max(0.1, e.end - e.start) };
     if (i > 0) { FX.tmp = FX.tmp || document.createElement("canvas"); FX.tmp.width = W; FX.tmp.height = H; FX.tmp.getContext("2d").drawImage(c, 0, 0); src = FX.tmp; crop = [0, 0, 1, 1]; }
     glDraw(FX.G, e.effect, params, src, src, (t - e.start) / (e.end - e.start), res, crop, crop, W, H);
   });
@@ -50,19 +80,25 @@ function renderEffectsPanel(field, seg) {
   const parts = [];
   const sel = Ed.sel?.type === "fx" ? Ed.effects.find((x) => x.id === Ed.sel.id) : null;
   if (sel && FX.byId[sel.effect]) {
-    const def = FX.byId[sel.effect], prm = { ...TR.defaults(sel.effect), ...(sel.params || {}) };
+    const def = FX.byId[sel.effect], keyed = !!(sel.pk && sel.pk.length), now = video.currentTime;
+    const prm = keyed ? { ...TR.defaults(sel.effect), ...fxParamsAt(sel, now) } : { ...TR.defaults(sel.effect), ...(sel.params || {}) };
     parts.push(h("b", {}, def.name), h("div", { class: "hint" }, def.description));
+    parts.push(h("div", { class: "split-2" },
+      h("button", { class: "btn small" + (fxNearestKf(sel, now) ? " primary" : ""), onclick: () => { edit(() => fxEnsureKf(sel, now)); renderTL(); renderInspector(); toast("Keyframe added", "Move the playhead and change a setting to animate it.", { kind: "info", ms: 2200 }); } }, ic("sparkle"), keyed ? "Add keyframe here" : "Animate (add keyframe)"),
+      keyed ? h("button", { class: "btn small ghost", onclick: () => { edit(() => { delete sel.pk; }); renderTL(); renderInspector(); } }, "Clear keyframes") : null));
+    if (keyed) parts.push(h("div", { class: "hint" }, `${sel.pk.length} keyframe${sel.pk.length > 1 ? "s" : ""}. Changing a setting adds or updates the one at the playhead; drag the diamonds on the Effects lane.`));
     for (const p of def.params) {
       if (p.id === "len") continue;
       if (p.kind === "range") {
         let before; const v = h("span", {}, fmtP(prm[p.id], p));
         parts.push(field(h("span", {}, p.name, " ", v), h("input", { type: "range", min: p.min, max: p.max, step: p.step, value: prm[p.id], "aria-label": p.name,
-          onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { sel.params = { ...(sel.params || {}), [p.id]: +e.target.value }; v.textContent = fmtP(+e.target.value, p); FX.update(video.currentTime); COL.draw(); },
+          onpointerdown: () => (before = Ed.snapshot()),
+          oninput: (e) => { const val = +e.target.value; if (keyed) { fxEnsureKf(sel, video.currentTime).params[p.id] = val; } else { sel.params = { ...(sel.params || {}), [p.id]: val }; } v.textContent = fmtP(val, p); FX.update(video.currentTime); COL.draw(); },
           onchange: () => edit(null, { before }) })));
       } else if (p.kind === "enum") {
-        parts.push(field(p.name, h("div", { class: "seg" }, p.options.map(([k, l], i) => h("button", { class: prm[p.id] === i ? "on" : "", onclick: () => { edit(() => (sel.params = { ...(sel.params || {}), [p.id]: i })); renderInspector(); } }, l)))));
+        parts.push(field(p.name, h("div", { class: "seg" }, p.options.map(([k, l], i) => h("button", { class: prm[p.id] === i ? "on" : "", onclick: () => { edit(() => { if (keyed) fxEnsureKf(sel, now).params[p.id] = i; else sel.params = { ...(sel.params || {}), [p.id]: i }; }); renderInspector(); } }, l)))));
       } else if (p.kind === "color") {
-        parts.push(field(p.name, h("input", { type: "color", value: prm[p.id], "aria-label": p.name, onchange: (e) => { edit(() => (sel.params = { ...(sel.params || {}), [p.id]: e.target.value })); renderInspector(); } })));
+        parts.push(field(p.name, h("input", { type: "color", value: prm[p.id], "aria-label": p.name, onchange: (e) => { edit(() => { if (keyed) fxEnsureKf(sel, now).params[p.id] = e.target.value; else sel.params = { ...(sel.params || {}), [p.id]: e.target.value }; }); renderInspector(); } })));
       }
     }
     parts.push(h("div", { class: "split-2" },
