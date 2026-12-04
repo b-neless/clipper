@@ -736,3 +736,7 @@ body.frameless.maxed .resize-edges { display: none; }
 
 .ruler .marker.mine { transform: none; top: 1px; width: 10px; height: 13px; border-radius: 0; background: var(--mk); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); }
 .seg button .dot-on { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.text-layer .ltr { display: inline-block; font-style: inherit; white-space: pre; transform-origin: 50% 50%; }
+.ta-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ta-pick { padding: 8px 6px; font-size: 12px; text-align: center; justify-content: center; }
+.ta-pick.on { border-color: var(--accent); color: var(--accent); }

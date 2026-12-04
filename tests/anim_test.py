@@ -86,6 +86,41 @@ try:
         check("export frame matches the paused preview", d_match < d_plain / 3, f"preview vs export {d_match:.1f}, export vs unanimated {d_plain:.1f}")
         dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", j["path"]], capture_output=True, text=True).stdout)
         check("the edit keeps its length", abs(dur - pg.evaluate("finalLength()")) < 0.1, f"{dur:.2f}s")
+
+        # text animations: a whole-text Pop and a per-letter Drop, compared mid-animation with the export
+        pg.evaluate("Ed.pieces[1].anim = null; changed(); seek(1); addText()"); pg.wait_for_timeout(400)
+        tid = pg.evaluate("Ed.sel.id")
+        T = f"Ed.texts.find(x => x.id === '{tid}')"
+        pg.click("#insp .seg button:has-text('In') >> nth=-1"); pg.wait_for_timeout(200)
+        pg.click('#insp .ta-pick[data-ta="in_pop"]'); pg.wait_for_timeout(1500)
+        check("picking a text animation sets it", pg.evaluate(f"{T}.anim && {T}.anim.in.id") == "in_pop")
+        pg.evaluate(f"""Object.assign({T}, {{ text: 'GO GO', color: '#ffffff', x: 0.4, y: 0.45, scale: 1.8, rot: 0, font: 'bold', start: 1, end: 3,
+                       anim: {{ in: {{ id: 'in_pop', dur: 0.6 }}, out: {{ id: 'out_letterdrop', dur: 0.6 }} }} }}); Ed.sel = null; changed();""")
+
+        def white_stats(path):
+            a = np.asarray(Image.open(path).convert("RGB")).astype(int)
+            m = a.min(axis=2) > 225
+            ys, xs = np.nonzero(m)
+            if len(xs) < 30:
+                return None
+            return xs.mean() / m.shape[1], ys.mean() / m.shape[0], (len(xs) / m.size) ** 0.5
+        frames = {"pop": 1 + 6 / fps, "drop": 3 - 0.6 + 9 / fps}
+        shots = {}
+        for k, tt in frames.items():
+            pg.evaluate(f"pause(); seek({tt})"); pg.wait_for_timeout(1200)
+            shots[k] = SHOTS / f"textanim_{k}_preview.png"
+            pg.locator("#ed-box").screenshot(path=str(shots[k]))
+        pg.evaluate("startExport()")
+        pg.wait_for_function("Ed.job && Ed.job.state === 'running'", timeout=60000)
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        j2 = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+        check("text animation export finished", j2["s"] == "done", j2["e"] or "")
+        for k, tt in frames.items():
+            ef = SHOTS / f"textanim_{k}_export.png"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", j2["path"], "-vf", f"select=eq(n\\,{int(round(tt * fps))})", "-frames:v", "1", str(ef)], check=True)
+            sp_, se_ = white_stats(shots[k]), white_stats(ef)
+            ok = sp_ and se_ and abs(sp_[0] - se_[0]) < 0.02 and abs(sp_[1] - se_[1]) < 0.02 and abs(sp_[2] / se_[2] - 1) < 0.2
+            check(f"text {k} animation: export matches the preview", bool(ok), f"preview {sp_} export {se_}")
         b.close()
 finally:
     app.terminate(); app.wait(15)

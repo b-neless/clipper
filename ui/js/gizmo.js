@@ -40,6 +40,7 @@ function renderTextLayer(t) {
       return el;
     }));
   }
+  animateTexts(t);
   renderGizmo();
 }
 

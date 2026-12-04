@@ -923,6 +923,11 @@ class Api:
             Api._animations = animations.catalogue()
         return Api._animations
 
+    def text_animations(self):
+        """Text In / Out / Loop animations (app/textanim.py); the editor runs the same formulas."""
+        from . import textanim
+        return {"animations": textanim.catalogue()}
+
     def transitions(self):
         """Every transition: metadata, parameters and its preview shader (the export runs the same formulas)."""
         if Api._transitions is None:

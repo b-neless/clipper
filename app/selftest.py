@@ -41,8 +41,10 @@ def _text_check(results):
         font = next((f for f in editor.FONTS["bold"] if Path(f).exists()), None)
         with tempfile.TemporaryDirectory() as d:
             size = textrender.render({"text": "GG", "size": 8, "scale": 1, "rot": 30}, 1920, 1080, font, Path(d) / "t.png")
-        ok = bool(size) and size[0] > 40 and size[1] > 40
-        return _check(results, "Text drawing", ok, f"rotated text {size[0]}x{size[1]} with {Path(font).name if font else 'the default font'}", "Repair Waver")
+            textrender.render_frame({"text": "GG", "size": 8, "x": 0.5, "y": 0.5}, 640, 360, font, "in_letterdrop", 0.5, 0, Path(d) / "a.png")
+            framed = (Path(d) / "a.png").stat().st_size > 200
+        ok = bool(size) and size[0] > 40 and size[1] > 40 and framed
+        return _check(results, "Text drawing", ok, f"rotated text {size[0]}x{size[1]} and an animated frame with {Path(font).name if font else 'the default font'}", "Repair Waver")
     except Exception as e:
         return _check(results, "Text drawing", False, e, "Repair Waver")
 

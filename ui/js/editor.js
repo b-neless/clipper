@@ -37,7 +37,7 @@ async function openEditor(id) {
   Ed.id = id;
   Ed.a = null; Ed.pieces = []; Ed.D = 0; Ed.wantPlay = false;
   Ed.pz = 1; Ed.px = 0; Ed.py = 0; applyPreviewZoom();
-  TR.reset(); AN.reset(); TR.load().then(() => AN.load()).then(() => { if (Ed.active && Ed.tab === "part") renderInspector(); });
+  TR.reset(); AN.reset(); TR.load().then(() => Promise.all([AN.load(), TA.load()])).then(() => { if (Ed.active && Ed.tab === "part") renderInspector(); });
   setLoading(true, id);
   put($("#tl-canvas"), h("div", { class: "loading", style: { height: "180px" } }));
   put($("#tl-heads"));
@@ -850,6 +850,7 @@ function renderInspector(tab) {
           class: sel.x != null ? (Math.abs(sel.x - 0.5) < 0.001 && Math.abs(sel.y - TEXT_SLOTS[k]) < 0.001 ? "on" : "") : (sel.pos || "bottom") === k ? "on" : "",
           onclick: () => { edit(() => { makeFree(sel); sel.x = 0.5; sel.y = TEXT_SLOTS[k]; sel.pos = k; }); renderTextLayer(video.currentTime); renderInspector(); } }, l)))),
         transformFields("text", sel, field),
+        ...renderTextAnimPanel(field, sel),
         field("Font", seg(sel, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]])),
         field("Colour", h("div", { class: "swatches" }, ["#ffffff", "#fbbf24", "#ff5a6e", "#67e8f9", "#34d399", "#c084fc"].map((c) => h("button", { class: sel.color === c ? "on" : "", style: { "--c": c }, "aria-label": c, onclick: () => { edit(() => (sel.color = c)); renderInspector(); } })))),
         field("Background box", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: sel.background, onchange: (ev) => edit(() => (sel.background = ev.target.checked)) }), h("span"))),

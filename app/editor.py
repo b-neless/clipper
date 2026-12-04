@@ -184,6 +184,26 @@ def transition_plan(info, project):
     return segs, flips, transitions.plan(segs, trs, dur, fps), fps
 
 
+def _text_windows(t, a, b):
+    """A text's animated stretches in output seconds [(start, end, animation id, loop speed)] and the enable expression
+    for the still text in between ('' if none). Same windows as taAt() in the editor."""
+    from . import textanim
+    an = t.get("anim") if isinstance(t.get("anim"), dict) else {}
+    ok = lambda kind: isinstance(an.get(kind), dict) and an[kind].get("id") in textanim.BY_ID \
+        and textanim.BY_ID[an[kind]["id"]]["kind"] == kind
+    length = b - a
+    if length <= 0:
+        return [], ""
+    if ok("loop"):
+        sp = float(an["loop"].get("speed") or textanim.BY_ID[an["loop"]["id"]]["speed"]["default"])
+        return [(a, b, an["loop"]["id"], sp)], ""
+    din = min(float(an["in"].get("dur") or 0.6), length / 2 if ok("out") else length) if ok("in") else 0.0
+    dout = min(float(an["out"].get("dur") or 0.6), length - din) if ok("out") else 0.0
+    wins = ([(a, a + din, an["in"]["id"], 1.5)] if din > 0 else []) + ([(b - dout, b, an["out"]["id"], 1.5)] if dout > 0 else [])
+    s0, s1 = a + din, b - dout
+    return wins, (f"between(t,{s0:.4f},{s1 - 0.0005:.4f})" if s1 - s0 > 0.001 else "")
+
+
 def anim_plan(info, project):
     """The animation clips this export will render: for each animated part, which frames of it, from where in the source.
 
@@ -433,15 +453,29 @@ def build(ff, src, info, project, workdir, encoder, assets):
             size = textrender.render(t, w, h, font, workdir / f"text{i}.png")
             if not size:
                 continue
-            idx, n_inputs = n_inputs, n_inputs + 1
-            inputs += ["-loop", "1", "-framerate", "30", "-i", str(workdir / f"text{i}.png")]
             a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
             x, y = float(t["x"]), float(t.get("y", 0.5))
             k = n_ov + i + 1
-            g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[tx{i}]")
-            g.append(f"[{base}][tx{i}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='between(t,{a:.3f},{b:.3f})'"
-                     f":shortest=1:eof_action=pass[vb{k}]")
-            base = f"vb{k}"
+            windows, still = _text_windows(t, a, b)
+            for j, (w0, w1, anim_id, speed) in enumerate(windows):  # animated stretches: one full-frame PNG per frame
+                n = max(1, int(round((w1 - w0) * fps_out)))
+                d = workdir / f"text{i}_{j}"
+                for f in range(n):
+                    textrender.render_frame(t, w, h, font, anim_id, f / n, f / fps_out + (w0 - a if anim_id.startswith("loop_") else 0.0),
+                                            d / f"{f:04d}.png", speed=speed)
+                idx, n_inputs = n_inputs, n_inputs + 1
+                inputs += ["-framerate", f"{fps_out:g}", "-i", str(d / "%04d.png")]
+                g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{w0:.4f}/TB[tx{i}a{j}]")
+                g.append(f"[{base}][tx{i}a{j}]overlay=x=0:y=0:enable='between(t,{w0:.4f},{w1 - 0.5 / fps_out:.4f})'"
+                         f":eof_action=pass[vb{k}a{j}]")
+                base = f"vb{k}a{j}"
+            if still:
+                idx, n_inputs = n_inputs, n_inputs + 1
+                inputs += ["-loop", "1", "-framerate", "30", "-i", str(workdir / f"text{i}.png")]
+                g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[tx{i}]")
+                g.append(f"[{base}][tx{i}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='{still}'"
+                         f":shortest=1:eof_action=pass[vb{k}]")
+                base = f"vb{k}"
             drawn.add(i)
 
         post = []
