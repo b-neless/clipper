@@ -1651,3 +1651,50 @@ def catalogue():
         meta["glsl"] = T.glsl(item["id"])
         out.append(meta)
     return {"effects": out}
+
+
+@effect("duotone", "Duotone", "Colour", "Maps the picture to two colours by brightness.", ["duotone", "two tone", "gradient map"],
+        [R("amount", "Strength", 0, 1, 1.0), T.COL("dark", "Shadows", "#1a1a4a", simple=True), T.COL("light", "Highlights", "#ff5a8a", simple=True)])
+def _duotone(_t):
+    """Dark areas take one colour, bright areas the other."""
+    g = Luma(A())
+    return CMix(A(), CMix(Solid(T.pcol("dark")), Solid(T.pcol("light")), g), p("amount"))
+
+
+@effect("tritone", "Tritone", "Colour", "Maps the picture to three colours by brightness.", ["tritone", "gradient map", "three tone"],
+        [R("amount", "Strength", 0, 1, 1.0), T.COL("dark", "Shadows", "#10203a", simple=True), T.COL("mid", "Midtones", "#c23a6a"), T.COL("light", "Highlights", "#ffd27a")])
+def _tritone(_t):
+    """A three-stop colour map over the brightness range."""
+    g = Luma(A())
+    lo = CMix(Solid(T.pcol("dark")), Solid(T.pcol("mid")), clamp(g * 2.0, 0.0, 1.0))
+    hi = CMix(Solid(T.pcol("mid")), Solid(T.pcol("light")), clamp((g - 0.5) * 2.0, 0.0, 1.0))
+    return CMix(A(), Cond(gt(g, 0.5), hi, lo), p("amount"))
+
+
+@effect("threshold", "Ink", "Colour", "Two flat colours split at a brightness level.", ["threshold", "ink", "stamp", "high contrast"],
+        [R("level", "Level", 0.1, 0.9, 0.5), R("soft", "Softness", 0, 0.4, 0.08), R("amount", "Strength", 0, 1, 1.0),
+         T.COL("dark", "Dark", "#101018", simple=True), T.COL("light", "Light", "#ffffff", simple=True)])
+def _threshold(_t):
+    """Everything below the level becomes one colour, above it the other, with a soft edge."""
+    g = Luma(A())
+    e = smooth(p("level") - p("soft") - 1e-3, p("level") + p("soft") + 1e-3, g)
+    return CMix(A(), CMix(Solid(T.pcol("dark")), Solid(T.pcol("light")), e), p("amount"))
+
+
+@effect("posterize", "Posterize", "Colour", "Reduces the picture to a few brightness bands.", ["posterize", "bands", "poster"],
+        [R("levels", "Bands", 2, 10, 5, step=1), R("amount", "Strength", 0, 1, 1.0)])
+def _posterize(_t):
+    """Quantise the brightness into bands, keeping the colour."""
+    n = p("levels")
+    g = Luma(A())
+    q = (floor(g * n) + 0.5) / n
+    return CMix(A(), CScale(A(), clamp(q / fmax(g, 1e-3), 0.0, 2.0)), p("amount"))
+
+
+@effect("solarize", "Solarize", "Colour", "Inverts the bright areas for a surreal look.", ["solarize", "invert", "psychedelic"],
+        [R("level", "Level", 0.2, 0.9, 0.55), R("amount", "Strength", 0, 1, 1.0)])
+def _solarize(_t):
+    """Above the level the colours invert; below they stay."""
+    g = Luma(A())
+    inv = Light(CScale(A(), -1.0), WHITE, 1.0)
+    return CMix(A(), CMix(A(), inv, smooth(p("level") - 0.02, p("level") + 0.02, g)), p("amount"))
