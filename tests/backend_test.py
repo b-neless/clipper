@@ -62,6 +62,20 @@ try:
 except PermissionError:
     pass
 print("stickers:", len(stk), stk[0]["name"], stk[-1]["name"])
+
+# --- launch on Windows startup, into the tray (default on; disclosed via Settings) ---
+from app.settings import DEFAULTS
+from app.core import _launch_command
+assert DEFAULTS["start_with_windows"] is True, "start_with_windows should default on"
+assert DEFAULTS["close_to_tray"] is True, "close_to_tray should default on"
+cmd = _launch_command("--minimized")
+assert cmd.endswith("--minimized"), cmd            # Windows runs it quietly into the tray
+# an upgrading user with it previously unset gets it turned on (settings_version < 3 migration)
+mig = tempfile.mkdtemp()
+Path(mig, "settings.json").write_text(json.dumps({"settings_version": 2, "clips_dir": mig}))
+st = Settings(Path(mig, "settings.json"))
+assert st["start_with_windows"] is True, "upgrade migration should enable start_with_windows"
+print("startup:", "default on,", "migrates on,", "cmd ends with --minimized")
 clip = next(e for e in api("library")["items"] if e["kind"] == "clip" and e["source"] == "Screen 1")
 assets = api("editor_load", id=clip["id"]); print("editor tracks:", [t["name"] for t in assets["tracks"]], "markers:", assets["markers"])
 api("project_save", id=clip["id"], data={"segments": [[0, 2]]}); print("projects:", len(api("projects")))
