@@ -82,7 +82,7 @@ window.render = async (A, B, jobs) => {
 
 PROGS = [0.15, 0.35, 0.5, 0.65, 0.85]
 jobs, meta = [], []
-ONLY = os.environ.get("WAVER_ONLY", "")  # e.g. WAVER_ONLY=fx_ checks just the effects
+ONLY = tuple(x for x in os.environ.get("WAVER_ONLY", "").split(",") if x)  # e.g. WAVER_ONLY=fx_ (effects), or fx_spin,fx_warp
 for it in T.CATALOGUE + AN.ANIMATIONS + FX.EFFECTS:
     if ONLY and not it["id"].startswith(ONLY):
         continue

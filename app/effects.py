@@ -1382,6 +1382,106 @@ def _silk(_t):
     return Screen(out, T.pcol("color2"), b2 * p("amount"))
 
 
+
+# ---------------------------------------------------------------------------------------------- distortion family
+# From CapCut's Distortion category: the whole frame spinning, swinging or turning over; warps (swirl, bulge, pinch,
+# ripple, wave, tunnel, shockwave); ghosted double vision; prism streaks.
+@effect("spin", "Spin and swing", "Distortion", "The whole picture spins round, rocks from side to side, wobbles, or turns upside down.",
+        ["spin", "rotate", "swing", "rock", "upside down", "gravity", "turn", "wobble"],
+        [EN("mode", "Movement", [("spin", "Spins round"), ("swing", "Rocks side to side"), ("over", "Turns upside down once"), ("wobble", "Wobbles")]),
+         R("speed", "Speed", 0.05, 3, 0.5, step=0.05), R("angle", "Rock angle", 1, 45, 12, step=1, unit="°"), R("fill", "Zoom to fill", 0, 1, 0.6), BG])
+def _spin(_t):
+    """The frame is turned about its centre (and zoomed by enough to hide the corners when asked); outside shows the background."""
+    ang = T.Switch("mode", [secs() * p("speed") * 2.0 * PI, deg(p("angle")) * sin(secs() * p("speed") * 2.0 * PI),
+                            PI * (r * r * (3.0 - 2.0 * r)), deg(p("angle")) * 0.4 * sin(secs() * p("speed") * 9.0) * (0.6 + 0.4 * sin(secs() * 1.7))])
+    c, s_ = cos(ang), sin(ang)
+    need = fabs(c) + fabs(s_) * fmax(aspect, 1.0 / aspect)  # zoom that keeps the turned frame covering the view
+    z = 1.0 + (need - 1.0) * p("fill")
+    x, y = (u - 0.5) * aspect / z, (v - 0.5) / z
+    xr, yr = x * c + y * s_, -x * s_ + y * c
+    su, sv = xr / aspect + 0.5, yr + 0.5
+    ok = gt(su, 0.0) * lt(su, 1.0) * gt(sv, 0.0) * lt(sv, 1.0)
+    return Cond(ok, A(su, sv), Solid(T.pcol("background")))
+
+
+@effect("warp", "Warp", "Distortion", "Bends the picture: swirl, bulge, pinch, ripples, waves, a tunnel, or a shockwave on the beat.",
+        ["warp", "swirl", "twist", "bulge", "pinch", "ripple", "wave", "tunnel", "shockwave", "liquid"],
+        [EN("mode", "Warp", [("swirl", "Swirl"), ("bulge", "Bulge"), ("pinch", "Pinch"), ("ripple", "Ripples"), ("wave", "Waves"), ("tunnel", "Tunnel"), ("shock", "Shockwave")]),
+         R("amount", "Strength", 0, 1, 0.5), R("speed", "Speed", 0, 3, 1, step=0.05), R("size", "Size", 0.1, 1.5, 0.6), R("bpm", "Shockwaves per minute", 20, 200, 90, step=1),
+         *T.POINT("focus", "Centre", simple=False)])
+def _warp(_t):
+    """Polar coordinates about the centre, bent by the chosen rule; mirrored at the edges so nothing goes blank."""
+    fx, fy = T.focus()
+    x, y = (u - fx) * aspect, v - fy
+    d = hypot(x, y)
+    ang = atan2(y, x)
+    k = p("amount")
+    sz = p("size")
+    t_ = secs() * p("speed")
+    fall = clamp(1.0 - d / sz, 0.0, 1.0)
+    sw_a = ang + k * 4.0 * sq(fall) * sin(t_ * 1.3 + 0.8)
+    bulge_d = d * (1.0 - k * 0.6 * sq(fall))
+    pinch_d = d * (1.0 + k * 0.8 * sq(fall))
+    rip_d = d + sin(d * 60.0 - t_ * 6.0) * 0.012 * k * (1.0 - smooth(sz * 0.6, sz * 1.6, d))
+    tun = mirror(0.35 / fmax(d, 0.02) * 0.2 + t_ * 0.3)
+    ph = fract(secs() * p("bpm") / 60.0)
+    ring = ph * sz * 1.6
+    shk_d = d - 0.05 * k * exp(-sq((d - ring) / 0.04)) * (1.0 - ph)
+    dd = T.Switch("mode", [d, bulge_d, pinch_d, rip_d, d, d, shk_d])
+    aa = T.Switch("mode", [sw_a, ang, ang, ang, ang, ang, ang])
+    wu = u + sin(v * 18.0 + t_ * 3.0) * 0.015 * k
+    wv = v + sin(u * aspect * 14.0 + t_ * 2.3) * 0.01 * k
+    pu = fx + dd * cos(aa) / aspect
+    pv = fy + dd * sin(aa)
+    tu = fx + cos(ang + t_ * 0.2) * tun * 0.5 / aspect * 1.4
+    tv = fy + sin(ang + t_ * 0.2) * tun * 0.5 * 1.4
+    m = p("mode")
+    su = Cond(lt(fabs(m - 4.0), 0.5), wu, Cond(lt(fabs(m - 5.0), 0.5), tu, pu))
+    sv = Cond(lt(fabs(m - 4.0), 0.5), wv, Cond(lt(fabs(m - 5.0), 0.5), tv, pv))
+    return A(mirror(su), mirror(sv))
+
+
+@effect("double", "Double vision", "Distortion", "Ghosted copies of the picture drift apart and back, side to side, all around, or zooming out.",
+        ["double vision", "ghost", "echo", "dizzy", "drunk", "delusion", "copies"],
+        [EN("mode", "Copies move", [("side", "Side to side"), ("around", "All around"), ("zoom", "Zooming out")]), R("count", "Copies", 1, 4, 2, step=1),
+         R("spread", "Spread", 0, 0.15, 0.04, step=0.002), R("speed", "Speed", 0.1, 3, 0.7, step=0.05), R("colour", "Colour split", 0, 1, 0)])
+def _double(_t):
+    """The picture averaged with up to four offset copies whose offsets breathe on a sine; copies can be tinted red and blue."""
+    br = 0.5 + 0.5 * sin(secs() * p("speed") * 2.0 * PI)
+    sp = p("spread") * br
+    acc = [A()]
+    for i in range(4):
+        on = gt(p("count"), i + 0.5)
+        a_ = i * PI / 2.0 + secs() * 0.5
+        ox = T.Switch("mode", [Cond(lt(mod(i, 2.0), 0.5), 1.0, -1.0) * (1.0 + floor(i / 2.0)) * sp, cos(a_) * sp, 0.0])
+        oy = T.Switch("mode", [0.0, sin(a_) * sp, 0.0])
+        z = T.Switch("mode", [1.0, 1.0, 1.0 + (i + 1.0) * sp * 1.5])
+        g = A((u - 0.5) / z + 0.5 + ox / aspect * on, (v - 0.5) / z + 0.5 + oy * on)
+        tint_ = Cond(lt(mod(i, 2.0), 0.5), Solid([1.0, 1.0 - p("colour") * 0.6, 1.0 - p("colour") * 0.6]), Solid([1.0 - p("colour") * 0.6, 1.0 - p("colour") * 0.3, 1.0]))
+        acc.append(Cond(on, CScale(g, tint_), A()))
+    return CMix(A(), CAvg(acc), 0.85)
+
+
+@effect("prism", "Prism streaks", "Light", "Rainbow streaks of refracted light cross the picture at angles and drift.",
+        ["prism", "rainbow", "streaks", "refraction", "light", "angles", "spectrum"],
+        [R("count", "Streaks", 1, 8, 4, step=1), R("amount", "Strength", 0, 1, 0.5), R("width", "Width", 0.02, 0.4, 0.12, step=0.005),
+         R("speed", "Drift", 0, 2, 0.4, step=0.05), T.SEED])
+def _prism(_t):
+    """Each streak is a band at its own angle; across the band the hue runs through the spectrum; screen-blended."""
+    out = A()
+    x, y = (u - 0.5) * aspect, v - 0.5
+    for i in range(8):
+        on = gt(p("count"), i + 0.5)
+        ang = (hash2(i + p("seed"), 3.0) - 0.5) * 2.4 + 0.3
+        off = (hash2(i + 7.0, p("seed")) - 0.5) * 1.2 + sin(secs() * p("speed") + i * 2.0) * 0.25
+        dd = x * cos(ang) + y * sin(ang) - off
+        w = p("width") * (0.6 + 0.8 * hash2(i, 11.0))
+        band = clamp(1.0 - fabs(dd) / w, 0.0, 1.0)
+        col = hue(dd / w * 0.5 + 0.5 + i * 0.13)
+        out = CMix(out, CScale(col, 1.0), clamp(band * p("amount") * on * 0.8, 0.0, 1.0) * 0.6)
+    return out
+
+
 def catalogue():
     out = []
     for item in EFFECTS:

@@ -22,3 +22,5 @@ Shortcuts taken on purpose, and what paying each one back would take. Add to thi
 ## Effects export makes a lossless first pass
 Effects are rendered with numpy from a lossless export of the joined picture (base.mkv), then spliced in, so an export with effects encodes the picture twice. Rendering only the needed frames straight from the parts would be faster.
 
+The numpy renderer is also slow for the heaviest effects. Measured on 2026-12-04 on the 2-core Linux test machine at 1920x1080 (one core busy with another test): the particle effects (Snow and glitter, Confetti, Hearts and bubbles, Bokeh lights) take about 2 to 2.4 s a frame, Glitch 0.9 s, Disco lights and Grid of copies 0.5 s, Tracking boxes 0.3 s. A gaming PC with more cores will be faster (the frame is split across threads), but a long particle stretch still adds minutes to an export. Not yet measured on Windows.
+
