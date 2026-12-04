@@ -222,5 +222,81 @@ letter twirl, scramble/unscramble, missing letters. Decoration: underline drawin
 - Glitch (first screen): Display Glitch*, Rave Flash, Data Extraction, Rainbow Glitch, Hexagon Warp, Remix Glitch, Mosaic Shuffle, Signal Attack, Electric Pixels, Offset Slice, Inverted Green, VHS Static, Green …osting, Glitch Bar Wipe,
   Pixel Static, Offset Slice, Scanline Daze, Smoke Smear, Prism Rays, Blur Line Scan.
 - Edits: Mosaic Zoom*, Cosmic Effect, Surreal, Painting.
-Waver's 19 effects cover the shake/zoom, glitch/VHS/static, film grain, light glow/leak/sparkle, blur, mirror/split, pixelate, vignette, negative and lens kinds;
+Waver's first 19 effects cover the shake/zoom, glitch/VHS/static, film grain, light glow/leak/sparkle, blur, mirror/split, pixelate, vignette, negative and lens kinds;
 particles, fire/explosions, rain, painting/AI looks and 3D camera moves are not covered.
+
+## Video effects › Split (watched by hovering each tile; Pro marked *)
+| label | Pro | what it does |
+|---|---|---|
+| Quarter Fusion | yes | White-outlined square frames pop up over the picture, each holding a shifted copy of it |
+| Random Grid | yes | The picture is cut into a grid; tiles go dark or flash in a random order, then it's whole again |
+| Tiles Shatter | yes | The picture breaks into angular shards on black that fly apart, then reassemble |
+| Quarter Shuffle | no | Small copies sit in the quarters on a dark background with circle rings behind, and change places |
+| Cube Card | no | The picture becomes a card that turns edge-on (3D) on black and back |
+| Color Bars | yes | Vertical stripes of strong colours (pink, yellow, green, magenta, orange); the subject's dark parts stay dark like a silhouette |
+| Reveal Third | yes | Three copies as cards side by side on black; the middle one arrives and the side ones peek in |
+| Pinned Notes | yes | The picture fills a 3x3 grid of separated tiles one by one |
+| Four Screens | no | A static 2x2 grid of copies |
+| Dancefloor Tiles | yes | Grid squares flash solid colours (green, orange, white) over the picture |
+| Grid Puzzle 2 | yes | Tiles of the picture shift out of place like puzzle pieces and settle back |
+| Alter Mono | yes | Alternating vertical bands: some normal, some washed to light/mono |
+| Negative Bars | yes | Two vertical bars show the picture in negative, sliding across |
+| Recolor Split | no | The frame splits horizontally; one half goes black-and-white, then colour returns |
+| Unsplit Wipe | no | The picture is mirrored into converging diagonal panels (tunnel-like) that wipe back to normal |
+| Quarter Strobe | yes | The four quarters flash brighter one after another |
+| Copy Universe | yes | A small copy in the centre on black with many tiny copies drifting outwards around it |
+| 4 Pieces | yes | The four quarters sit apart on black with a black cross between them and slide together |
+| Panel Stagger | no | The picture in vertical strips, alternate strips shifted up and down, black notches top and bottom like film |
+| Tile Assemble | no | A grid of tiles, each tinted a different colour and tilted, settles into the whole picture |
+| Freeze Beam | yes | The subject gets a glowing white outline with light streaks behind (needs a subject cut-out) |
+| Quarter Flip | yes | A 2x2 grid of copies; the tiles flip over like cards one at a time |
+| Phone 3x | yes | Three tilted phone-shaped cards on black, each a tinted copy, stacked diagonally |
+| Vertical Slice | yes | Bright cyan light bands in a grid (vertical and horizontal) glow over the picture |
+| Slot Match | no | Vertical columns of the picture roll up and down like slot-machine reels, then line up |
+| Loose Panels | yes | The picture cut into uneven panels with black gaps, slightly out of line |
+| Squircle Grid | yes | The picture appears in a 3x3 grid of rounded squares, filling in one by one |
+| Piecut Move | yes | Six mirrored and turned copies tile the frame like a kaleidoscope and shift |
+| Grid Expand | no | A black window-pane grid over the picture whose bars thicken and thin |
+| Squeeze Slice | no | The picture squeezes and flashes pale with a ghosted copy, then returns |
+| Recolor Slash | yes | A diagonal band keeps the colour while the rest goes black-and-white; the band moves |
+| Set Panels | yes | Three vertical panels with black gaps slide into place |
+| Inverted Split | no | A diagonal split; one side shows a warm-tinted, turned copy |
+| Quad Snap | no | A black cross divides the frame; quarters go black-and-white, then snap back to colour |
+| Tiles Align | no | Blurred, misaligned blocks of the picture slide into line |
+| Grid Glitch | yes | A grid of tiles where some shift and go dark with glitch slices |
+| Layered Shards | yes | Tall slanted shards of the picture at different depths and shades |
+| Angled Panels | no | Diagonal panels, each tinted a different pastel colour, each with its own copy |
+| Photo Ring | no | Eight small tilted copies in a ring on black |
+| Ray Fan Open | no | Light rays fan out from the centre over the picture |
+| Clock Clone | yes | Many small copies of the subject pop up scattered around the picture |
+| 4-Hue Slide | no | A 2x2 grid of copies, each tinted a different hue (yellow, cyan, magenta, green), sliding |
+| Quarter Rotation | yes | Four copies in a diamond on a dark background, turning around the centre |
+| Radial Slice | no | Pie-slice wedges from the centre, each slightly offset |
+| Layer Drift | no | Horizontal strips drift sideways out of line |
+| Outlier | yes | A 2x2 grid of copies where one quarter is black-and-white or negative |
+| Card Tiles | yes | A 3x3 grid: the centre copy in colour, the others black-and-white; the coloured tile moves |
+| Stacked Strips | no | Coloured diagonal beams streak out from one corner over the picture |
+| Slice Spread | no | Horizontal rounded strips with gaps between them, shifted sideways |
+| Panel Spread | no | Black bars between panels widen, spreading the picture apart |
+| Clone Framing | yes | Copies of the subject crowd the edges around it, then a white flash |
+| Glow Panes | yes | Glowing tilted panes holding the picture float on a dark violet background |
+| Neon Bar Wipe | no | Thin horizontal white bars stripe across the picture like blinds |
+| Flying Grids | no | A grid of tilted copies in perspective that flies past |
+| CMYK Columns | yes | Vertical columns of cyan, yellow, magenta and white; the subject stays a dark silhouette |
+| Hard…Combo | no | Scattered copies on a grid of copies |
+| Quad Split | yes | A black cross divides the frame into four, then it goes black |
+Split, the rest of the list (names; Pro marked *; about 200 in the category, a few listed twice):
+Tiles Detach, Grid Mismatch, Parallax Depth*, Tiles Swivel*, Grid Glow*, Layer Drift, Bands Expand, Twist Grid Beat*, Gray Cut Slide*, Emo Sunset, Grid Up BW, Eight Bar Shift, Metal Grid, Split Effect*, Photo Grid Flow*,
+Grid Sweep, Laser…h Fade, Grid Sheet*, BW Clasp 2x*, Blinds Stretch*, Resemb…Stripe, Heat or Cold, Chrom…amond, Quarter Split*, Dark Grid Clone*, Panel Flyout, Glowing Edges, Stack To Color*, Vibrant Merge, Multi Static,
+Security Room, Uncut Slam*, Shift Right*, Neon Grid Split, Square Mitosis, Panel Flash*, 5 Clones*, Panel…ssembly*, Zigzag Rejoin, Grid Spread*, Flashing Block*, Future Slides, Strip Beats, Slice Slide, Gritty Clone*, Unfurl Array*,
+Rectangle Cut*, Panel Parting, Panel Slide, 5 Shot Flash*, Chrom…opies*, 4x Rotation*, Panel Shuffle, Sheeny Grid, Scroll Drift*, Clone Acts, Crooked Slices*, Tile Aligning, Segment Down, 3-Panel Reveal*, Four-in-One*, Tilted Split,
+Panel Sweep, Block Strobe*, Insert Panels*, Collag…semble*, Tile Unfold, Tile Expand, Gritty Quarters*, Stacke…creens*, Slanted Cut*, Polygon Spread, Old TV Wall, Efficient Reveal*, Gray Grid*, Matrix Scale*, Split Lines,
+Spoke Spread, Filter Shuffle*, Filter Sweep*, Clone Array*, Grid Block, Signal Split, Altern…arters*, Panel Spam*, Slices Overheat, Depth Grid, Panel Drift, 3x Spin, Block Strobe*, Shifted Split, Flash Copies*, Circle Grid BW,
+Splitting Flash, 4-split Hues, Grid Stroke, Metal Drift, 36x Duplicate, Random Slices*, Mirror Cube, Grid Squeeze, Card Scatter, Drastic Flip, Bright Panels*, Split Panel, Slash Wipe, Duplicate Slide, BG Reshape*, 4-Grid Flash,
+Grid Closing, Shutter Spread, Copy Slide, Jackpot Spin*, Retro S…illance, Quarter Align, Multi Slides, Slide Drop, Funhou…irrors, Piano Keys, Grid Opening, Flash Keys*, Sliding Flash, Grid B… Sweep, Grid Unwarp, Checkered*,
+Matrix Scale, Quarter Puzzle, 9-box Static, Panel Shift.
+Split families (what these are built from): copies in a grid (2x2 up to 6x6, 1x3, 3x1), with gaps or rounded tiles; tiles that pop in, flash, flip like cards, turn or shuffle; one tile treated differently (black-and-white,
+negative, a hue); strips or bars (vertical or horizontal) that slide, stagger or roll like reels, sometimes alternately treated; colour columns over a dark silhouette; a diagonal or straight split with one side treated;
+wedges from the centre, rings of copies, kaleidoscope copies; glowing grid lines or rays; shards; cards turning in 3D.
+
+Waver's effects for the Split families (added 2026-12-04): Grid of copies, Tiles fill in, Tile flashes, Flipping tiles, Reels, Bands, Colour columns, Split look, Quarters apart, Wedges, Ring of copies, Light grid, Light rays, Shards, Card turn, Kaleidoscope.

@@ -6,9 +6,9 @@ them with WebGL and the export renders the same formulas with numpy on the edit'
 """
 
 from . import transitions as T
-from .transitions import (A, PI, R, EN, Cond, CAvg, CScale, Channels, Light, Screen, Solid, Luma, WHITE, aspect, cell, clamp,
-                          cos, exp, fabs, floor, fmax, fmin, fract, gt, hash2, hypot, lt, mirror, mod, noise1, noise2, p, pw, r,
-                          sin, smooth, sq, u, v)
+from .transitions import (A, PI, R, EN, Cond, CAvg, CMix, CScale, Channels, Light, Screen, Solid, Luma, WHITE, aspect, atan2,
+                          bell, cell, clamp, cos, deg, exp, fabs, floor, fmax, fmin, fract, gt, hash2, hypot, lt, mirror, mod,
+                          noise1, noise2, p, pw, r, sin, smooth, sq, u, v)
 
 EFFECTS = []
 LEN = R("len", "Length (set by the editor)", 0.1, 600, 3, simple=False)
@@ -218,6 +218,385 @@ def _sparkle(_t):
     tw = pw(fmax(sin(secs() * 3.0 + hash2(j, i) * 6.283), 0.0), 3.0)
     star = exp(-fabs(fu) * 40.0) * exp(-fabs(fv) * 8.0) + exp(-fabs(fv) * 40.0) * exp(-fabs(fu) * 8.0)
     return Light(A(), T.pcol("color"), keep * tw * star)
+
+
+# ---------------------------------------------------------------------------------------------- split-screen family
+# CapCut's Split category (about 200 items) is built from a handful of ideas: copies in a grid, the picture cut into
+# tiles or strips that move, bands or halves shown differently, wedges, rings of copies, glowing grid lines, shards and
+# turning cards. Each effect below is one of those ideas with settings, so one effect covers many of CapCut's items.
+BG = T.COL("background", "Background", "#000000")
+CYCLE = R("cycle", "Seconds per loop", 0.3, 6, 1.5, step=0.1)
+LOOKS = [("same", "All the same"), ("one", "One in colour, the rest black-and-white"), ("alt", "Alternate black-and-white"),
+         ("hues", "A colour per tile"), ("neg", "Alternate negative"), ("oneneg", "One in negative")]
+BRIGHT = ["#ff3d9a", "#ffd23f", "#3ddc84", "#c13dff", "#ff8a1f", "#26c6ff"]
+CMY = ["#00e5ff", "#ffe600", "#ff00c8", "#ffffff"]
+PASTEL = ["#ffb3c7", "#b8f2c8", "#b9c8ff", "#fff1a8", "#e3b8ff", "#a8ecf5"]
+
+
+def mono(c):
+    return CScale(Solid(WHITE), Luma(c))
+
+
+def neg(c):
+    return Light(CScale(c, -1.0), WHITE, 1.0)
+
+
+def hue(h):
+    """A bright colour around the colour wheel (h in turns)."""
+    return Solid([0.55 + 0.45 * cos(2.0 * PI * h), 0.55 + 0.45 * cos(2.0 * PI * (h - 1.0 / 3.0)), 0.55 + 0.45 * cos(2.0 * PI * (h - 2.0 / 3.0))])
+
+
+def tint(c, col):
+    """The picture's light and shade in one colour."""
+    return CScale(col, 0.2 + 0.95 * Luma(c))
+
+
+def palette(k, cols):
+    """Colour number k (wrapping) from a list of hex colours."""
+    k = mod(k, float(len(cols)))
+    out = Solid(T.hex_rgb(cols[-1]))
+    for i in range(len(cols) - 2, -1, -1):
+        out = Cond(lt(k, i + 0.5), Solid(T.hex_rgb(cols[i])), out)
+    return out
+
+
+def rbox(qx, qy, hw, hh, rr):
+    """Signed distance to a rounded box (negative inside) from |offsets| qx, qy and half sizes."""
+    ax, ay = qx - hw + rr, qy - hh + rr
+    return hypot(fmax(ax, 0.0), fmax(ay, 0.0)) + fmin(fmax(ax, ay), 0.0) - rr
+
+
+def edge(d):
+    """Antialiased coverage of a shape from its signed distance in frame heights."""
+    return clamp(0.5 - d / 0.0016, 0.0, 1.0)
+
+
+def treat(c, which):
+    return T.Switch(which, [mono(c), neg(c), Light(CScale(c, 1.15), WHITE, 0.18), CScale(c, 0.35),
+                            tint(c, Solid(T.hex_rgb("#ffb347"))), tint(c, Solid(T.hex_rgb("#5fb8ff")))])
+
+
+TREATS = [("mono", "Black and white"), ("neg", "Negative"), ("bright", "Brighter"), ("dark", "Darker"), ("warm", "Warm tint"), ("cool", "Cool tint")]
+
+
+@effect("grid", "Grid of copies", "Split", "The picture repeated in a grid, with gaps, rounded tiles and a look per tile.",
+        ["grid", "split screen", "copies", "four screens", "nine", "collage", "multi"],
+        [R("cols", "Across", 1, 6, 3, step=1), R("rows", "Down", 1, 6, 3, step=1), R("gap", "Gap", 0, 0.06, 0.012, step=0.002),
+         R("round", "Rounded corners", 0, 1, 0.15), EN("look", "Tiles", LOOKS, default=1),
+         EN("move", "Movement", [("still", "Still"), ("rows", "Rows slide"), ("cols", "Columns slide")], simple=False),
+         R("rate", "Speed", 0, 4, 1.5, step=0.1), BG])
+def _grid(_t):
+    """Tile (i, j) shows the whole picture inside a rounded box; a look picks how each tile is shown and which tile is singled out."""
+    nc, nr = p("cols"), p("rows")
+    mv = p("move")
+    sl = secs() * p("rate") * 0.25
+    uu = u + gt(mv, 0.5) * lt(mv, 1.5) * (mod(cell(v * nr), 2.0) * 2.0 - 1.0) * sl / nc
+    vv = v + gt(mv, 1.5) * (mod(cell(u * nc), 2.0) * 2.0 - 1.0) * sl / nr
+    i, j = cell(fract(uu) * nc), cell(fract(vv) * nr)
+    lu, lv = fract(uu * nc), fract(vv * nr)
+    tw, th = aspect / nc, 1.0 / nr
+    g = p("gap")
+    hw, hh = fmax(tw * 0.5 - g * 0.5, 0.001), fmax(th * 0.5 - g * 0.5, 0.001)
+    rr = p("round") * fmin(hw, hh)
+    d = rbox(fabs(lu - 0.5) * tw, fabs(lv - 0.5) * th, hw, hh, rr)
+    c = A((lu - 0.5) * tw / (hw * 2.0) + 0.5, (lv - 0.5) * th / (hh * 2.0) + 0.5)
+    n = nc * nr
+    idx = i + j * nc
+    pick = lt(fabs(idx - mod(floor(secs() * p("rate")), n)), 0.5)
+    odd = mod(i + j, 2.0)
+    look = T.Switch("look", [c, Cond(pick, c, mono(c)), Cond(gt(odd, 0.5), mono(c), c), CMix(c, tint(c, hue(idx / n)), 0.7),
+                             Cond(gt(odd, 0.5), neg(c), c), Cond(pick, neg(c), c)])
+    return CMix(Solid(T.pcol("background")), look, edge(d))
+
+
+@effect("tilepop", "Tiles fill in", "Split", "The picture is cut into separate tiles that arrive one by one, hold, and start again.",
+        ["tiles", "panels", "assemble", "pinned", "grid", "reveal", "build"],
+        [R("cols", "Across", 1, 8, 3, step=1), R("rows", "Down", 1, 6, 3, step=1), R("gap", "Gap", 0, 0.05, 0.012, step=0.002),
+         R("round", "Rounded corners", 0, 1, 0.2), EN("entrance", "Arrives by", [("pop", "Popping up"), ("slide", "Sliding in"), ("fade", "Fading in"), ("flip", "Flipping over")]),
+         EN("order", "Order", [("reading", "Left to right"), ("random", "Random"), ("centre", "From the centre")]), CYCLE, BG, T.SEED])
+def _tilepop(_t):
+    """Each tile starts at a time set by its order; its own 0..1 progress drives a scale, slide, fade or flip about the tile centre."""
+    nc, nr = p("cols"), p("rows")
+    i, j = cell(u * nc), cell(v * nr)
+    n = nc * nr
+    key = T.Switch("order", [(i + j * nc) / fmax(n - 1.0, 1.0), hash2(i + p("seed") * 3.0, j),
+                             hypot(i + 0.5 - nc / 2.0, j + 0.5 - nr / 2.0) / hypot(nc / 2.0, nr / 2.0)])
+    ph = fract(secs() / p("cycle"))
+    q = clamp((ph - key * 0.55) / 0.2, 0.0, 1.0)
+    e = 1.0 - sq(1.0 - q)
+    cu, cv = (i + 0.5) / nc, (j + 0.5) / nr
+    ent = p("entrance")
+    sc = T.Switch("entrance", [e * (1.0 + 0.25 * sin(q * PI)), 1.0, 1.0, fmax(fabs(cos((1.0 - q) * PI * 0.5)), 0.0)])
+    sy = T.Switch("entrance", [0.0, (1.0 - e) * (mod(i, 2.0) * 2.0 - 1.0) * 1.2 / nr, 0.0, 0.0])
+    sx_ = fmax(sc, 0.001)
+    sy_ = Cond(gt(ent, 2.5), 1.0, sx_)
+    su = cu + (u - cu) / sx_
+    sv = cv + (v - cv - sy) / sy_
+    tw, th = aspect / nc, 1.0 / nr
+    g = p("gap")
+    hw, hh = fmax(tw * 0.5 - g * 0.5, 0.001), fmax(th * 0.5 - g * 0.5, 0.001)
+    d = rbox(fabs(su - cu) * aspect, fabs(sv - cv), hw, hh, p("round") * fmin(hw, hh))
+    alpha = Cond(gt(ent, 1.5), Cond(gt(ent, 2.5), gt(q, 0.0), e), gt(q, 0.0))
+    return CMix(Solid(T.pcol("background")), A(su, sv), edge(d) * alpha)
+
+
+@effect("tileflash", "Tile flashes", "Split", "Squares of a grid flash white, dark, in colour or black-and-white in a random order.",
+        ["grid", "flash", "strobe", "dancefloor", "random", "blocks", "beat"],
+        [R("cols", "Squares across", 2, 12, 5, step=1), EN("mode", "Flash", [("white", "White"), ("dark", "Dark"), ("colours", "Colours"), ("mono", "Black and white")]),
+         R("rate", "Flashes per second", 1, 20, 6, step=0.5), R("amount", "How many", 0.05, 1, 0.35), R("lines", "Grid lines", 0, 1, 0.3), T.SEED],
+        flashing=True)
+def _tileflash(_t):
+    """Square (i, j) is lit at step k when its hash clears a threshold; grid lines are dark seams."""
+    nc = p("cols")
+    nr = fmax(1.0, floor(nc / aspect + 0.5))
+    i, j = cell(u * nc), cell(v * nr)
+    k = floor(secs() * p("rate"))
+    on = lt(fract(hash2(i + p("seed") * 5.0, j) + k * 0.618034), p("amount") * 0.6)  # about the same share lit at every step
+    c = A()
+    lit = T.Switch("mode", [Light(c, WHITE, 0.75 * on), CScale(c, 1.0 - 0.85 * on), CMix(c, hue(hash2(i + k, j + 3.0)), 0.8 * on),
+                            Cond(on, mono(c), c)])
+    du = fabs(fract(u * nc) - 0.5) * aspect / nc
+    dv = fabs(fract(v * nr) - 0.5) / nr
+    seam = 1.0 - p("lines") * 0.8 * (1.0 - smooth(0.0, 0.004, fmin(aspect / nc * 0.5 - du, 0.5 / nr - dv)))
+    return CScale(lit, seam)
+
+
+@effect("tileflip", "Flipping tiles", "Split", "A grid of copies where the tiles flip over like cards, one after another.",
+        ["flip", "cards", "grid", "quarter flip", "turn", "copies"],
+        [R("cols", "Across", 1, 4, 2, step=1), R("rows", "Down", 1, 4, 2, step=1), R("rate", "Flips per second", 0.25, 4, 1.2, step=0.05),
+         R("gap", "Gap", 0, 0.04, 0.008, step=0.002), BG])
+def _tileflip_fx(_t):
+    """The tile whose turn it is squeezes to a sliver about its centre and opens again, shaded as it turns edge-on."""
+    nc, nr = p("cols"), p("rows")
+    i, j = cell(u * nc), cell(v * nr)
+    lu, lv = fract(u * nc), fract(v * nr)
+    st = secs() * p("rate")
+    turn = lt(fabs(i + j * nc - mod(floor(st), nc * nr)), 0.5)
+    w = Cond(turn, fabs(cos(fract(st) * PI)), 1.0)
+    lx = (lu - 0.5) / fmax(w, 0.001)
+    tw, th = aspect / nc, 1.0 / nr
+    g = p("gap")
+    hw, hh = fmax(tw * 0.5 - g * 0.5, 0.001), fmax(th * 0.5 - g * 0.5, 0.001)
+    d = rbox(fabs(lx) * tw, fabs(lv - 0.5) * th, hw, hh, 0.0)
+    c = CScale(A(lx * tw / (hw * 2.0) + 0.5, (lv - 0.5) * th / (hh * 2.0) + 0.5), 0.55 + 0.45 * w)
+    return CMix(Solid(T.pcol("background")), c, edge(d) * gt(w, 0.002))
+
+
+@effect("reels", "Reels", "Split", "Strips of the picture roll like slot-machine reels and line up, or sway out of line.",
+        ["slot", "reels", "strips", "stagger", "columns", "rows", "drift"],
+        [R("count", "Strips", 2, 12, 4, step=1), EN("orientation", "Strips", [("vertical", "Columns rolling up and down"), ("horizontal", "Rows sliding across")]),
+         EN("mode", "Movement", [("spin", "Roll and line up"), ("sway", "Sway out of line")]), R("amount", "Distance", 0.05, 2, 1, step=0.05),
+         R("gap", "Gap", 0, 0.02, 0.004, step=0.001), CYCLE])
+def _reels(_t):
+    """Strip i is offset along its length (wrapping like a reel); rolls ease to rest one after another, sways follow a sine."""
+    vert = T.Switch("orientation", [1.0, 0.0])
+    across, along_ = vert * u + (1.0 - vert) * v, vert * v + (1.0 - vert) * u
+    n = p("count")
+    i = cell(across * n)
+    sgn = mod(i, 2.0) * 2.0 - 1.0
+    ph = fract(secs() / p("cycle"))
+    q = clamp(ph * 1.6 - 0.6 * i / fmax(n - 1.0, 1.0), 0.0, 1.0)
+    off = T.Switch("mode", [p("amount") * sgn * pw(1.0 - q, 3.0), p("amount") * 0.12 * sgn * sin(2.0 * PI * (secs() / p("cycle")) + i * 0.9)])
+    al = fract(along_ + off)
+    ua, va = vert * u + (1.0 - vert) * al, vert * al + (1.0 - vert) * v
+    seam = fabs(fract(across * n) - 0.5) / n * (vert * aspect + (1.0 - vert))
+    return CScale(A(ua, va), smooth(0.0, 0.0008, 0.5 / n * (vert * aspect + (1.0 - vert)) - seam - p("gap") * 0.5))
+
+
+@effect("bands", "Bands", "Split", "Alternate bands shown differently (black-and-white, negative, tinted...) that drift across.",
+        ["bands", "stripes", "bars", "alternate", "negative bars", "mono"],
+        [R("count", "Bands", 2, 24, 6, step=1), EN("orientation", "Bands run", [("vertical", "Up and down"), ("horizontal", "Across"), ("diagonal", "Diagonally")]),
+         EN("treat", "Every other band", TREATS), R("width", "Width of the changed bands", 0.1, 0.9, 0.5), R("drift", "Drift", -2, 2, 0.4, step=0.05)])
+def _bands(_t):
+    """Bands along u, v or a diagonal; the changed part of each pair moves with time."""
+    o = p("orientation")
+    x = Cond(lt(o, 0.5), u, Cond(lt(o, 1.5), v, (u * aspect + v) / (aspect + 1.0)))
+    pos = x * p("count") * 0.5 + secs() * p("drift")
+    on = lt(fract(pos), p("width"))
+    c = A()
+    return Cond(on, treat(c, "treat"), c)
+
+
+@effect("colorbars", "Colour columns", "Split", "Columns of strong colour fill the bright parts; dark parts stay a silhouette.",
+        ["colour bars", "cmyk", "pop art", "silhouette", "columns", "rainbow"],
+        [R("count", "Columns", 3, 12, 6, step=1), EN("palette", "Colours", [("bright", "Bright"), ("cmy", "Cyan, yellow, magenta"), ("pastel", "Pastel"), ("rainbow", "Rainbow")]),
+         R("threshold", "Silhouette level", 0.05, 0.9, 0.35), R("texture", "Keep detail", 0, 1, 0.35), R("drift", "Drift", -1, 1, 0, step=0.05)])
+def _colorbars(_t):
+    """Column k gets palette colour k; it is scaled by a soft step of the picture's brightness, plus some of its detail."""
+    n = p("count")
+    k = cell(fract(u + secs() * p("drift") * 0.2) * n)
+    col = T.Switch("palette", [palette(k, BRIGHT), palette(k, CMY), palette(k, PASTEL), hue(k / n)])
+    lum = Luma(A())
+    th = p("threshold")
+    return CScale(col, smooth(th - 0.08, th + 0.08, lum) * (1.0 - p("texture") + p("texture") * (0.4 + lum)))
+
+
+@effect("splittone", "Split look", "Split", "One side of a line, or a band, is shown differently; the line can sweep across.",
+        ["split", "half", "slash", "diagonal", "recolour", "black and white", "band"],
+        [R("angle", "Angle", -90, 90, 0, step=1, unit="°"), EN("treat", "Changed part", TREATS), EN("shape", "Part", [("half", "One side"), ("band", "A band")]),
+         R("width", "Band width", 0.05, 0.8, 0.3), R("speed", "Sweep speed", -1, 1, 0.25, step=0.05), R("line", "Line", 0, 1, 0.6), T.COL("color", "Line colour", "#ffffff")])
+def _splittone(_t):
+    """Signed position across the line's normal; the line sweeps back and forth; a thin bright line marks the edge."""
+    th = deg(p("angle"))
+    x, y = (u - 0.5) * aspect, v - 0.5
+    ext = fabs(cos(th)) * aspect + fabs(sin(th))
+    d = (x * cos(th) + y * sin(th)) / ext
+    pos = (mirror(secs() * p("speed") + 1.0) - 0.5) * 0.9
+    band = T.Switch("shape", [d - pos, fabs(d - pos) - p("width") * 0.5])
+    c = A()
+    out = Cond(lt(band, 0.0), treat(c, "treat"), c)
+    return Light(out, T.pcol("color"), p("line") * exp(-sq(band / 0.0025)) * 0.9)
+
+
+@effect("quarters", "Quarters apart", "Split", "A black cross splits the picture into four; the quarters push apart on a beat and can change look in turn.",
+        ["quarters", "four", "cross", "split", "pieces", "beat"],
+        [R("gap", "Gap", 0, 0.12, 0.05, step=0.005), R("bpm", "Beats per minute", 30, 240, 100, step=1),
+         EN("treat", "Quarters", [("none", "Unchanged"), ("mono", "Black-and-white in turns"), ("flash", "Flash in turns")]), BG])
+def _quarters_fx(_t):
+    """Each quarter is drawn shifted outward by half the (beating) gap; where the shift leaves its own quarter, the background shows."""
+    beat = secs() * p("bpm") / 60.0
+    gap = p("gap") * (0.35 + 0.65 * exp(-fract(beat) * 4.0))
+    sx, sy = Cond(lt(u, 0.5), -1.0, 1.0), Cond(lt(v, 0.5), -1.0, 1.0)
+    ua, va = u - sx * gap * 0.5 / aspect, v - sy * gap * 0.5
+    ok = gt((ua - 0.5) * sx, 0.0) * gt((va - 0.5) * sy, 0.0)
+    q = (sx + 1.0) * 0.5 + (sy + 1.0)
+    turn = lt(fabs(q - mod(floor(beat), 4.0)), 0.5)
+    c = A(ua, va)
+    look = T.Switch("treat", [c, Cond(turn, mono(c), c), Light(c, WHITE, turn * 0.7 * exp(-fract(beat) * 5.0))])
+    return Cond(ok, look, Solid(T.pcol("background")))
+
+
+@effect("wedges", "Wedges", "Split", "The frame is cut into wedges from the centre that twist or push apart.",
+        ["wedges", "radial", "slices", "spokes", "pie", "twist"],
+        [R("count", "Wedges", 3, 24, 8, step=1), EN("mode", "Movement", [("twist", "Twist alternately"), ("push", "Push out alternately")]),
+         R("amount", "Strength", 0, 1, 0.5), R("speed", "Speed", 0.1, 4, 1, step=0.05), R("seams", "Seams", 0, 1, 0.4)])
+def _wedges(_t):
+    """Polar coordinates about the centre; alternate wedges rotate or scale their contents and dark seams mark the cuts."""
+    x, y = (u - 0.5) * aspect, v - 0.5
+    ang, rad = atan2(y, x), hypot(x, y)
+    n = p("count")
+    pos = (ang + PI) / (2.0 * PI) * n
+    k = cell(pos)
+    sgn = mod(k, 2.0) * 2.0 - 1.0
+    wob = sin(secs() * p("speed") * 2.0 * PI) * p("amount")
+    a2 = ang + T.Switch("mode", [sgn * wob * 0.25, 0.0])
+    r2 = rad * T.Switch("mode", [1.0, 1.0 / (1.0 + sgn * wob * 0.15)])
+    c = A(mirror(r2 * cos(a2) / aspect + 0.5), mirror(r2 * sin(a2) + 0.5))
+    seam = fabs(fract(pos) - 0.5) * 2.0 * PI / n * rad
+    return CScale(c, 1.0 - p("seams") * 0.8 * (1.0 - smooth(0.0, 0.003, 0.5 * 2.0 * PI / n * rad - seam)))
+
+
+@effect("ring", "Ring of copies", "Split", "Small copies of the picture in a turning ring.", ["ring", "circle", "copies", "orbit", "carousel"],
+        [R("count", "Copies", 3, 12, 8, step=1), R("radius", "Ring size", 0.15, 0.48, 0.34), R("size", "Copy size", 0.05, 0.35, 0.15),
+         R("spin", "Turn speed", -120, 120, 20, step=1, unit="°/s"), EN("tilt", "Copies", [("follow", "Follow the ring"), ("upright", "Stay upright")]), BG])
+def _ring(_t):
+    """The nearest slot on the ring by angle; the pixel's offset from that slot, turned into the copy's frame, samples a small copy."""
+    x, y = (u - 0.5) * aspect, v - 0.5
+    n = p("count")
+    rot = deg(secs() * p("spin"))
+    step = 2.0 * PI / n
+    k = floor((atan2(y, x) - rot) / step + 0.5)
+    a = rot + k * step
+    dx, dy = x - p("radius") * cos(a), y - p("radius") * sin(a)
+    t_ = Cond(lt(p("tilt"), 0.5), a + PI * 0.5, 0.0)
+    lx = dx * cos(t_) + dy * sin(t_)
+    ly = -dx * sin(t_) + dy * cos(t_)
+    s = p("size")
+    d = rbox(fabs(lx), fabs(ly), s * aspect * 0.5, s * 0.5, s * 0.08)
+    return CMix(Solid(T.pcol("background")), A(lx / (s * aspect) + 0.5, ly / s + 0.5), edge(d))
+
+
+@effect("lightgrid", "Light grid", "Light", "Glowing lines in a grid over the picture, or dark window bars that breathe.",
+        ["grid", "neon", "lines", "glow", "window", "laser", "bars"],
+        [R("cols", "Lines across", 1, 16, 4, step=1), R("rows", "Lines down", 1, 10, 3, step=1), EN("mode", "Lines", [("glow", "Glowing"), ("bars", "Dark bars")]),
+         T.COL("color", "Colour", "#5ef2ff", simple=True), R("width", "Width", 0.002, 0.05, 0.01, step=0.001), R("speed", "Pulse speed", 0, 4, 1, step=0.05),
+         T.COL("background", "Bar colour", "#000000")])
+def _lightgrid(_t):
+    """Distance to the nearest grid line (in frame heights); a glow falls off with it, or bars cover it, both pulsing."""
+    nc, nr = p("cols") + 1.0, p("rows") + 1.0
+    dx = fabs(fract(u * nc + 0.5) - 0.5) * aspect / nc
+    dy = fabs(fract(v * nr + 0.5) - 0.5) / nr
+    dd = fmin(dx, dy)
+    pul = 0.6 + 0.4 * sin(secs() * p("speed") * 2.0 * PI)
+    w = p("width")
+    glow = Screen(A(), T.pcol("color"), clamp(exp(-dd / (w * 0.6)) * pul * 1.2, 0.0, 1.0))
+    bars = Cond(lt(dd, w * (0.4 + pul)), Solid(T.pcol("background")), A())
+    return T.Switch("mode", [glow, bars])
+
+
+@effect("rays", "Light rays", "Light", "Beams of light fan out from a point and turn slowly.", ["rays", "beams", "god rays", "fan", "shine", "spotlight"],
+        [R("count", "Rays", 3, 40, 14, step=1), R("amount", "Brightness", 0, 1, 0.6), R("spread", "Ray width", 0.05, 0.9, 0.35),
+         R("spin", "Turn speed", -90, 90, 12, step=1, unit="°/s"), *T.POINT("focus", "From", simple=True), T.COL("color", "Colour", "#fff2c4", simple=True)])
+def _rays(_t):
+    """A periodic angular pattern about the focus, sharpened by a power, flickering gently and fading with distance."""
+    fx, fy = T.focus()
+    x, y = (u - fx) * aspect, v - fy
+    ang = atan2(y, x) + deg(secs() * p("spin"))
+    k = fmax(cos(ang * p("count")), 0.0)
+    beam = pw(k, 1.0 / fmax(p("spread"), 0.05) * 2.0) * (0.75 + 0.25 * noise1(ang * 3.0 + secs()))
+    fall = exp(-hypot(x, y) * 1.4)
+    return Screen(A(), T.pcol("color"), clamp(beam * fall * p("amount") * 1.6, 0.0, 1.0))
+
+
+@effect("shards", "Shards", "Split", "The picture breaks into triangular shards that drift apart and settle back.",
+        ["shatter", "shards", "broken glass", "break", "pieces", "triangles"],
+        [R("size", "Shards across", 2, 12, 5, step=1), R("amount", "Spread", 0, 1, 0.5), CYCLE, R("shade", "Shading", 0, 1, 0.5), BG, T.SEED])
+def _shards(_t):
+    """Squares split along a random diagonal; each triangle moves out from the centre (and a little at random) by a pulse.
+    A pixel samples the picture shifted back by its shard's offset, and shows the background where that lands outside the shard."""
+    n = p("size")
+    rows = fmax(1.0, floor(n / aspect + 0.5))
+
+    def shard(uu, vv):
+        i, j = cell(uu * n), cell(vv * rows)
+        fu, fv = fract(uu * n), fract(vv * rows)
+        diag = gt(hash2(i + p("seed"), j), 0.5)
+        tri = Cond(diag, gt(fu, fv), gt(fu + fv, 1.0))
+        return i, j, tri
+    i, j, tri = shard(u, v)
+    cx, cy = (i + 0.5) / n - 0.5, (j + 0.5) / rows - 0.5
+    h1, h2 = hash2(i * 3.0 + tri, j + p("seed")), hash2(j * 5.0 + tri, i + 11.0)
+    pulse = sq(sin(fract(secs() / p("cycle")) * PI)) * p("amount") * 0.1
+    ox, oy = (cx * 1.4 + h1 - 0.5) * pulse, (cy * 1.4 + h2 - 0.5) * pulse
+    su, sv = u - ox / aspect, v - oy
+    i2, j2, tri2 = shard(su, sv)
+    same = lt(fabs(i2 - i) + fabs(j2 - j) + fabs(tri2 - tri), 0.5) * gt(su, 0.0) * lt(su, 1.0) * gt(sv, 0.0) * lt(sv, 1.0)
+    c = CScale(A(su, sv), 1.0 - p("shade") * 0.6 * h1 * pulse / 0.1)
+    return Cond(same, c, Solid(T.pcol("background")))
+
+
+@effect("cardturn", "Card turn", "Motion", "The picture becomes a card turning round in 3D, showing its back as a mirror image.",
+        ["card", "turn", "spin", "3d", "cube card", "rotate", "flip"],
+        [R("rate", "Turns per second", 0.05, 2, 0.4, step=0.05), EN("axis", "Turns about", [("vertical", "Upright axis"), ("horizontal", "Level axis")]),
+         R("size", "Card size", 0.4, 1, 0.8), R("perspective", "Perspective", 0, 1, 0.6, simple=False), BG])
+def _cardturn(_t):
+    """The flip transition's projection with a steadily increasing angle; the back face samples the picture mirrored."""
+    D = 0.9 + 3.0 * (1.0 - p("perspective"))
+    phi = secs() * p("rate") * 2.0 * PI
+    sc = p("size")
+    horiz = T.Switch("axis", [1.0, 0.0])
+    xs = Cond(gt(horiz, 0.5), u - 0.5, v - 0.5) / sc
+    ys = Cond(gt(horiz, 0.5), v - 0.5, u - 0.5) / sc
+    c, sn = cos(phi), sin(phi)
+    s = xs * D / (D * c + xs * sn)
+    y = ys * (D - s * sn) / D
+    ok = lt(fabs(s), 0.5) * lt(fabs(y), 0.5)
+    ss = Cond(gt(c, 0.0), s, -s)
+    face = Cond(gt(horiz, 0.5), A(ss + 0.5, y + 0.5), A(y + 0.5, ss + 0.5))
+    return Cond(ok, CScale(face, 0.6 + 0.4 * fabs(c)), Solid(T.pcol("background")))
+
+
+@effect("kaleido", "Kaleidoscope", "Split", "Mirrored slices of the picture turn around the centre like a kaleidoscope.",
+        ["kaleidoscope", "mirror", "symmetry", "mandala", "trippy"],
+        [R("segments", "Slices", 2, 16, 6, step=1), R("spin", "Turn speed", -90, 90, 15, step=1, unit="°/s"), R("zoom", "Zoom", 0.5, 2.5, 1, step=0.05)])
+def _kaleido(_t):
+    """The angle is folded into one slice and mirrored within it; the radius is scaled by the zoom."""
+    x, y = (u - 0.5) * aspect, v - 0.5
+    seg = 2.0 * PI / p("segments")
+    a = mod(atan2(y, x) + deg(secs() * p("spin")), seg)
+    a = fabs(a - seg * 0.5)
+    rad = hypot(x, y) / p("zoom")
+    return A(mirror(rad * cos(a) / aspect + 0.5), mirror(rad * sin(a) + 0.5))
 
 
 def catalogue():

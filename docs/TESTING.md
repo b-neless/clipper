@@ -49,6 +49,9 @@ Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/
 ## On-preview editing
 `python tests/gizmo_test.py` drives the editor with the mouse: drag, snap, corner scale, rotate (with snapping), double-click typing, × delete, undo, Q/W delete left/right, markers and mirror. It then exports a white, scaled, rotated text and checks its centre, angle and size match the preview, and that a mirrored part exports mirrored.
 
+## Checking only some formulas
+`WAVER_ONLY=fx_ python tests/transitions_test.py` compares only the items whose id starts with the given text (fx_ for effects, in_/out_/combo_ for part animations).
+
 ## Keyframes
 `python tests/gizmo_test.py` also adds a keyframe with the Edit panel's button, drags the text at a later time (which adds a second one), checks the position halfway is eased between them, exports, and compares the exported frame halfway with the paused preview.
 

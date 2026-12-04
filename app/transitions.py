@@ -246,7 +246,11 @@ class Sample(Colour):
 class Solid(Colour):
     def __init__(self, rgb): self.rgb = [E(c) for c in rgb]
     def gl(self): return "vec3(" + ",".join(c.gl() for c in self.rgb) + ")"
-    def _np(self, ev): return np.array([c.np(ev) for c in self.rgb], dtype=np.float32)
+    def _np(self, ev):
+        vals = [c.np(ev) for c in self.rgb]
+        if all(_isnum(x) for x in vals):
+            return np.array(vals, dtype=np.float32)
+        return np.stack(np.broadcast_arrays(*[np.asarray(x, dtype=np.float32) for x in vals]), axis=-1)  # a colour per pixel
 
 
 class CMix(Colour):

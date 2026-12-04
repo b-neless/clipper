@@ -82,7 +82,10 @@ window.render = async (A, B, jobs) => {
 
 PROGS = [0.15, 0.35, 0.5, 0.65, 0.85]
 jobs, meta = [], []
+ONLY = os.environ.get("WAVER_ONLY", "")  # e.g. WAVER_ONLY=fx_ checks just the effects
 for it in T.CATALOGUE + AN.ANIMATIONS + FX.EFFECTS:
+    if ONLY and not it["id"].startswith(ONLY):
+        continue
     for vi, prm in enumerate(variant(it["id"])):
         clean = T.clean_params(it["id"], prm)
         gl_params = {k: (T.hex_rgb(v) if isinstance(v, str) else float(v)) for k, v in clean.items()}
