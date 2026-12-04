@@ -83,6 +83,19 @@ proj_tr = {"clip_id": clip["id"], "segments": [{"a": 0.3, "b": 2.0, "speed": 1, 
            "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
            "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Transitions"}}
 print("edit transitions:", run_job(api("export", project=proj_tr)), "expected dur", round(1.7 + 2.0 + 0.8, 2))
+proj_an = {"clip_id": clip["id"], "segments": [
+    {"a": 0.3, "b": 2.3, "speed": 1, "anim": {"in": {"id": "in_fade", "dur": 0.5}, "out": {"id": "out_zoomin", "dur": 0.4}}, "tr": {"id": "dissolve", "dur": 0.4}},
+    {"a": 3.0, "b": 4.5, "speed": 0.5, "anim": {"combo": {"id": "combo_pulse"}}}],
+    "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+    "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Animations"}}
+res = run_job(api("export", project=proj_an))
+print("edit animations:", res, "expected dur", round(2.0 + 1.5 / 0.5, 2))
+if res[0] == "done":
+    pth = app.exporter.jobs[[k for k in app.exporter.jobs][-1]]["path"]
+    import subprocess as _sp
+    lum = _sp.run([app.ff.path, "-v", "info", "-i", pth, "-vf", "select='lt(n\\,4)',signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"],
+                  capture_output=True, text=True).stderr
+    print("first frames' brightness (fade in starts dark):", [round(float(x.split("=")[1]), 1) for x in lum.split() if "YAVG=" in x][:4])
 print("export history:", len(api("exports")["history"]))
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

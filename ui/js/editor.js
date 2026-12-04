@@ -37,7 +37,7 @@ async function openEditor(id) {
   Ed.id = id;
   Ed.a = null; Ed.pieces = []; Ed.D = 0; Ed.wantPlay = false;
   Ed.pz = 1; Ed.px = 0; Ed.py = 0; applyPreviewZoom();
-  TR.reset(); TR.load();
+  TR.reset(); AN.reset(); TR.load().then(() => AN.load()).then(() => { if (Ed.active && Ed.tab === "part") renderInspector(); });
   setLoading(true, id);
   put($("#tl-canvas"), h("div", { class: "loading", style: { height: "180px" } }));
   put($("#tl-heads"));
@@ -95,7 +95,7 @@ Ed.close = function () {
   Ed.audios.forEach((au) => { au.pause(); au.removeAttribute("src"); au.load(); });
   Object.values(Ed.sfxPlayers).forEach((au) => au.pause());
   Ed.audios = []; Ed.gains = []; Ed.sfxPlayers = {};
-  TR.reset();
+  TR.reset(); AN.reset();
   if (Ed.ctx) { Ed.ctx.close().catch(() => {}); Ed.ctx = null; }
   video.removeAttribute("src"); video.load();
 };
@@ -140,8 +140,8 @@ function keptSegs() {
     const a = Math.max(p.a, Ed.inT), b = Math.min(p.b, Ed.outT);
     if (b - a > 0.04) {
       const last = out[out.length - 1];
-      if (last && !last.tr && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1) && last.flip === (p.flip || "")) { last.b = b; last.p = i; last.tr = p.tr || null; }
-      else out.push({ a, b, speed: p.speed || 1, p: i, tr: p.tr || null, flip: p.flip || "" });
+      if (last && !last.tr && !last.anim && !p.anim && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1) && last.flip === (p.flip || "")) { last.b = b; last.p = i; last.tr = p.tr || null; }
+      else out.push({ a, b, speed: p.speed || 1, p: i, tr: p.tr || null, flip: p.flip || "", anim: p.anim || null });
     }
   });
   return out;
@@ -237,6 +237,7 @@ function drawPlayhead(t) {
   if (video.style.transform !== tf) { video.style.transform = tf; const bg = $("#ed-bg"); if (bg) bg.style.transform = tf; }
   renderTextLayer(t); renderOverlayLayer(t);
   if (!Ed.playing) TR.still(t);
+  AN.update(t);
   if (Ed.playing) { const sc = $("#tl-scroll"), x = xOf(t); if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
 }
 
@@ -577,7 +578,14 @@ function wireTimeline() {
 function splitAt(t) {
   const i = Ed.pieces.findIndex((p) => t > p.a + 0.08 && t < p.b - 0.08);
   if (i < 0) return toast("Can't split here", "Move the playhead inside a part, away from its edges.", { kind: "error", ms: 3000 });
-  edit(() => { const p = Ed.pieces[i]; Ed.pieces.splice(i, 1, { ...p, b: t, tr: null }, { ...p, a: t }); Ed.sel = { type: "piece", i: i + 1 }; });
+  edit(() => {
+    const p = Ed.pieces[i], first = { ...p, b: t, tr: null }, second = { ...p, a: t };
+    if (p.anim && !p.anim.combo) {  // the In animation stays at the start, the Out at the end
+      first.anim = p.anim.in ? { in: p.anim.in } : undefined; second.anim = p.anim.out ? { out: p.anim.out } : undefined;
+      if (!first.anim) delete first.anim; if (!second.anim) delete second.anim;
+    }
+    Ed.pieces.splice(i, 1, first, second); Ed.sel = { type: "piece", i: i + 1 };
+  });
 }
 /* Delete everything in the part under the playhead before it (left) or after it (right); the rest closes up. */
 function deleteSide(side) {
@@ -802,6 +810,7 @@ function renderInspector(tab) {
       const p = Ed.pieces[s.i];
       parts = [h("b", {}, `Part ${s.i + 1}: ${fmt(p.a)} to ${fmt(p.b)}`), field("Speed", seg(p, "speed", SPEEDS.map((v) => [v, `${v}×`]))),
         h("div", { class: "hint" }, (p.speed || 1) < 1 ? "Slow motion. The sound keeps its pitch." : (p.speed || 1) > 1 ? "Sped up. The sound keeps its pitch." : "Pick a speed for just this part. Split first (S) to slow down a single moment."),
+        ...renderAnimationPanel(field, s.i),
         field("Mirror and flip", h("div", { class: "seg" }, h("button", { class: (p.flip || "").includes("h") ? "on" : "", onclick: () => toggleFlip("h") }, "Mirror"),
           h("button", { class: (p.flip || "").includes("v") ? "on" : "", onclick: () => toggleFlip("v") }, "Upside down"))),
         h("button", { class: "btn", onclick: deleteSel }, p.off ? "Restore this part" : "Cut this part")];

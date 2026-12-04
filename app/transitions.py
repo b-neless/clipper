@@ -1431,6 +1431,42 @@ def _read_frames(proc, w, h, n):
     return frames
 
 
+def render_single(ff_path, src, anim_id, params, start, speed, n, fps, geometry, w, h, out, encoder_args, flip="",
+                  progress=None, cancelled=lambda: False):
+    """Render an animation (one picture) to `out`: n frames from `start` (source seconds) at `speed`, frame k at progress k/n."""
+    vf = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={fps}" + (f",{flip}" if flip else "") + \
+        (f",{geometry.replace('@', 'g')}" if geometry else "") + f",scale={w}:{h},format=yuv444p"
+    dec = subprocess.Popen([ff_path, "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, start):.4f}", "-i", str(src),
+                            "-an", "-sn", "-vf", vf, "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "yuv444p", "-"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_no_window())
+    enc = subprocess.Popen([ff_path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv444p",
+                            "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", *encoder_args, str(out)],
+                           stdin=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
+    last = None
+    try:
+        frame_bytes = w * h * 3
+        for i in range(n):
+            if cancelled():
+                raise InterruptedError
+            raw = dec.stdout.read(frame_bytes)
+            if len(raw) == frame_bytes:
+                p_ = np.frombuffer(raw, np.uint8).reshape(3, h, w)
+                last = yuv_to_rgb(p_[0], p_[1], p_[2])
+            if last is None:
+                raise RuntimeError("Couldn't read the frames for an animation")
+            rgb = render_frame(anim_id, params, last, last, i / n)
+            enc.stdin.write(b"".join(q.tobytes() for q in rgb_to_yuv(rgb)))
+            if progress:
+                progress((i + 1) / n)
+        enc.stdin.close()
+        if enc.wait() != 0:
+            raise RuntimeError(enc.stderr.read().decode(errors="replace")[-400:])
+    finally:
+        dec.kill()
+        if enc.poll() is None:
+            enc.kill()
+
+
 def render_clip(ff_path, src, item, a_start, a_speed, b_start, b_speed, fps, geometry, w, h, out, encoder_args,
                 progress=None, cancelled=lambda: False, flips=("", "")):
     """Render one transition to `out`: decode its two windows, run the formula on every frame, encode losslessly."""

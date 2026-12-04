@@ -1,4 +1,4 @@
-"""Preview and export draw the same transitions.
+"""Preview and export draw the same transitions (and clip animations).
 
 Every transition is rendered two ways on the same two pictures: by the editor's WebGL shader (headless Chrome) and by
 the export's numpy renderer (app/transitions.py), at several points of its progress and with default and changed
@@ -13,6 +13,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from app import transitions as T
+from app import animations as AN  # clip animations use the same renderer; checked here too
 
 W, H = 320, 180
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -80,7 +81,7 @@ window.render = async (A, B, jobs) => {
 
 PROGS = [0.15, 0.35, 0.5, 0.65, 0.85]
 jobs, meta = [], []
-for it in T.CATALOGUE:
+for it in T.CATALOGUE + AN.ANIMATIONS:
     for vi, prm in enumerate(variant(it["id"])):
         clean = T.clean_params(it["id"], prm)
         gl_params = {k: (T.hex_rgb(v) if isinstance(v, str) else float(v)) for k, v in clean.items()}

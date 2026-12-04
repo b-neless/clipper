@@ -914,6 +914,15 @@ class Api:
 
     _transitions = None
 
+    _animations = None
+
+    def animations(self):
+        """Every clip animation (In, Out, Combo): metadata, parameters and its preview shader."""
+        if Api._animations is None:
+            from . import animations
+            Api._animations = animations.catalogue()
+        return Api._animations
+
     def transitions(self):
         """Every transition: metadata, parameters and its preview shader (the export runs the same formulas)."""
         if Api._transitions is None:

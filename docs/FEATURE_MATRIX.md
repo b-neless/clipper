@@ -60,6 +60,7 @@ How each feature was checked:
 | Text (4 fonts, colour, box, position, size, timing) | Auto (frame checked) |
 | Text and images on the preview: select, move with centre snapping, corner scale, rotate handle with snapping, × delete, double-click to type, align buttons, numeric X/Y/scale/rotate | Auto (tests/gizmo_test.py drives it with the mouse; export matches preview: centre within 0.5% of the frame, angle within 0.1°, size within 1%) |
 | Delete left / right of the playhead (Q / W), markers (N, [ ]) | Auto (tests/gizmo_test.py) |
+| Part animations: 18 In, 18 Out, 5 Combo, with settings and length; preview draws the export's formulas | Auto: tests/transitions_test.py (WebGL vs numpy for every animation and setting), tests/anim_test.py (pick from the panel, preview drawn, export frame matches the paused preview, length kept), tests/backend_test.py (fade-in starts black, durations exact) |
 | Mirror / upside down per part (preview, transitions, export) | Auto (export frame matches the mirrored source; transition preview checked by eye) |
 | Image/GIF/sticker overlays (drag to place, size, timing) | Auto (frame checked) |
 | Sound effects (12 built-in, import your own) | Auto |

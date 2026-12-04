@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import ffmpeg_tools, textrender, transitions
+from . import animations, ffmpeg_tools, textrender, transitions  # animations registers its formulas
 from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
@@ -59,19 +59,37 @@ def _segments(project, dur):
     items = []
     for s in project.get("segments") or [[0, dur]]:
         tr = None
-        flip = ""
+        flip, anim = "", None
         if isinstance(s, dict):
             a, b, sp, tr, flip = s.get("a", 0), s.get("b", dur), s.get("speed", 1), s.get("tr"), str(s.get("flip") or "")
+            anim = _clean_anim(s.get("anim"))
         else:
             a, b, sp = s[0], s[1], (s[2] if len(s) > 2 else 1)
         a, b = max(0.0, float(a)), min(dur, float(b))
         sp = min(max(float(sp or 1), 0.25), 4.0)
         if b - a >= 0.05:
-            items.append(((a, b, sp), tr if isinstance(tr, dict) else None, flip_filters(flip)))
+            items.append(((a, b, sp), tr if isinstance(tr, dict) else None, flip_filters(flip), anim))
     items.sort(key=lambda x: x[0])
     if not items:
         raise ValueError("Nothing left to export - every part is cut out")
-    return [x[0] for x in items], [x[1] for x in items], [x[2] for x in items]
+    return [x[0] for x in items], [x[1] for x in items], [x[2] for x in items], [x[3] for x in items]
+
+
+def _clean_anim(an):
+    """{'in': {id, dur, params}, 'out': {...}, 'combo': {id, params}} with unknown ids dropped; a combo replaces in/out."""
+    if not isinstance(an, dict):
+        return None
+    out = {}
+    for kind in ("in", "out", "combo"):
+        x = an.get(kind)
+        item = transitions.BY_ID.get(x.get("id")) if isinstance(x, dict) else None
+        if item and item.get("kind") == kind:
+            dur = item["duration"]
+            out[kind] = {"id": item["id"], "params": transitions.clean_params(item["id"], x.get("params") or {}),
+                         "dur": min(max(float(x.get("dur") or dur["default"]), dur["min"]), dur["max"])}
+    if "combo" in out:
+        out = {"combo": out["combo"]}
+    return out or None
 
 
 def flip_filters(flip):
@@ -158,12 +176,56 @@ def _fps(info, ex):
 def transition_plan(info, project):
     """The transitions this export will render (see transitions.plan), with what's needed to render them."""
     dur = float(info.get("duration") or 0)
-    segs, trs, flips = _segments(project, dur)
+    segs, trs, flips, _ = _segments(project, dur)
     ex = project.get("export", {})
     fps = _fps(info, ex)
     if ex.get("format") == "mp3" or transitions.np is None:
         return segs, flips, [], fps
     return segs, flips, transitions.plan(segs, trs, dur, fps), fps
+
+
+def anim_plan(info, project):
+    """The animation clips this export will render: for each animated part, which frames of it, from where in the source.
+
+    A part's animation covers the frames its transitions don't (the half of each neighbouring transition that sits on
+    this part); a transition on a cut takes the place of the In or Out animation at that cut. Frame k of an animation
+    is drawn at progress k/n, which is what the editor shows at that frame's time."""
+    dur = float(info.get("duration") or 0)
+    segs, _, flips, anims = _segments(project, dur)
+    _, _, plan, fps = transition_plan(info, project)
+    if project.get("export", {}).get("format") == "mp3" or transitions.np is None:
+        return []
+    after = {x["k"]: x for x in plan}
+    out = []
+    for i, ((a, b, sp), an) in enumerate(zip(segs, anims)):
+        if not an:
+            continue
+        h_in = after[i - 1]["d"] / 2 if i - 1 in after else 0.0
+        h_out = after[i]["d"] / 2 if i in after else 0.0
+        n = int((b - a) / sp * fps - (h_in + h_out) * fps + 1e-6)
+        if n < 2:
+            continue
+        start = a + h_in * sp
+        if "combo" in an:
+            x = an["combo"]
+            out.append({"k": i, "kind": "combo", "id": x["id"], "params": x["params"], "frames": n, "start": start, "speed": sp,
+                        "flip": flips[i], "offset": 0})
+            continue
+        # a transition on a cut replaces this part's In (or Out) animation at that cut
+        has_in, has_out = "in" in an and i - 1 not in after, "out" in an and i not in after
+        n_in = min(int(round(an["in"]["dur"] * fps)), n if not has_out else n // 2) if has_in else 0
+        n_out = min(int(round(an["out"]["dur"] * fps)), n - n_in) if has_out else 0
+        if n_in >= 2:
+            out.append({"k": i, "kind": "in", "id": an["in"]["id"], "params": an["in"]["params"], "frames": n_in, "start": start,
+                        "speed": sp, "flip": flips[i], "offset": 0})
+        if n_out >= 2:
+            out.append({"k": i, "kind": "out", "id": an["out"]["id"], "params": an["out"]["params"], "frames": n_out,
+                        "start": start + (n - n_out) / fps * sp, "speed": sp, "flip": flips[i], "offset": n - n_out})
+    return out
+
+
+def anim_file(workdir, k, kind):
+    return Path(workdir) / f"anim{k}_{kind}.mkv"
 
 
 def transition_file(workdir, k):
@@ -216,22 +278,50 @@ def build(ff, src, info, project, workdir, encoder, assets):
     h_in = [after[i - 1]["d"] / 2 if i - 1 in after else 0.0 for i in range(n)]   # output seconds each part
     h_out = [after[i]["d"] / 2 if i in after else 0.0 for i in range(n)]          # hands to its transitions
 
+    aplan = [x for x in anim_plan(info, project) if anim_file(workdir, x["k"], x["kind"]).exists()]
+    anim_at = {}
+    for x in aplan:
+        anim_at.setdefault(x["k"], {})[x["kind"]] = x
+
+    normed = bool(plan or aplan)  # parts normalised and joined one by one (transitions or animations in the edit)
+
     # ---------------------------------------------------------------- video pieces
-    if fmt != "mp3" and plan:
+    if fmt != "mp3" and normed:
         # Each part keeps only what the transitions around it don't cover; the transitions are clips rendered
         # beforehand (transitions.render_clip), already at the export's shape and size.
         norm = f"fps={fps_out:g}" + "".join("," + f for f in geo) + ",setsar=1,format=yuv420p"  # '@' made unique below
         g.append(f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)))
         order = []
+        def add_clip(path, label):
+            nonlocal n_inputs, inputs
+            idx, n_inputs = n_inputs, n_inputs + 1
+            inputs += ["-i", str(path)]
+            g.append(f"[{idx}:v]setpts=PTS-STARTPTS,fps={fps_out:g},setsar=1,format=yuv420p[{label}]")
+            order.append(f"[{label}]")
         for i, (a, b, sp) in enumerate(segs):
             fl = f"{flips[i]}," if flips[i] else ""
-            g.append(f"[vs{i}]trim=start={a + h_in[i] * sp:.4f}:end={b - h_out[i] * sp:.4f},setpts=(PTS-STARTPTS)/{sp:.4f},{fl}{norm.replace('@', f'g{i}')}[v{i}]")
-            order.append(f"[v{i}]")
+            an = anim_at.get(i, {})
+            if "combo" in an:
+                g.append(f"[vs{i}]nullsink")
+                add_clip(anim_file(workdir, i, "combo"), f"an{i}c")
+            else:
+                if "in" in an:
+                    add_clip(anim_file(workdir, i, "in"), f"an{i}i")
+                ms = a + h_in[i] * sp + (an["in"]["frames"] / fps_out * sp if "in" in an else 0.0)
+                me = b - h_out[i] * sp - (an["out"]["frames"] / fps_out * sp if "out" in an else 0.0)
+                if "out" in an:  # the out clip starts where the frames run out; end the middle exactly there
+                    me = an["out"]["start"]
+                frames = int(round((me - ms) / sp * fps_out))
+                if frames >= 1:  # an exact number of frames, so later parts land on the frames the preview shows
+                    g.append(f"[vs{i}]trim=start={ms:.4f}:end={me + 3 * sp / fps_out:.4f},setpts=(PTS-STARTPTS)/{sp:.4f},{fl}"
+                             f"{norm.replace('@', f'g{i}')},trim=end_frame={frames},setpts=PTS-STARTPTS[v{i}]")
+                    order.append(f"[v{i}]")
+                else:
+                    g.append(f"[vs{i}]nullsink")
+                if "out" in an:
+                    add_clip(anim_file(workdir, i, "out"), f"an{i}o")
             if i in after:
-                idx, n_inputs = n_inputs, n_inputs + 1
-                inputs += ["-i", str(transition_file(workdir, i))]
-                g.append(f"[{idx}:v]setpts=PTS-STARTPTS,fps={fps_out:g},setsar=1,format=yuv420p[tv{i}]")
-                order.append(f"[tv{i}]")
+                add_clip(transition_file(workdir, i), f"tv{i}")
         g.append("".join(order) + f"concat=n={len(order)}:v=1:a=0[vcat]")
     elif fmt != "mp3":
         if n == 1:
@@ -258,12 +348,14 @@ def build(ff, src, info, project, workdir, encoder, assets):
         if mutes:
             chain += f",volume=0:enable='{_ranges(mutes)}'"
         labels = []
-        if plan:
+        if normed:
             g.append(chain + f",asplit={n}" + "".join(f"[as{k}_{i}]" for i in range(n)))
             for i, (a, b, sp) in enumerate(segs):
                 g.append(",".join([f"[as{k}_{i}]atrim=start={a - h_in[i] * sp:.4f}:end={b + h_out[i] * sp:.4f},asetpts=PTS-STARTPTS",
                                    *_atempo(sp)]) + f"[a{k}_{i}]")
             acc = f"[a{k}_0]"
+            if n == 1:
+                g.append(f"{acc}anull[ac{k}]")
             for i in range(1, n):  # crossfade the sound over each transition, using the same handles
                 lab = f"[a{k}_j{i}]" if i < n - 1 else f"[ac{k}]"
                 if i - 1 in after:
@@ -283,7 +375,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
     m = len(active)
 
     # ---------------------------------------------------------------- join pieces
-    if plan:
+    if normed:
         pass  # video and each audio track were joined above
     elif fmt == "mp3":
         if m:
@@ -299,8 +391,8 @@ def build(ff, src, info, project, workdir, encoder, assets):
     target_h = int(res) if res.isdigit() else None
     fps = str(ex.get("fps", "source"))
     if fmt != "mp3":
-        post = [] if plan else list(geo)
-        if fps.isdigit() and not plan:
+        post = [] if normed else list(geo)
+        if fps.isdigit() and not normed:
             post.append(f"fps={fps}")
         color = ex.get("color") or {}
         preset = COLOR_PRESETS.get(color.get("preset", "none"), "")
@@ -696,12 +788,13 @@ class Exporter:
         """Render every transition to a short lossless clip before the main encode. Returns the progress share used."""
         ff = self.app.ff
         segs, flips, plan, fps = transition_plan(info, project)
-        if not plan:
+        aplan = anim_plan(info, project)
+        if not plan and not aplan:
             return 0.0
         geo, w, h = _geometry(info, project.get("export", {}))
         lossless = (["-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv444p"]
                     if ff.has_encoder("libx264") else ["-c:v", "ffv1", "-pix_fmt", "yuv444p"])
-        total = sum(x["frames"] for x in plan)
+        total = sum(x["frames"] for x in plan) + sum(x["frames"] for x in aplan)
         share = 0.45  # of the progress bar
         done = 0
         job["phase"] = "Rendering transitions"
@@ -723,6 +816,24 @@ class Exporter:
                 log.exception("transition %s at cut %d", item["id"], k)
                 transition_file(workdir, k).unlink(missing_ok=True)  # that cut exports as a plain cut
                 self.app.notify("warning", "A transition couldn't be rendered", "That cut was exported without it.")
+            done += item["frames"]
+        if aplan:
+            job["phase"] = "Rendering animations"
+        for item in aplan:
+            def prog(f, base=done, n=item["frames"]):
+                job["progress"] = share * (base + f * n) / total
+                self.app.emit("export", self.public(job))
+            out = anim_file(workdir, item["k"], item["kind"])
+            try:
+                transitions.render_single(ff.path, src, item["id"], item["params"], item["start"], item["speed"], item["frames"],
+                                          f"{fps:g}", ",".join(geo), w, h, out, lossless, flip=item["flip"], progress=prog,
+                                          cancelled=lambda: job["state"] == "cancelled")
+            except InterruptedError:
+                return share
+            except Exception:
+                log.exception("animation %s on part %d", item["id"], item["k"])
+                out.unlink(missing_ok=True)  # that part exports without it
+                self.app.notify("warning", "An animation couldn't be rendered", "That part was exported without it.")
             done += item["frames"]
         job.pop("phase", None)
         return share
