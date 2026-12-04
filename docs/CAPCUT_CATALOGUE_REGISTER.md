@@ -435,3 +435,9 @@ Spirograph (a bright violet bloom bursts from the middle), Red Safelight, Neon L
 Rainbo…ubbles*, Laser Web, Firework Pulse, Ripple Sweep, Laser Streak.
 Light families: glows and blooms; lens flares and glare rings; laser lines and webs; auroras and sheens; light leaks; rays; flashes and strobes.
 Waver's effects for more Light families (added 2026-12-04): Lens flare, Glow, Laser lines.
+Video effects › Retro, the rest (names; Pro marked *; watched ones described): Vintage Static, Sooty Time*, Old Re… Motion, Conveyor Block, Film Dust Glow, CRT Prompt*, Soft Vignette*, Camcor…r Feed, Blue Grain, Film Frame Roll,
+Sepia Scuffing*, Retro Leak, Audio …ectrum, Grain Flicker, Vignette Noir (black-and-white with heavy dark corners), Rainy View* (the picture behind a rounded dark window frame), Game Of Life*, Neon Corridor,
+Bronze Patina (a bronze monochrome), Pixel …e Menu, Grunge Brush*, Footage Flicker* (green-tinted film with vertical scratches and flicker), Spectr… Surge, Mosaic…sition, War G…ading, Window Spawn*, Greenlight Reel*,
+8bit In Love, Burn Film Edge (warm burnt glow creeping round the frame edges), Pixel Shatter.
+Retro families: film grain, dust, scratches, flicker and weave; tints (sepia, bronze, green, blue); vignettes; burnt film edges and frame rolls; VHS and camcorder looks; rain on the window; pixel/8-bit looks.
+Waver's effects for more Retro families (added 2026-12-04): Old film, Rain.

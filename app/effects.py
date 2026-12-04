@@ -1549,6 +1549,72 @@ def _lasers(_t):
     return Screen(A(), T.pcol("color"), clamp(glow * p("amount"), 0.0, 1.0))
 
 
+
+# ----------------------------------------------------------------------------------------------- more retro looks
+@effect("oldfilm", "Old film", "Retro", "Old film stock: a tint, scratches, dust, flicker, a wobbling frame, and burnt edges.",
+        ["old film", "film", "scratches", "dust", "sepia", "vintage", "flicker", "burn", "silent movie"],
+        [EN("tint", "Tint", [("sepia", "Sepia"), ("mono", "Black and white"), ("green", "Green"), ("none", "Colour")]), R("scratches", "Scratches", 0, 1, 0.5),
+         R("dust", "Dust", 0, 1, 0.5), R("flicker", "Flicker", 0, 1, 0.5), R("weave", "Frame wobble", 0, 1, 0.4), R("burn", "Burnt edges", 0, 1, 0),
+         R("vignette", "Dark corners", 0, 1, 0.5), T.SEED])
+def _oldfilm(_t):
+    """24 film frames a second: a small random offset (weave), brightness flicker, vertical scratch lines that wander,
+    random dust specks, a tint, dark corners and a warm burn creeping in from the edges."""
+    fr = floor(secs() * 24.0)
+    jx = (hash2(fr, 3.0 + p("seed")) - 0.5) * 0.006 * p("weave")
+    jy = (hash2(fr, 7.0 + p("seed")) - 0.5) * 0.01 * p("weave")
+    c = A(u + jx, v + jy)
+    L = Luma(c)
+    tinted_ = T.Switch("tint", [tint(c, Solid([1.0, 0.82, 0.58])), mono(c), tint(c, Solid([0.62, 1.0, 0.7])), c])
+    flick = 1.0 + (hash2(fr, 11.0) - 0.5) * 0.25 * p("flicker")
+    out = CScale(tinted_, flick)
+    sc = 0.0
+    for i in range(3):
+        xs = hash2(floor(secs() * 2.0) + i * 13.0, p("seed")) + sin(secs() * 3.0 + i) * 0.01
+        vis = gt(hash2(fr + i * 5.0, 17.0), 0.35)
+        sc = sc + vis * exp(-fabs(u - xs) * aspect / 0.0012) * (0.6 + 0.4 * noise1(v * 8.0 + fr))
+    out = CScale(out, 1.0 - clamp(sc * p("scratches"), 0.0, 0.8))
+    gx, gy = floor(u * aspect * 90.0), floor(v * 90.0)
+    speck = gt(hash2(gx + fr * 31.0, gy + p("seed")), 1.0 - 0.004 * p("dust"))
+    out = Cond(speck, CScale(out, 0.15), out)
+    d = hypot((u - 0.5) * aspect, v - 0.5) / hypot(0.5 * aspect, 0.5)
+    out = CScale(out, 1.0 - p("vignette") * 0.7 * smooth(0.45, 1.05, d))
+    edge_d = fmin(fmin(u, 1.0 - u) * aspect, fmin(v, 1.0 - v)) + (noise2(u * 9.0, v * 9.0 + secs() * 0.3) - 0.5) * 0.06
+    burn = clamp(1.0 - edge_d / (0.02 + 0.12 * p("burn")), 0.0, 1.0) * gt(p("burn"), 0.0)
+    return Screen(CScale(out, 1.0 - burn * 0.4), [1.0, 0.55, 0.15], burn * 0.9)
+
+
+@effect("rain", "Rain", "Retro", "Rain streaks falling at a slant, drops running down the glass, and flashes of lightning.",
+        ["rain", "storm", "thunder", "lightning", "weather", "window", "drops"],
+        [R("amount", "Rain", 0, 1, 0.6), R("slant", "Slant", -0.5, 0.5, 0.15, step=0.01), R("speed", "Speed", 0.2, 3, 1, step=0.05),
+         R("drops", "Drops on the glass", 0, 1, 0.3), R("lightning", "Lightning", 0, 1, 0.3), R("dim", "Darken", 0, 1, 0.3), T.SEED], flashing=True)
+def _rain(_t):
+    """Two layers of short bright streaks in a sheared grid moving down; drops are lenses that slide down slowly; lightning is a rare white flash."""
+    c = CScale(A(), 1.0 - p("dim") * 0.5)
+    rainl = 0.0
+    for li, (n, sp) in enumerate(((60.0, 1.0), (110.0, 0.7))):
+        x = u * aspect + (v * p("slant"))
+        y = v - secs() * p("speed") * 1.8 * sp
+        gx, gy = x * n, y * n * 0.12
+        i, j = floor(gx), floor(gy)
+        h = hash2(i + li * 50.0 + p("seed"), j)
+        fx_, fy_ = fract(gx) - 0.5, fract(gy) - h
+        streak = exp(-fabs(fx_) / 0.06) * clamp(1.0 - fabs(fy_ - 0.2) / 0.3, 0.0, 1.0) * gt(hash2(j, i + li * 9.0), 1.0 - p("amount") * 0.5)
+        rainl = rainl + streak * (0.55 - li * 0.2)
+    out = Screen(c, [0.85, 0.9, 1.0], clamp(rainl, 0.0, 1.0) * 0.6)
+    dn = 9.0
+    di, dj = floor(u * aspect * dn), floor((v - secs() * 0.05 * p("speed")) * dn * 0.6)
+    dh = hash2(di + p("seed"), dj + 3.0)
+    dx = fract(u * aspect * dn) - (0.3 + 0.4 * dh)
+    dy = fract((v - secs() * 0.05 * p("speed")) * dn * 0.6) - 0.5
+    rr = hypot(dx, dy * 0.7)
+    has = gt(hash2(dj, di + 7.0), 1.0 - p("drops") * 0.6)
+    lens = has * (1.0 - smooth(0.1, 0.16, rr))
+    drop = A(u - dx * 0.12 / aspect, v - dy * 0.12)  # a drop shows the scene bent, like a small lens
+    out = CMix(out, Light(CScale(drop, 0.9), WHITE, 0.03 + 0.1 * smooth(0.12, 0.16, rr)), lens)
+    fl = gt(hash2(floor(secs() * 6.0), 5.0 + p("seed")), 1.0 - p("lightning") * 0.08)
+    return Light(out, [0.85, 0.9, 1.0], fl * 0.7)
+
+
 def catalogue():
     out = []
     for item in EFFECTS:
