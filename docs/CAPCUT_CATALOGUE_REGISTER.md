@@ -428,3 +428,10 @@ Jitters Wave, Intense Spin, Water Shine, Mosaic Piece, Refraction Spin, Glass Cr
 Double Tremble, Echo Blur, Band Stretch, Corner Wave, Heart Shimmer, Chromatic Echo, Chroma Acid, Chrome Streak, Twin Bulge, Ripple Twirl, Paper Rip, Autumn View, Shutter Spin, Angled Folds (and more below).
 Distortion families: spins, swings and flips of the whole frame; swirls, twists, pinches and bulges; ripples, waves and shockwaves; tunnels and zooms; ghosted and colour-split echoes; prism and rainbow streaks; cracks and rips.
 Waver's effects for the Distortion families (added 2026-12-04): Spin and swing, Warp (swirl, bulge, pinch, ripples, waves, tunnel, shockwave), Double vision, Prism streaks.
+Video effects › Light, more names (Pro marked *; watched ones described): Neon Flash*, Glow Poofs 3*, Golden…ucleus, Misty Sky*, Neon A… Pulse*, Icy Light Waves*, Negative Grime*, Flash … Pulse, Blue Ring Wave,
+Pink Particle*, Heat … Pump*, Retro Scratch, Color Strobe, Radiant Spiral, Lighting, Fireball Flare*, Aurora Sheen, Soft G… Sweep, Arctic Orbit, Xuan Wue, Light Beam, Heat Zoom, Vinta…omcom, Pink Sunburst, Triangle Orbit,
+Fiery Streaks*, Laser Streaks*, Stencil Effect*, Textured Grid (faint glowing grid), Yellow Aurora (warm aurora glow round the edges), Aurora Glow*, Gradie… Waves, Blue Hologram* (a rainbow sheen sweeps across one side),
+Spirograph (a bright violet bloom bursts from the middle), Red Safelight, Neon Laser*, Bokeh Blue (blue tint with thin cyan laser lines), Rainbow Glare (lens-flare rings and glare), Mid Beam, Fiery Breath,
+Rainbo…ubbles*, Laser Web, Firework Pulse, Ripple Sweep, Laser Streak.
+Light families: glows and blooms; lens flares and glare rings; laser lines and webs; auroras and sheens; light leaks; rays; flashes and strobes.
+Waver's effects for more Light families (added 2026-12-04): Lens flare, Glow, Laser lines.

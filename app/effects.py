@@ -1482,6 +1482,73 @@ def _prism(_t):
     return out
 
 
+
+# --------------------------------------------------------------------------------------------- more light effects
+@effect("flare", "Lens flare", "Light", "A bright light source with a streak and a trail of coloured rings across the lens, drifting slowly.",
+        ["lens flare", "flare", "glare", "sun", "anamorphic", "rings", "light"],
+        [R("amount", "Brightness", 0, 1, 0.7), R("streak", "Streak", 0, 1, 0.6), R("rings", "Rings", 0, 1, 0.5), R("drift", "Drift", 0, 1, 0.3),
+         *T.POINT("focus", "Light", simple=True), T.COL("color", "Colour", "#ffd8a0", simple=True)])
+def _flare(_t):
+    """A glow at the source, a long thin horizontal streak through it, and rings placed along the line through the centre."""
+    fx, fy = T.focus()
+    sx = fx + sin(secs() * 0.4) * 0.08 * p("drift")
+    sy = fy + cos(secs() * 0.31) * 0.05 * p("drift")
+    x, y = (u - sx) * aspect, v - sy
+    d = hypot(x, y)
+    core = exp(-d / 0.05) * 0.9 + exp(-d / 0.2) * 0.35
+    streak = exp(-fabs(y) / 0.006) * exp(-fabs(x) / 0.6) * p("streak")
+    out = Screen(A(), T.pcol("color"), clamp((core + streak) * p("amount"), 0.0, 1.0))
+    ax, ay = (0.5 - sx) * aspect, 0.5 - sy  # from the source towards the centre and beyond
+    for i, (f, rad, col) in enumerate([(0.6, 0.05, "#7fd3ff"), (1.1, 0.09, "#b6ff9a"), (1.5, 0.035, "#ff9ad8"), (1.9, 0.14, "#9aa8ff")]):
+        cx, cy = ax * f, ay * f
+        rd = hypot((u - sx) * aspect - cx, v - sy - cy)
+        ring = (exp(-fabs(rd - rad) / 0.008) * 0.6 + (1.0 - smooth(rad * 0.6, rad, rd)) * 0.15) * p("rings")
+        out = Screen(out, T.hex_rgb(col), clamp(ring * p("amount"), 0.0, 1.0))
+    return out
+
+
+@effect("bloom", "Glow", "Light", "Bright parts bloom into a soft glow, steady, pulsing, or bursting from the middle.",
+        ["glow", "bloom", "dreamy", "soft", "burst", "shine", "halo"],
+        [EN("mode", "Glow", [("bloom", "Bright parts glow"), ("pulse", "Glow pulses on the beat"), ("burst", "Burst from the middle")]), R("amount", "Strength", 0, 1, 0.6),
+         R("threshold", "From brightness", 0, 1, 0.55), R("size", "Spread", 0.005, 0.08, 0.035, step=0.001), R("bpm", "Beats per minute", 30, 200, 100, step=1),
+         T.COL("color", "Tint", "#ffffff")])
+def _bloom(_t):
+    """The bright parts (above the threshold) spread over 19 taps in rings and are screen-blended back, scaled by a steady, beating or bursting weight."""
+    s_ = p("size")
+    th = p("threshold")
+    pts = [(u + s_ * cos(a) * rr / aspect, v + s_ * sin(a) * rr) for rr in (0.35, 0.7, 1.0) for a in [(i + rr) * PI / 3.0 for i in range(6)]] + [(u, v)]
+    lum = 0.0
+    for pu, pv in pts:  # threshold first, then spread: the glow reaches past the bright parts
+        lum = lum + clamp((Luma(A(pu, pv)) - th) / fmax(1.0 - th, 0.05), 0.0, 1.0)
+    lum = lum * (1.6 / len(pts))
+    beat = exp(-fract(secs() * p("bpm") / 60.0) * 3.5)
+    burst = exp(-hypot((u - 0.5) * aspect, v - 0.5) / (0.1 + 0.5 * mirror(secs() * 0.8))) * (0.6 + 0.4 * beat)
+    w = T.Switch("mode", [lum, lum * (0.3 + 0.7 * beat), fmax(lum * 0.5, burst)]) * p("amount")
+    return Screen(A(), T.pcol("color"), clamp(w * 1.3, 0.0, 1.0))
+
+
+@effect("lasers", "Laser lines", "Light", "Thin bright laser lines sweep across, in parallel, crossing, or as a web from a point.",
+        ["laser", "lines", "beams", "web", "club", "neon", "scan"],
+        [EN("mode", "Lines", [("parallel", "Parallel sweeps"), ("cross", "Crossing"), ("web", "A web from a point")]), R("count", "Lines", 1, 12, 5, step=1),
+         R("speed", "Speed", 0, 3, 0.8, step=0.05), R("amount", "Brightness", 0, 1, 0.8), T.COL("color", "Colour", "#3df5ff", simple=True),
+         *T.POINT("focus", "Web centre", simple=False), T.SEED])
+def _lasers(_t):
+    """Each line is a distance to a moving line (or a ray from the point); a thin core and a soft glow, screen-blended."""
+    x, y = u * aspect, v
+    fx, fy = T.focus()
+    glow = 0.0
+    for i in range(12):
+        on = gt(p("count"), i + 0.5)
+        h1, h2 = hash2(i + p("seed"), 1.0), hash2(i + 5.0, p("seed") + 2.0)
+        ang = T.Switch("mode", [0.35, Cond(lt(mod(i, 2.0), 0.5), 0.5, -0.5) + (h1 - 0.5) * 0.4, (h1 + secs() * p("speed") * 0.05) * 2.0 * PI])
+        off = T.Switch("mode", [mirror(h2 * 2.0 + secs() * p("speed") * 0.3 * (0.6 + h1)) * 1.6 - 0.3, sin(secs() * p("speed") * (0.5 + h1) + i) * 0.6 + 0.5, 0.0])
+        cx, cy = T.Switch("mode", [0.0, aspect * 0.5, fx * aspect]), T.Switch("mode", [0.0, 0.5, fy])
+        dd = fabs((x - cx) * sin(ang) - (y - cy) * cos(ang) - off * Cond(gt(p("mode"), 1.5), 0.0, 1.0))
+        ray_ok = Cond(gt(p("mode"), 1.5), gt((x - cx) * cos(ang) + (y - cy) * sin(ang), 0.0), 1.0)
+        glow = glow + on * ray_ok * (exp(-dd / 0.0015) + exp(-dd / 0.012) * 0.35)
+    return Screen(A(), T.pcol("color"), clamp(glow * p("amount"), 0.0, 1.0))
+
+
 def catalogue():
     out = []
     for item in EFFECTS:
