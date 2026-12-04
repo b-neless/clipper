@@ -200,6 +200,14 @@ try:
         pg.evaluate("seek(1); addEffect(FX.byId['fx_invert']); Ed.effects[0].mask={shape:'circle',x:0.5,y:0.5,size:0.35,ratio:1,feather:0.3}; FX.update(video.currentTime)"); time.sleep(0.4)
         print("fx canvas masked:", pg.evaluate("!!(FX.canvas && /url\\(/.test(FX.canvas.style.webkitMaskImage||FX.canvas.style.maskImage||''))"))
         pg.evaluate("Ed.effects=[]; FX.update(video.currentTime); Ed.sel=null; renderTL()")
+        # grab frame saves a screenshot; compare toggles the original view
+        shots0 = pg.evaluate("S.lib.items.filter(e=>e.kind==='screenshot').length")
+        pg.evaluate("seek(2.0)"); time.sleep(0.2)
+        pg.evaluate("grabFrame()"); time.sleep(1.0)
+        print("grab frame added a screenshot:", pg.evaluate(f"S.lib.items.filter(e=>e.kind==='screenshot').length > {shots0}"))
+        pg.evaluate("setCompare(true)")
+        print("compare shows the original:", pg.evaluate("document.getElementById('ed-box').classList.contains('comparing')"))
+        pg.evaluate("setCompare(false)")
         # mute a range on the first audio track by dragging
         lane = pg.query_selector(".lane.audio").bounding_box()
         pg.mouse.move(x(5), lane["y"] + 20); pg.mouse.down(); pg.mouse.move(x(6.5), lane["y"] + 20, steps=6); pg.mouse.up()

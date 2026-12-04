@@ -981,6 +981,7 @@ function renderInspector(tab) {
     parts = [h("table", { class: "list" }, [["Game", entry.game], ["Recorded", entry.created && new Date(entry.created).toLocaleString()], ["Length", fmtDur(Ed.D)],
         ["Size", `${Ed.a.width}×${Ed.a.height} at ${Math.round(Ed.a.fps)} FPS`], ["Codec", Ed.a.codec], ["Tracks", Ed.tracks.map((t) => t.name).join(", ") || "None"]].map(([k, v]) => h("tr", {}, h("th", {}, k), h("td", {}, v || "-")))),
       h("button", { class: "btn", onclick: () => api("set_thumbnail", { id: Ed.id, t: video.currentTime }).then(() => { toast("Thumbnail updated"); loadLibrary(); }) }, ic("image"), "Use this frame as thumbnail"),
+      h("button", { class: "btn", onclick: () => grabFrame() }, ic("shot"), "Save this frame as a photo"),
       (Ed.a.markers || []).length ? [h("b", {}, "Bookmarks"), h("div", { class: "rows" }, Ed.a.markers.map((m) => h("button", { class: "pick simple", onclick: () => seek(m.t) }, h("div", {}, h("b", {}, m.label), h("span", {}, fmt(m.t))))))] : null,
       h("button", { class: "btn ghost", onclick: () => clipInfo(entry) }, ic("info"), "Notes and file details")];
   }
@@ -1024,15 +1025,32 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"], ["Ctrl + C / X / V", "Copy, cut and paste texts, images, effects and sounds (pastes at the playhead)"], ["Ctrl + Shift + C / V", "Copy a thing's attributes and paste them onto others of the same kind"], ["V", "Turn the selected text, image, effect or sound off or on"], ["Right-click", "Menu for whatever is under the mouse"],
+  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"], ["Ctrl + C / X / V", "Copy, cut and paste texts, images, effects and sounds (pastes at the playhead)"], ["Ctrl + Shift + C / V", "Copy a thing's attributes and paste them onto others of the same kind"], ["V", "Turn the selected text, image, effect or sound off or on"], ["Right-click", "Menu for whatever is under the mouse"], ["\\ (hold)", "See the original, before your edits"],
   ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
     [h("button", { class: "btn primary", onclick: closeLayer }, "Done")], { wide: true });
 }
 $("#t-keys").onclick = showShortcuts;
+async function grabFrame() {
+  if (!Ed.a) return;
+  try { const e = await api("grab_frame", { id: Ed.id, t: video.currentTime }); loadLibrary([e.id]);
+    toast("Frame saved", "It's in your Screenshots.", { thumb: `${BASE}thumb/${e.id}.jpg?t=${Date.now()}`, actions: [{ label: "View", primary: true, run: () => go("screenshots") }] }); }
+  catch (err) { errorToast(err); }
+}
+/* Hold the Compare button (or the \\ key) to see the clip without the look, effects, text and images. */
+const setCompare = (on) => { $("#ed-box")?.classList.toggle("comparing", on); $("#tp-compare")?.classList.toggle("on", on); };
+(() => {
+  const btn = $("#tp-compare");
+  if (btn) {
+    btn.addEventListener("pointerdown", (e) => { e.preventDefault(); setCompare(true); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => btn.addEventListener(ev, () => setCompare(false)));
+  }
+})();
+addEventListener("keyup", (e) => { if (S.page === "editor" && e.key === "\\") setCompare(false); });
 addEventListener("keydown", (e) => {
   if (S.page !== "editor" || e.target.closest("input, textarea, select") || e.target.isContentEditable || $("#layer").children.length) return;
+  if (e.key === "\\" && !e.repeat) { e.preventDefault(); setCompare(true); return; }
   if (!Ed.a || Ed.loading) { if (e.key === " ") { e.preventDefault(); Ed.wantPlay = !Ed.wantPlay; } return; }
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (e.key === "?") { e.preventDefault(); showShortcuts(); return; }

@@ -23,7 +23,7 @@ from .recorder import Recorder
 from .settings import (CAPTURE_KEYS, CLIP_LENGTHS, CODECS, FPS_CHOICES, HOTKEY_ACTIONS, QUALITY_MBPS, RESOLUTIONS,
                        SOUND_PACKS, THEMES, Settings)
 from .sounds import EVENTS, Sounds
-from .util import APP_DIR, FROZEN, IS_WIN, data_dir, no_window
+from .util import APP_DIR, FROZEN, IS_WIN, data_dir, no_window, safe_name, unique_path
 
 log = logging.getLogger("app")
 
@@ -741,6 +741,25 @@ class Api:
     def open_clip(self, id=None, path=None):
         win32.open_file(Path(path) if path else self.app.library.path(id))
         return True
+
+    def grab_frame(self, id, t):
+        """Save the clip's frame at source time t as a PNG in the library's Screenshots (a still of this moment)."""
+        entry = self.app.library.get(id)
+        if not entry:
+            raise KeyError("Clip not found")
+        src = self.app.library.path(id)
+        game = entry.get("game") or "Clip"
+        folder = Path(self.app.settings["clips_dir"]) / "Screenshots" / safe_name(game, "Desktop")
+        folder.mkdir(parents=True, exist_ok=True)
+        out = unique_path(folder / f"{safe_name(entry['title'])} frame.png")
+        cmd = [self.app.ff.path, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{max(0.0, float(t)):.3f}",
+               "-i", str(src), "-frames:v", "1", str(out)]
+        if subprocess.run(cmd, **no_window()).returncode != 0 or not out.exists() or out.stat().st_size == 0:
+            out.unlink(missing_ok=True)
+            raise ValueError("Couldn't grab that frame.")
+        e = self.app.library.add(out, title=f"{entry['title']} frame", game=game, source="Grabbed frame", kind="screenshot")
+        self.app.emit("screenshot", {"entries": [e]})
+        return e
 
     def copy_files(self, ids):
         paths = [self.app.library.path(i) for i in ids]
