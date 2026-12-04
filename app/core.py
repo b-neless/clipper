@@ -46,6 +46,7 @@ class App:
         self.sounds = Sounds(self.settings)
         self.sounds.ffmpeg = self.ff.path if self.ff.ok else None
         self.assets = Assets()
+        threading.Thread(target=self.assets.ensure_stickers, name="stickers", daemon=True).start()  # draw the sticker pack early
         self.library = Library(self.settings["clips_dir"], self.ff, on_change=lambda: self.emit("library", None))
         self.games = GameDetector(self.settings, self._game_changed)
         self.recorder = Recorder(self)

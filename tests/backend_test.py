@@ -54,6 +54,14 @@ assets_dir = app.assets.root / "images"
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red@0.8:s=200x120,format=rgba", "-frames:v", "1", str(assets_dir / "sticker.png")])
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=1", str(assets_dir / "meme.gif")])
 al = api("assets"); print("assets:", len(al), [a["id"] for a in al if a["kind"] == "image"])
+stk = [a for a in al if a.get("pack") == "Waver stickers"]  # Waver's own sticker pack, drawn on first use
+assert len(stk) == 22 and all(app.assets.path(a["id"]).stat().st_size > 2000 for a in stk), stk[:3]
+try:
+    app.assets.delete(stk[0]["id"])
+    raise SystemExit("a built-in sticker could be deleted")
+except PermissionError:
+    pass
+print("stickers:", len(stk), stk[0]["name"], stk[-1]["name"])
 clip = next(e for e in api("library")["items"] if e["kind"] == "clip" and e["source"] == "Screen 1")
 assets = api("editor_load", id=clip["id"]); print("editor tracks:", [t["name"] for t in assets["tracks"]], "markers:", assets["markers"])
 api("project_save", id=clip["id"], data={"segments": [[0, 2]]}); print("projects:", len(api("projects")))

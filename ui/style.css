@@ -759,3 +759,5 @@ body.frameless.maxed .resize-edges { display: none; }
 .text-layer div.o2 .ltr::before { content: attr(data-t); position: absolute; left: 0; top: 0; z-index: -1; color: var(--o2c); -webkit-text-stroke: var(--o2w) var(--o2c); -webkit-text-fill-color: var(--o2c); }
 .ts-aa { position: relative; display: inline-block; }
 .ts-aa.o2::before { padding: 2px 6px; box-sizing: border-box; }
+.asset-grid.stickers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.asset-grid.stickers .asset img { object-fit: contain; background: repeating-conic-gradient(#2a3140 0 25%, #222834 0 50%) 0 0 / 14px 14px; }

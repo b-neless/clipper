@@ -403,7 +403,8 @@ class Library:
     # ---------------------------------------------------------------- projects
     def project_save(self, eid, data):
         data = dict(data, saved=time.time(), clip_id=eid)
-        tmp = self.meta / "projects" / f"{eid}.tmp"
+        # a temporary name of its own per save: two saves at once (autosave and leaving the editor) mustn't share one
+        tmp = self.meta / "projects" / f"{eid}.{os.getpid()}.{threading.get_ident()}.{time.monotonic_ns()}.tmp"
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.meta / "projects" / f"{eid}.json")
 

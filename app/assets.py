@@ -10,6 +10,7 @@ import math
 import random
 import shutil
 import struct
+import threading
 import wave
 from pathlib import Path
 
@@ -127,8 +128,20 @@ ORIGINALS = ["Whoosh", "Swipe up", "Impact", "Boom", "Bass drop", "Riser", "Pop"
 class Assets:
     def __init__(self):
         self.root = data_dir() / "assets"
-        for sub in ("sounds", "images", "originals"):
+        for sub in ("sounds", "images", "originals", "stickers"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
+
+    _sticker_lock = threading.Lock()
+
+    def ensure_stickers(self):
+        """Draw the sticker pack if it isn't there (once; the app starts this in the background at launch)."""
+        with self._sticker_lock:
+            try:
+                from . import editor, stickers
+                font = next((f for f in editor.FONTS["bold"] if Path(f).exists()), None)
+                stickers.ensure(self.root / "stickers", font)
+            except Exception:  # noqa: BLE001  (no Pillow: the sticker pack just doesn't appear)
+                pass
 
     def ensure_originals(self):
         for name in ORIGINALS:
@@ -138,19 +151,23 @@ class Assets:
 
     def list(self):
         self.ensure_originals()
+        self.ensure_stickers()
         out = []
+        from . import stickers
+        order = {name: i for i, (name, _) in enumerate(stickers.STICKERS)}  # the pack's own order, not alphabetical
         for kind, folder, exts in (("sound", "originals", SOUND_EXT), ("sound", "sounds", SOUND_EXT),
-                                   ("image", "images", IMAGE_EXT)):
-            for f in sorted((self.root / folder).iterdir()):
+                                   ("image", "stickers", IMAGE_EXT), ("image", "images", IMAGE_EXT)):
+            files = sorted((self.root / folder).iterdir(), key=lambda f: (order.get(f.stem, 999), f.name) if folder == "stickers" else f.name)
+            for f in files:
                 if f.suffix.lower() in exts:
                     out.append({"id": f"{folder}/{f.name}", "name": f.stem, "kind": kind,
-                                "pack": "Waver Originals" if folder == "originals" else "My assets",
+                                "pack": {"originals": "Waver Originals", "stickers": "Waver stickers"}.get(folder, "My assets"),
                                 "gif": f.suffix.lower() == ".gif", "size": f.stat().st_size})
         return out
 
     def path(self, asset_id):
         folder, _, name = asset_id.partition("/")
-        if folder not in ("originals", "sounds", "images") or "/" in name or "\\" in name or name.startswith("."):
+        if folder not in ("originals", "sounds", "images", "stickers") or "/" in name or "\\" in name or name.startswith("."):
             raise KeyError("Unknown asset")
         p = self.root / folder / name
         if not p.is_file():
@@ -171,6 +188,6 @@ class Assets:
 
     def delete(self, asset_id):
         p = self.path(asset_id)
-        if asset_id.startswith("originals/"):
-            raise PermissionError("Built-in sounds can't be deleted")
+        if asset_id.startswith(("originals/", "stickers/")):
+            raise PermissionError("Built-in sounds and stickers can't be deleted")
         p.unlink()

@@ -472,3 +472,8 @@ Waver transitions added 2026-12-04 (45 in all): Blur through, Zoom through, Shat
 Text effects categories: Trending, Black Friday, Christmas, Classic, NEW, Hits, B.Duck (licensed), Animation, Food, Textile Art, Manuscript, Metal, Glow, ... The tiles are styled "ART" samples: thick outlines in one
 or two layers, gradient fills, glows and neon, drop shadows, textured fills (metal, gold, fabric, food photos) and 3D extrusions. Waver's Style section covers outlines (two layers), gradients, glows and shadows
 (16 presets of its own); textured fills and 3D extrusion aren't built.
+
+## Stickers (names of categories only)
+AI generated, Trending, Black Friday, Christmas, Vision Board, Classic, NEW, Animal Meme, Hits, B.Duck (licensed), Nailoong (licensed), Free Fire (game licence), Icons, Emoji, Emphasis, Shapes, ...
+Trending tiles: a skull, colour-bar TV test card, "Thanks for watching" lettering, a cherry blossom, a subscribe button, an audio waveform, red arrows, a chef emoji, a scribbled circle, a daisy, a pointing hand,
+cat memes, a follow button, emphasis marks. All are image or animated assets (some imitate real app buttons); Waver can place any image or GIF the user adds (Media tab) but ships no sticker pack.
