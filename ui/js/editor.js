@@ -371,8 +371,8 @@ $("#ed-screen").addEventListener("dblclick", (e) => { if (Ed.pz > 1 && (e.target
 $("#tl-scroll").addEventListener("wheel", (e) => {
   if (!Ed.a || !(e.ctrlKey || e.metaKey)) return;
   e.preventDefault();
-  const sc = $("#tl-scroll"), x = e.clientX - sc.getBoundingClientRect().left, t = ((sc.scrollLeft + x) / Ed.W) * Ed.D;
-  Ed.zoom = clamp(Ed.zoom * Math.exp(-clamp(e.deltaY, -120, 120) * 0.003), 1, 16);
+  const sc = $("#tl-scroll"), x = e.clientX - sc.getBoundingClientRect().left, t = tRaw(sc.scrollLeft + x);
+  Ed.zoom = clamp(Ed.zoom * Math.exp(-clamp(e.deltaY, -120, 120) * 0.003), 0.3, 16);
   $("#t-zoom").value = Ed.zoom;
   buildTimeline();
   sc.scrollLeft = xOf(t) - x;
@@ -407,8 +407,13 @@ $("#ed-crop").addEventListener("mousedown", (e) => {
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 });
 /* ---------------------------------------------------------------- timeline */
-const xOf = (t) => (t / Ed.D) * Ed.W;
-const tOf = (x) => clamp((x / Ed.W) * Ed.D, 0, Ed.D);
+// The timeline is measured in pixels-per-second (Ed.pps) so it can extend past the end of the clip: the canvas spans
+// Ed.span seconds (the clip plus empty trailing room you can scroll into), while content still lives in [0, Ed.D].
+const xOf = (t) => t * Ed.pps;
+const tOf = (x) => clamp(x / Ed.pps, 0, Ed.D);        // for placing content: clamped to the clip
+const tRaw = (x) => x / Ed.pps;                        // for scrolling/ruler: not clamped
+const dtOf = (dx) => dx / Ed.pps;                      // a pixel delta as a time delta
+const clipW = () => xOf(Ed.D);                         // width of the clip itself in px (content ends here)
 const canvasX = (e) => e.clientX - $("#tl-canvas").getBoundingClientRect().left;
 
 /* ---- snapping (CapCut-style): while dragging, pull an edge to nearby timeline landmarks and show a guide line. */
@@ -457,24 +462,32 @@ function buildTimeline() {
   if (!Ed.a) return;
   const need = 44 + LANE.ruler + LANE.video + LANE.fx + LANE.text + LANE.img + LANE.sfx + LANE.audio * Ed.tracks.length + 16;
   $("#timeline").style.height = Math.min(Math.round(innerHeight * 0.5), need) + "px";
-  Ed.W = Math.max(200, $("#tl-scroll").clientWidth * Ed.zoom);
+  const cw = $("#tl-scroll").clientWidth || 800;
+  Ed.pps = Math.max(1, (cw / Math.max(Ed.D, 0.5)) * Ed.zoom);  // zoom 1 fits the whole clip to the viewport width
+  Ed.trail = Math.max(10, Ed.D * 0.5);                         // empty room after the clip, to scroll and see the end clearly
+  Ed.span = Ed.D + Ed.trail;
+  Ed.W = Math.max(200, Ed.span * Ed.pps);
   const canvas = $("#tl-canvas");
   canvas.style.width = Ed.W + "px";
   buildHeads();
   const alanes = Ed.tracks.map((t, i) => h("div", { class: "lane audio" + (t.muted ? " muted" : ""), "data-track": i, style: { "--c": t.color } }, h("canvas", { class: "wave" }), h("div", { class: "regions" })));
+  const clipx = clipW();
   put(canvas, h("div", { class: "ruler", id: "tl-ruler" }),
-    h("div", { class: "lane video", id: "tl-video" }, Ed.a.strip ? h("div", { class: "filmstrip", style: { backgroundImage: `url("${BASE}cache/${Ed.id}/${Ed.a.strip}")` } }) : null, h("div", { id: "tl-pieces" })),
+    h("div", { class: "lane video", id: "tl-video" }, Ed.a.strip ? h("div", { class: "filmstrip", style: { backgroundImage: `url("${BASE}cache/${Ed.id}/${Ed.a.strip}")`, width: clipx + "px", right: "auto" } }) : null, h("div", { id: "tl-pieces" })),
     h("div", { class: "lane media fx", id: "tl-fx", "data-lane": "fx" }), h("div", { class: "lane text", id: "tl-text", "data-lane": "text" }), h("div", { class: "lane media", id: "tl-img", "data-lane": "img" }), h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
-    alanes, h("div", { id: "tl-overlay" }), h("div", { class: "snap-guide", id: "tl-guide", hidden: true }), h("div", { class: "playhead", id: "tl-playhead" }));
+    alanes, h("div", { id: "tl-overlay" }),
+    h("div", { class: "tl-trail", style: { left: clipx + "px" } }),             // dimmed empty room past the end of the clip
+    h("div", { class: "tl-end", style: { left: clipx + "px" }, "data-tip": "End of the clip" }),
+    h("div", { class: "snap-guide", id: "tl-guide", hidden: true }), h("div", { class: "playhead", id: "tl-playhead" }));
   drawRuler();
   alanes.forEach((lane, i) => drawWave($("canvas", lane), Ed.tracks[i]));
   wireTimeline(); renderTL(); updateTools(); drawPlayhead(video.currentTime || 0);
 }
 function drawRuler() {
-  const pps = Ed.W / Ed.D, steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+  const pps = Ed.pps, steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   const step = steps.find((s) => s * pps >= 80) || 600, minor = step / 5;
   const ticks = [];
-  for (let t = 0; t <= Ed.D + 1e-6; t += minor) {
+  for (let t = 0; t <= Ed.span + 1e-6; t += minor) {   // the ruler runs across the whole span, past the end of the clip
     const major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
     if (!major && minor * pps < 9) continue;
     ticks.push(h("div", { class: "tick" + (major ? " major" : ""), style: { left: xOf(t) + "px" } }, major ? h("span", {}, step < 1 ? fmt(t) : fmtDur(t)) : null));
@@ -485,8 +498,9 @@ function drawRuler() {
 }
 function drawWave(canvas, t) {
   const dpr = devicePixelRatio || 1;
-  const w = Math.min(16000, Math.round(Ed.W * dpr)), hh = Math.round(LANE.audio * dpr);
+  const w = Math.min(16000, Math.round(clipW() * dpr)), hh = Math.round(LANE.audio * dpr);  // the waveform covers the clip, not the empty trail
   canvas.width = w; canvas.height = hh;
+  canvas.style.width = clipW() + "px"; canvas.style.right = "auto";
   const g = canvas.getContext("2d");
   g.fillStyle = getComputedStyle(canvas.parentElement).getPropertyValue("--c").trim() || "#67e8f9";
   const peaks = t.peaks || [];
@@ -589,7 +603,7 @@ function wireTimeline() {
       const starts = items.map((o) => o.start), before = Ed.snapshot();
       const lo = Math.min(...starts), hi = Math.max(...items.map((o) => o.end ?? o.start + (o.dur || 1)));
       return drag(e, (ev, dx) => {
-        let dt = clamp((dx / Ed.W) * Ed.D, -lo, Ed.D - hi), guideX = null;
+        let dt = clamp(dtOf(dx), -lo, Ed.D - hi), guideX = null;
         if (!ev.altKey) {  // snap whichever group edge (leading or trailing) lands closest to a landmark
           const sl = snapTime(lo + dt, items), sh = snapTime(hi + dt, items);
           if (sl.x != null && (sh.x == null || Math.abs(sl.x - xOf(lo + dt)) <= Math.abs(sh.x - xOf(hi + dt)))) { dt = clamp(sl.t - lo, -lo, Ed.D - hi); guideX = xOf(lo + dt); }
@@ -613,7 +627,7 @@ function wireTimeline() {
       renderTL(); updateTools(); renderInspector(type === "text" ? "text" : type === "fx" ? "fx" : type === "mute" ? Ed.tab : "part");
       const dragItem = blk ? obj : Ed.tracks[ti].mutes[mi];
       return drag(e, (ev, dx) => {
-        const dt = (dx / Ed.W) * Ed.D, len = range[1] - range[0];
+        const dt = dtOf(dx), len = range[1] - range[0];
         let [a, b] = range, guideX = null;
         if (grip === "l" && type !== "sfx") a = clamp(range[0] + dt, 0, range[1] - 0.2);
         else if (grip === "r") b = clamp(range[1] + dt, range[0] + 0.2, Ed.D);
@@ -1144,5 +1158,5 @@ addEventListener("keydown", (e) => {
   else if (k === "end") seek(Ed.outT - 0.05);
   else if (k === "escape") { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
   else if (k === "+" || k === "=") { $("#t-zoom").value = Math.min(16, Ed.zoom * 1.5); $("#t-zoom").oninput({ target: $("#t-zoom") }); }
-  else if (k === "-") { $("#t-zoom").value = Math.max(1, Ed.zoom / 1.5); $("#t-zoom").oninput({ target: $("#t-zoom") }); }
+  else if (k === "-") { $("#t-zoom").value = Math.max(0.3, Ed.zoom / 1.5); $("#t-zoom").oninput({ target: $("#t-zoom") }); }
 });

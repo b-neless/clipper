@@ -139,8 +139,7 @@ try:
         # timeline snapping: dragging a text block near the playhead should snap its start onto it
         pg.evaluate("Ed.texts=[{id:'snp',text:'SNAP',start:1,end:2.2,x:0.5,y:0.86,scale:1,size:8,font:'impact',color:'#fff'}]; Ed.sel=null; Ed.multi=[]; Ed.snap=true; changed(); renderTL(); seek(5.0)")
         time.sleep(0.4)
-        cbox = pg.query_selector("#tl-canvas").bounding_box()
-        Dd = pg.evaluate("Ed.D"); pps = cbox["width"] / Dd
+        pps = pg.evaluate("Ed.pps")                # true px/sec (the canvas now extends past the clip, so don't derive it from the canvas width)
         off = min(0.09, 0.6 * 7 / pps)             # inside the 7px snap threshold
         blk = pg.query_selector('[data-blk=text][data-id=snp]').bounding_box()
         cx, cy = blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2

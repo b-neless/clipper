@@ -673,6 +673,11 @@ body.frameless.maxed .resize-edges { display: none; }
 .mute-region.sel { border-color: #fff; }
 .mute-region span { position: absolute; left: 6px; top: 2px; font-size: 10.5px; font-weight: 700; color: #ffb3bd; white-space: nowrap; }
 .mute-region .grip { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; } .mute-region .grip.l { left: 0; } .mute-region .grip.r { right: 0; }
+.tl-trail { position: absolute; top: 26px; bottom: 0; right: 0; z-index: 0; pointer-events: none;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text) 4%, transparent) 0 8px, transparent 8px 16px); }
+.tl-end { position: absolute; top: 26px; bottom: 0; width: 1px; margin-left: -0.5px; z-index: 4; pointer-events: none;
+  background: color-mix(in srgb, var(--text) 32%, transparent); }
+.tl-end::after { content: ""; position: absolute; top: 0; left: -3px; width: 7px; height: 4px; border-radius: 0 0 3px 3px; background: color-mix(in srgb, var(--text) 32%, transparent); }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent-2); z-index: 5; pointer-events: none; }
 .playhead::before { content: ""; position: absolute; top: 0; left: -6px; border: 7px solid transparent; border-top: 9px solid var(--accent-2); }
 .drag-ghost { position: absolute; top: 3px; bottom: 3px; background: rgba(255,90,110,.3); border: 1.5px dashed var(--rec); border-radius: 5px; pointer-events: none; }
