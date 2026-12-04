@@ -78,6 +78,10 @@ LOOPS = [
     ("lettershake", "Letters shake", "letter", {"dx": (0, 0.05, "hash"), "dy": (0, 0.05, "hash2")}),
     ("letterpulse", "Letters pulse", "letter", {"scale": (1, 0.2, "abs")}),
     ("tilt", "Letters rock", "letter", {"rot": (0, 12, "sin")}),
+    ("swayloop", "Sway", "text", {"dx": (0, 0.14, "sin")}),
+    ("hover", "Hover", "text", {"dy": (0, 0.1, "sin"), "scale": (1, 0.03, "sin")}),
+    ("letterripple", "Letters ripple", "letter", {"dx": (0, 0.12, "sin")}),
+    ("lettertick", "Letters tick", "letter", {"rot": (0, 9, "hash")}),
 ]
 
 NEUTRAL = {"alpha": 1.0, "dx": 0.0, "dy": 0.0, "scale": 1.0, "sx": 1.0, "sy": 1.0, "rot": 0.0, "blur": 0.0, "wipe": 1.0}
