@@ -586,7 +586,9 @@ def build(ff, src, info, project, workdir, encoder, assets):
             ow = max(8, int(w * min(max(float(ov.get("w", 0.3)), 0.02), 2.0)) // 2 * 2)
             x, y = float(ov.get("x", 0.5)), float(ov.get("y", 0.5))
             rot = float(ov.get("rot", 0) or 0)
-            turn = f",rotate={math.radians(rot):.5f}:ow=rotw({math.radians(rot):.5f}):oh=roth({math.radians(rot):.5f}):c=none" if abs(rot) > 0.01 else ""
+            flip = str(ov.get("flip") or "")
+            flipf = "".join("," + f for k, f in (("h", "hflip"), ("v", "vflip")) if k in flip)
+            turn = flipf + (f",rotate={math.radians(rot):.5f}:ow=rotw({math.radians(rot):.5f}):oh=roth({math.radians(rot):.5f}):c=none" if abs(rot) > 0.01 else "")
             windows, still = _text_windows(ov, a, b) if ov.get("anim") else ([], f"between(t,{a:.3f},{b:.3f})")
             anim_wins = windows
             if ov.get("keys"):

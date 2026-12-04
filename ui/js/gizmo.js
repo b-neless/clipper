@@ -72,7 +72,7 @@ function renderOverlayLayer(t) {
     put(layer, vis.map((o0, vi) => {
       const o = effs[vi];
       const img = h("img", { src: `${BASE}asset/${o.asset}`, alt: "", draggable: "false", "data-id": o.id,
-        style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg)`, opacity: o.opacity ?? 1 } });
+        style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg) scale(${(o.flip || "").includes("h") ? -1 : 1}, ${(o.flip || "").includes("v") ? -1 : 1})`, opacity: o.opacity ?? 1 } });
       img.addEventListener("mousedown", (e) => startMove(e, "img", o0));
       img.addEventListener("load", renderGizmo);
       return img;
@@ -284,6 +284,9 @@ function transformFields(kind, item, field) {
         : num("Size", () => Math.round(item.w * 100), (v) => (item.w = clamp(v / 100, 0.02, 4)), 1, "%"),
       num("Rotate", () => item.rot || 0, (v) => (item.rot = normDeg(v)), 1, "°"))),
     alignRow(),
+    kind === "img" ? field("Mirror and flip", h("div", { class: "seg" },
+      h("button", { class: (item.flip || "").includes("h") ? "on" : "", onclick: () => { edit(() => { const f = item.flip || ""; item.flip = (f.includes("h") ? f.replace("h", "") : f + "h").split("").sort().join(""); if (!item.flip) delete item.flip; }); renderOverlayLayer(video.currentTime); renderInspector(); } }, "Mirror"),
+      h("button", { class: (item.flip || "").includes("v") ? "on" : "", onclick: () => { edit(() => { const f = item.flip || ""; item.flip = (f.includes("v") ? f.replace("v", "") : f + "v").split("").sort().join(""); if (!item.flip) delete item.flip; }); renderOverlayLayer(video.currentTime); renderInspector(); } }, "Flip"))) : null,
     (() => { let before; const shown = kfAt(item, video.currentTime), lbl = h("span", {}, `${Math.round((shown.opacity ?? 1) * 100)}%`);
       return field(h("span", {}, "Opacity ", lbl), h("input", { type: "range", min: 0, max: 1, step: 0.01, value: shown.opacity ?? 1, "aria-label": "Opacity",
         onpointerdown: () => (before = Ed.snapshot()), oninput: (ev) => { const v = +ev.target.value; lbl.textContent = `${Math.round(v * 100)}%`; kfSet(item, () => (item.opacity = v)); refresh(); },

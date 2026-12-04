@@ -6,7 +6,7 @@ const CLIP = { items: null, attrs: null };
 const ITEM_KEYS = { text: "texts", img: "overlays", sfx: "sfx", fx: "effects" };
 const ATTR_KEYS = {
   text: ["size", "font", "color", "background", "bubble", "tracking", "lh", "style", "anim", "x", "y", "pos", "scale", "rot", "opacity"],
-  img: ["x", "y", "w", "scale", "rot", "opacity", "anim"],
+  img: ["x", "y", "w", "scale", "rot", "opacity", "anim", "flip"],
   fx: ["effect", "params", "pk", "mask"],
   sfx: ["volume"],
   piece: ["speed", "flip", "anim"],
