@@ -723,3 +723,15 @@ def hide_overlay(hwnd):
     if IS_WIN and hwnd:
         user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
         user32.ShowWindow(hwnd, 0)  # SW_HIDE
+
+
+def park_overlay(hwnd):
+    """Hide the card and move it far off every screen, so even a stray repaint by the compositor can't land on the game."""
+    if not IS_WIN or not hwnd:
+        return
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.ShowWindow(hwnd, 0)  # SW_HIDE
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, wintypes.UINT]
+    # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW
+    user32.SetWindowPos(hwnd, None, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x0080)

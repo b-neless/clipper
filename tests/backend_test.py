@@ -195,13 +195,19 @@ assert cleaned
 from app.main import PulseCard
 class FakeWin:
     shows = hides = 0
+    def __init__(self):
+        self.events = type("E", (), {"loaded": type("L", (), {"__iadd__": lambda s, f: s})()})()
     def show(self): FakeWin.shows += 1
     def hide(self): FakeWin.hides += 1
+    def destroy(self): pass
+class FakeWebview:
+    def create_window(self, *a, **k): return FakeWin()
 pulses = []
 orig_emit = app.emit
 app.emit = lambda ev, data: (pulses.append(data) if ev == "pulse" else None, orig_emit(ev, data))
-card = PulseCard(app, FakeWin(), 380, 104)
+card = PulseCard(app, FakeWebview(), "http://x/", 380, 104)
 app.settings.update({"pulse": {"enabled": True, "style": "card", "duration": 1.0, "show_saving": False}})
+card.event("status", {"recording": True})  # a capture session is live, so the overlay window exists (made on demand)
 saved_evt = {"entries": [{"id": clip["id"], "duration": 12.0, "game": "Demo"}], "game": "Demo", "failed": []}
 card.event("saving", {"wait": 2})
 card.event("clip_saved", saved_evt); card.event("clip_saved", saved_evt)

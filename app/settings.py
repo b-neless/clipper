@@ -81,7 +81,8 @@ DEFAULTS = {
               "animation": "slide",     # "slide", "fade", "none"
               "show_saving": True, "show_duration": True, "show_thumb": True, "storage_warning": True,
               "streamer": False,        # no game name or thumbnail on the card
-              "suppress_fullscreen": False},  # no card while any app is full screen (exclusive full screen never gets one)
+              "suppress_fullscreen": False,  # no card while any app is full screen (exclusive full screen never gets one)
+              "persist_overlay": False},  # keep the overlay window alive for the whole run instead of only during a capture session
     "window": {"x": None, "y": None, "w": 1480, "h": 920, "maximized": False},  # remembered between launches
     "custom_titlebar": False,   # Waver Labs: frameless window with Waver's own window buttons
     "update_channel": "stable",

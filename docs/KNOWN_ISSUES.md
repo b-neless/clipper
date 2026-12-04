@@ -3,6 +3,9 @@
 ## Real game capture isn't confirmed yet
 Every release is installed and tested on a Windows machine by GitHub Actions, but that machine is a virtual server with no graphics card. It proves the app installs, starts, finds its built-in FFmpeg, encodes video and opens system audio. It can't prove that screen or game capture works on a gaming PC. The first run on a real PC may turn up bugs. Run *Test my recording* (Capture setup, or Ctrl+K) and, if it fails, *Settings → About & help → Save diagnostics* and send the zip.
 
+## The clip overlay's per-session window needs a real-PC check
+The overlay window is now created when a capture session starts and closed shortly after it ends (see the Changelog). Creating and destroying that pywebview window happens from the recorder's background threads, and closing it on session end releases the WebView2 process. This matches how NVIDIA's and Medal's overlays come and go with a game session. The lifecycle decisions (make on session start, keep across a quick restart, close after the grace period, show only on a clip) are unit-tested on any OS in `tests/pulse_test.py`, but the actual pywebview create/close across threads has only run on the CI virtual server, not confirmed on a real gaming PC. If a clip ever fails to show its card, set *Settings → pulse → persist_overlay* to `true` to fall back to one always-alive (but still hidden-until-a-clip, capture-excluded, non-activating) overlay window, and send diagnostics.
+
 ## The installer isn't code-signed
 Windows SmartScreen says *"Windows protected your PC"* the first time. Click **More info → Run anyway**. Signing needs a paid code-signing certificate, which hasn't been bought (it needs the owner's authorisation and an identity check). Until then, the release page publishes a SHA-256 hash for each installer, and Waver checks that hash before installing an update.
 
