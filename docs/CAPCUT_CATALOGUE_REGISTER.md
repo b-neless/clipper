@@ -127,3 +127,88 @@ Pulse Fuzz*, Snow Blur*, Swing Blur*, Ripple Swap*, Bokeh Blur*, Wavy Pull*, Fli
 Tilted Buzz*, Gyrate Echo*, Digital Burn*, Shaky Lines*, Ribbon Slide, Wave Shift*, Simple Flip*, Spook… Wipe*, Ghost… Wipe*, Floral Puddle*, Texture Morph*, Buzz Nudge*, Blur Burst*, Distort Scan*, Spooky Ghost*, Tear Wipe*,
 Dove Wipe*, Woozy Spin*, Photo Pivot*, Clone Shrink*, Snow Blur*, Zoom Echo*, Ghost Imprint*, Cursed Poke*, Speedy Spin*, Wave Warp*, Motion Blur*, Fractured Blur*, Grid Flow*, Litmus Hues*, Pixel Shift*, Surreal Impact*,
 Zoom Echo*, Polaroid Blur*, Gold Wave Blur*, Shake Echo*, Zoom Echo*, Rotate Smear*, Echo Ri…t Slide*, Bokeh Blur*, Hue Dust*, Ghost Bulge*, Aperture Pop*, Prism …r Wipe*, Rubber Shift*, Digital Warp 2*, Portal Impact*, Oval Bounce*.
+
+### Transitions › 3D (names; nearly all Pro):
+Block Stairs, Evil Eye Zoom, 3D Tetris, Flippy…merang, Switch Game, Bone M…Portal, Grid Spin Swap, Block Vortex, Grids Flipping, Cobwe…ounce, Swirl Dive, Photo Swap, Calend…Switch, Twin Fold, Grid Stack Flip, Shuriken Array,
+4x Cube Merge, Chaos Pop, Orbital Flip, Cyber Tiles, Camera Push In, Gear Calendar, Tiles Drop Loop, Puzzle Board, Ember Shatter, Pumpkin Melt, Board Swap, 3D Social Post, Vertigo Flip, Hex Po…l Open, Fast Box Spin, Tiles Float,
+Panel Handoff, Turn Swap, Shard Split, Crystal Scrap, Padded Cubes, Wreck It Down, 3D Swipe Grid, Panel Folds, Quarter Tweak, Tiles Break, Column Tiles, Glass P…ls Tilt, Hexagon Break, Tetris Build, Y2K Life, Tile Shuffle,
+Cube Flip, Shard Split, Granit…rusher, Skull Centipede, Panel Flaps, Film Teeth, Orbit Swap, Chaos Pop, Hexa Hues, Flat Block Turn, Sandwich Cut, Cube Rotation, Turn Away, 4x Cube Merge, Magical Library, Quarter Spin,
+Sliced Grid, Shuriken Array, Grid Spin Swap, Photo Swap, Cube Parts, Rapid…gment, Screen Crack, Block Vortex, Heart Tornado, Spiral Pop, Messy Fabric, Flip Dark Swap, Column Tiles, Messy Matrix, Oblique Frame, Nine-G…Spin 1,
+Panel Motion, Block Stairs, Instax Printing, Border Shutter, Cross Bloom, Bone M…Portal, Flip Compress, Evil Eye Zoom.
+
+### Transitions › Mask (names, Pro marked *; about half free):
+Smoke Boom*, Open Pics, Tear Reveal, Lens Warp, Scatter Pop*, Matte Grid, Cursive Wipe, Bar Split*, Halftone Split, Cobweb Swap, Star Net Wipe*, Capicorn Card*, Black Hole, Cloud Cover*, Grid Gradient*, Umbre…eveal*,
+Silver Coins, Ice Ma… Hands, Liquid Glow, Square Particle, Disc Expands, Pink Splash*, Frost Merge, Heart Blanket*, Dark Tile Break, Pink E…tement*, Adored*, Select Mode, Window Click, Triangle Grid*, Pink H…t Zoom*, Grid Doors*,
+Strawberry Milk*, Plastic Slime 2*, Bubble Wrap*, Flame Ring, Burning Paper, Pixel Spread*, Particle Fuzz, Spark Tear*, Frost Diffusion, Circle Roll, Throw Ball, Taped Note, Grid Tiles, Vintage Shutter*, Frost Swipe, Fire Rush*,
+Heart Circle, Gruff Hole, Red White Bars*, Flower Wipe, Camper Van*, Particle Fuzz, Grid Tiles*, Flawed Circle*, Tennis Roll*, Waving Sticks*, Smoke Flush, Twirl Warp, Sided Puzzle*, Autumn Picnic*, Doodle Box*, Paint Signal,
+Hearts Glide*, Heart Stamps*, Coin Reveal*, Heart Smudge*, Mosaic Tiles, Compress Loop*, Melting Drip, Erosive Energy*, Fist Push, Pink … Down*, Gruff Hole, Vortex Warp, Haze Circle, Mosaic Crack*, Square Particle, Halftone Split*,
+Blue Grid*, Scroll Post*, Rolling Tennis*, Heart Circle, Taped Note, Liquid Spread, Hearts Wipe*, Quirky Cascade*.
+
+### Transitions › Slide (names, Pro marked *; about half free):
+Filmstrip Wipe*, Cutie Garden*, Photo Fan Out, Polaroid Sweep, 3x Polaroid, 9x Polaroid, Slice Shift*, Photo Select*, Slice Drift, Multiply Open, Corner Move, Diago…xpose, Pick To Swap, Magaz… Open, Photo Swipe, Step Split,
+Jagged Wave, Vinyl Slide*, Polaroid Rotate, Insert Slide, Concer…ulator, Polaroid Queue, Open Zoom, Polaroid Twist, Sweep Swap, Photo Push 2, Polaroid Shift, Blurs …pes 2e, Grid Steps, Slot Reels Spin, Un-Split, Santa …d Wipe,
+Rapid …p Pass*, Panel …mation, Frame Slide, Arc Drag, Grid F…h Swap*, Pink Whimsy, Panel Weave, Photo Merge, Instant Slide, Sliding Blur, Flip Slide, Trippy Fan, Polaroid Drift, Fuzzy Pieces, Sharp Star Spin*, Narrow Spin,
+Blurry Sweep, Red Ghost, Strip Swish, Slanted Shafts, Parallax Drop, Photo …d Wipe, Square Fade, Snappy Slide, Un-Split, Polaroid Shift, Filter Strips, Panel Fade, Diago…xpose, Flip Slide, Corner Move, iOS Swipe,
+Snapsh…Shrink, Slice Shift, Open Zoom, Sliding Blur, Polaroid Sweep, Mid Press, Blurs …pes 2e, Instant Slide, Photo Fan Out, Snaps…Swing, Camera Slide, Cutie Garden, 9x Polaroid, Photo Push 2, Strip Sweep, Parallax Align,
+Filmstrip Wipe, Pink Whimsy, Arc Drag, Wisp Fade, Snapshot Slide, Grid F…h Swap, Sharp Star Spin, Rapid …p Pass.
+
+### Transitions › Glitch (names, Pro marked *; mostly free):
+Halftone Shake, Scanlined, Glitch Bar Cut*, Grainy Rips, Ghost Glitch*, Remix Spike, CMYK Snap, Shred Glitch*, Static Swap, Digital Tears, VHS Glitch*, Lines Dissolve, Cyber Scare, Glitch Shuffle, Digital Tremble, VHS Tracks*,
+Color B… Glitch*, Shadow Glitch*, Glitch Scratch, Ghosting Fuzz, Pixel Loading, Chroma Shutter, Hallow…Glitch, Fuzz Beam, Exposed Tape, Glitch Sliding*, Discordance, RGB Anxiety, Fuzzy Tilt, Spectr…Glitch, Flex Whips, Rewind Cut*,
+Glitch Rebuild*, Strip Drag, Multi Cuts, Stretch Break, Horror … Glitch, Lined Glitch, Block Reset, Square Warp*, VFX Glitch*, Chroma Bricks*, Stroke Shake, Neon Hashtag, Shatter Mosaic, Tilted Tiles, Pixel Warp, Glitch Twist*,
+Muted Glitch*, Grainy Fade, Shutter Glitch*, Bell Glitch, Heat Mapping, VHS Speed, Electric Scan, RGB Shuffle*, Split Whip*, Red Lines, Melt Warp, Flash Collapse, Canvas Glitch, Glitch Flash, Cyber Weave, Signal Impact,
+Circle Glitch, Glitch Tear*, Static Grain, Hallow…Glitch, Textured Load, Color …e Wipe, Stretch Break, Stroke Shake, Flex Whips, Lava Pixel Wipe, Dotted Morph, Tilted Tiles, Halftone Shake, Glitch Twist, Matrix Scan, Grainy Cuts,
+Cyber Scare, Fuzz Bounce, Lines Dissolve, Hue Ec… Shake, Diagonal Shake, Glare Snaps, Shred Glitch, Glitch Bar Cut, Horizon Snap, Static Slide, Scanlined, CMYK Snap, Horror … Glitch, Glitch Jolt, Dissolve Center, Glitch Sliding,
+VHS Tracks, Party Snaps, Video Glitch, Dead Channel, Digita…h Swap*, VHS Glitch, Color B… Glitch, Scan Drop, Offset Flip, Shadow Glitch, Pixel Loading, Interweave, Rainbow Noise, Glitch Whip, Chroma Shutter, Low-res Mosaic.
+
+### Transitions › Distortion (names, Pro marked *; mostly free):
+Orange Smoke, Distor… Waves*, Dizzy Slide, Dynamic Wave, Magnet Pull, Warp Slide, Heart Vortex, Wobbly Glitch, Glitch Twirl, Warp Distort, Spiky Spiral, Rainbow Swirl, Glitch Collapse, Vortex Wipe, Liquid Chrome, Flash… Beam,
+Laser Shake, Foamy Water, Corner Ripple, Grid Glass, Frantic Shuffle, Photo …e Warp, Spinning Twist, Vortex Snap, Water …p Warp, Light Wiggle, Twiste…ardust, Phantom Push, Color … Sweep, Water …ctions, Spiral Distort, Swirl Motion,
+Grid S… Sweep, Rotary Whip, Prism Break, Globe Scroll, Chrome Swirl, Ripple Shift, Wavy Pinch, Wavy Wipe, Angel of Death*, Twist Lens, Glass …action, Prism Ripple, Stretch Wipe, Love L…Unfold, Vortex Swirl, Neon Swirl,
+Lavender Spiral, Wave Distortion, Wind Glitch, Haze Melt, Blur Stretch, Glitch Ripple, Tension Swirl, Viral Boom, Rip Down, Buzz Sweep, Chrom… Bend, Negative Wave, Vortex Tunnel, Audio Fuzz, Puddle Distort, Swirl Smear,
+Twistin…trips 2, Retro Distort, Sticky Gum, Pink Whirl, Liquid Wobble, Rubber Smear, Mosaic Morph, Flag Changer, Wave Distortion, Prism Ripple, Noir Sky, Ancien…Ritual, Red Warp, Rubber Distort, Fluid Suction, Water Ripple,
+Globe Scroll, Digital Tear, Spherical Slide, Spiky Morph, Ripple Shift, Swirl Motion, Angel of Death, Wavy Pinch, Prism Lens, Cursed Sun, Spiral Distort, Twist Lens, Rotary Whip, Water …ctions, Glass …action, Vortex Swirl,
+Neon Swirl, Color … Sweep, Glow Ripple, Spinning Twist, Light Wiggle, Twiste…ardust, Wavering Flare, Bloom Swirl, Dizzy Slide, Spiral Distort, Swirl Motion, Drag Stretch, Drawstring Pull, Globe Scroll, Orange Smoke, Glitch Collapse.
+
+## Video animations (clip inspector › Animation). Pro marked * where the diamond was readable.
+### In › Basic (additional to the earlier list)
+Midd…eveal (Mid-s…eveal), Overl…rge-I, Flight Pass-I, Depth Echo, Slide Left, Swing…Photo, Smear Slide, Unfold Fade-I, Tile Build In, Circl…xpand, Equal 4x, Close…ige-I, Snow… Open, Photo Whirl,
+Icicle Slide, Zoom Clarity, Skele…ortex, Pixel Grit-I, Mutant Warp, Porta…ening, Browse Tabs, Warm…m-In, Dark P…ticles, Snow …o Pan, Up Do… Bars, Tri Panels, Phant… Pump, Pale Flash-I, Zoom Back, Photo Drop, Comp…ocus,
+Beam Tap-In, Vertical Blur, Roun…pand, Panel…wn 4x, Drift In Left 2, BW Clone 4x, Clear Slide, Noise Outro, Drawing Up, Fade Sweep, Warm …ntage, Hour…Warp, Quick Open, Fade In 2, Blurry Blink, Blinds, Mirror Merge, Mercury Rain,
+Forceful Pull, Muted Buzz, Merge Slam 2, Liquid Fill, Gilded Water, Layer Stack, Vertical Buzz, Snow …zzard, Squash Down, Gondola Lift, Glitch Flicker, Mosa…mout, Snow Spray, Spring Shrink, Violet Red, Static Wipe, Quadrant In,
+Slow Blur-In, Angular Split, Pulsin…tretch, Slide In, Twist Warp In, Stretch Open, Circle Pop In, Polaroid Fill, Scene…ing 1, Polaroid Pop, Comic…ketch, Pixel Static, Jelly …r Wipe, Pixel…amond, Split Expand, Left Slide,
+Card Drop In, Neon …Flash, Plank Expand, Reind… Zoom, Gift Tag Drop, Photo Fan In, Stick Up, Slot … Zoom, Photo… Spin, Buzzing, Flash …nch In, Popcorn Pop, Side Slide, Valen…Focus, Split Panel-In, Circular Fuzz, Liquid Pour,
+Slide In, Trian…Reset, Merg…num, Un-Jumble, Swirl Smear, Trio Zoom-In, 5x Slide-In, Rolling Disc, Chro…eeze, Block Sweep, Shake Down, Loading In, Holog…nfold, Pull Up, Ring Shake, Optics In, Openi…Slide, Panel …ide-In,
+Copy Pump, Film Beam, De-Haze, Un-smear.
+### Out › Basic (first screen)
+Eye Shutting, Jump Fade, Quarter Break, Fade Out, Particle Fall, Knit … Open, Sand … Fade, Slice Right-O, Edge …h Out, Snow … Wipe, Unlac…anels, Shutt…ror-O, Slice Out, Rubb…ush, Pushpin Drop, Half Slide-O, Stretch Out, Panel Roll-O, Pixel…scade,
+Wave Slide-O, Ripple Swipe, Cente…lit-O, Plank Lift-O, Grid …p Out, Panel …llapse, Swirl Out, Click…m-Out, Snow … Fade, Grid Fade-Off, Strips Fall, Sand Erosion, Pull-up Fade, Bounc…p Out, Anti …kwipe, Compr…Slide, Panel Slide-O,
+Slant…uts 2, Tile Descent, Swirl Inward.
+### Combo › Trending
+Roll In&Out 2, Wave…ption, Dynam…ke II, Zoom 1, Pendulum 2, Zoom Spin, Pirate ship 3, Bouncy Rush, Distort Right, Pendulum 1, Roller…ster 2, 3D card 3, Distort Left, Stretc…istort, 3D card 2, Wave …ation, Pan Right, Train 4,
+Slide… wave, Zoom 2, Fall Right, Train 1, Train 2, 3D card 1, Trisect 2, Slip a…lide 2, Pan Left, Bend-Zoom, Fall Left, Sway Out, Popp…andy, Fan Out, Wave …ation, Slice …tate 2, Rotate fade, Train 3, Falling, Stirring, Fall B… Right.
+
+### Animation families (what nearly all of these are built from)
+In/Out: fade; zoom in/out (with or without blur); slide/drift from a side (with motion blur, bounce or squash); spin/rotate in; drop/rise with bounce; pop (scale overshoot); swing (pendulum about an edge);
+blur in/out; flicker/strobe in; glitch/pixelate/RGB split in; wipe or shape reveal of the clip itself (circle, blinds, panels, strips, grid tiles); 3D flip or card turn in; split into panels that assemble; stretch/squash.
+Combo (whole clip): pendulum swing, rocking "pirate ship", zoom pulses, pans, fall left/right, 3D card wobble, wave distortions, train (slide through), shake loops.
+
+## Text animations (text inspector › Animation: In | Out | Loop, one list each, search box)
+### In (first two screens)
+Trailing Dot, Light Sweep, Gem Confetti, Blur…matic, Chroma Snap, Inferno Flame, Stutter FX, Phant…Plop, Omino…retch, Arrow…itch-I, Layer Stack, Dynamic Blur, Phant…Dance, Cross Cursor, Searc…can-I, Shiny Text, Coal Scrub-I, Backg…oring, Low-Res In,
+Scale Up, Arrow Jitter, Evil Frown, Compressed, Split Echo, Redaction In, Spray…light, Blood Spray, Cross Glitter, Croc Bite, Fire Script-I, Static Rub, Neon Cursor, Cut Echoes, Whip Up-In, Letter Reveal, Flip Bounce, Ghost Smoke,
+Echoed Drop, Cursor Trail, Love Within, Glitch Sweep, Arch Wipe-In, Font Shake, Wrong In, Unfold Glide, Shiny Slide-I, Phase…eveal, Rainbow In, Squee…Red-I, Like In, Script Rise, Angled Flip, Glow Wipe, Green Jitter, Rolling Rise,
+Red H…rging, Cloud Glow, Drop Letter, Squar…can-I, Mirro…rface, Whirlwind In, Pixel Bits, Wow In, Cry Tears-I, Oxidi…Smear, Slide Glow, Text Intersect, Green…eck-I, Erect Bounce, Layer…troke, Magenta Line, Zigzag Mash, Shado…ypist,
+Underline, Glitch Drizzle, Stencil Offset, Close…Pump, Red Glow-In, Galaxy Link, Firew…Swirl, Wate…weep, Neon…Down, Text Fade In, Offset Drop, Slide To Type, Purple…tch II, Haze Shadow, Neon…roval, Cyber Line-O, Text Spam,
+Chro…warp, Missin…etters, Star Flow-In, Slide Stretch, 3D Neon Turn, Cyber Smear, Panic Roller.
+### Out (first screen)
+Chro…wing, Star Dissolve, Neon …etchy, Fade Out, Fade Away, Offset Out, Mystii…ber-O, Cylinder Exit, Blow Up, Blur Fade, Swarm Out, Ghost Run-O, Folded, Glitter Exit, Cand…sh-O, Firework Exit, Easy Erase, Char…r-O, Split Fade-O,
+Multi Erase, Star S…k Exit, Text Stretch, Spark Scatter, Stret…pty-O, Neon Untype, Snow …t Out, LED Blinking, Love Sprout, Text Burn Out, Ruffled Water, Uneven Flips, Slick…row-O, Gold …Fade, Cross Hop, Shrink Punch, Gold …t Out,
+Text …e Out, Click Out, Initial Escape, Chro…us-O, Gold Twirl, Gold …t Out, Acid Melting, Icy Scatter, Shrink Flip, Text …w Out, Snow Fight-O, Gold …e Out.
+### Loop (first screen)
+VHS Error, Ghost…rates, Candy…inkle, Jelly Faces, Fire Cube, Flexing, Hallo…rMelt, Sunse…otion, Radial Spark, Pink … Text, Spark…solve, Treat Rave, Wiggly Run, Red L… Glow, RGB Pinball, Wiggly Bulge, Danc…ster, Spark Burst,
+Cool …l Hop, Wraith Shine, Red Aura Joy, Playful Fonts, White Glow, Teal Warp, Fire Flicker, Glitch Fringe, Bob & Settle, Antiq…Ghost, Ring Rotation, Arc Flicker, Arrow Guide, Golden Lift, Warpe…Beats, Orbiting Ring,
+Text Rotation, Jitter Swing, Cyan Flicker, Gold … Glow, Highl… Fonts, Glowly Wraith, Pink Text Rift, Letter Twirl, Red LED Bar, Space Fish, Amplify In, Smear Swing, Spiral Letters, Unscramble, Pastel Roll.
+### Text animation families
+Whole text: fade, scale up/down, slide/rise/drop, flip, bounce, blur, glitch/RGB, wipe, glow sweep. Per letter: typewriter (with or without a cursor), letters drop/rise/scale/fade one by one,
+letter twirl, scramble/unscramble, missing letters. Decoration: underline drawing, highlight bar, neon flicker, glow pulse, sparkles/particles. Loops: wiggle, bob, swing, jitter, pulse, flicker, rotation.
