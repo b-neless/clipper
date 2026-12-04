@@ -205,7 +205,7 @@ class Cond(Node):
         if _isnum(c):
             return (self.a if c > 0.5 else self.b).np(ev)
         a, b = self.a.np(ev), self.b.np(ev)
-        return np.where(_wt(c) > 0.5, a, b)
+        return np.where((_wt(c) if self.colour else c) > 0.5, a, b)
 
 
 class Switch(Node):
@@ -966,10 +966,253 @@ def _impact(t):
 
 
 # Export speed, measured: one 1080p frame on a 2-core test machine. light < 0.3 s, medium 0.3-1 s, heavy > 1 s.
+# ------------------------------------------------------------------------------------------------ batch 2 (December 2026)
+@transition("strobe", "Strobe cut", "Basic", "Flickers between the two shots a few times, then lands on the next one.",
+            "Beat drops and hype edits: the cut stutters on the rhythm.",
+            ["strobe", "flicker", "stutter", "flash cut", "beat"], (0.5, 0.2, 1.5),
+            [R("flashes", "Flickers", 1, 8, 3, step=1), R("white", "White flash", 0, 1, 0.3)], eased=False, flashing=True)
+def _strobe(t):
+    """The time is cut into an even number of steps that alternate A, B, A, B...; a white pulse starts each step."""
+    n = p("flashes") * 2.0
+    q = clamp(r * n, 0.0, n - 0.001)
+    k = cell(q)
+    c = Cond(lt(mod(k, 2.0), 0.5), A(), B())
+    return Light(c, WHITE, p("white") * exp(-fract(q) * 9.0) * gt(r, 0.001) * lt(r, 0.999))
+
+
+@transition("doors", "Doors", "Shapes", "The shot parts down the middle like a pair of doors, or the next shot closes in over it.",
+            "Reveals and entrances: open onto a new place, or close a scene.",
+            ["doors", "open", "split", "barn doors", "curtain", "part"], (0.7, 0.2, 2.0),
+            [EN("orientation", "Seam", [("vertical", "Up and down"), ("horizontal", "Across")]),
+             EN("mode", "Way", [("open", "Open (doors move away)"), ("close", "Close (next shot slides in)")]), R("shadow", "Shadow", 0, 1, 0.4, simple=False)])
+def _doors(t):
+    """Each half slides along the seam's normal; the gap shows the other shot, with a soft shadow on the moving edge."""
+    vert = Switch("orientation", [1.0, 0.0])
+    c = vert * u + (1.0 - vert) * v
+    side = Cond(lt(c, 0.5), -1.0, 1.0)
+    q = t * 0.5
+    # open: A's halves move outwards
+    ca = c - side * q
+    still_a = gt((ca - 0.5) * side, 0.0)
+    ua, va = vert * ca + (1.0 - vert) * u, vert * v + (1.0 - vert) * ca
+    dist_a = fabs(c - 0.5) - q
+    opened = Cond(still_a, A(ua, va), CScale(B(), 1.0 - p("shadow") * 0.6 * exp(fmin(dist_a, 0.0) / 0.04) * (1.0 - t)))
+    # close: B's halves come in from the outside
+    qb = (1.0 - t) * 0.5
+    cb = c + side * qb
+    in_b = gt(fabs(c - 0.5), qb)
+    ub, vb = vert * cb + (1.0 - vert) * u, vert * v + (1.0 - vert) * cb
+    closed = Cond(in_b, B(ub, vb), CScale(A(), 1.0 - p("shadow") * 0.6 * exp(-fmax(qb - fabs(c - 0.5), 0.0) / 0.04) * t))
+    return Switch("mode", [opened, closed])
+
+
+@transition("quarters", "Quarters", "Shapes", "The shot breaks into four quarters that fly out to the corners.",
+            "Punchy reveals for montages and intros.",
+            ["split", "quarters", "four", "corners", "break apart"], (0.7, 0.2, 2.0),
+            [EN("move", "Quarters move", [("corners", "To the corners"), ("sideways", "Sideways"), ("updown", "Up and down")]),
+             R("shadow", "Shadow", 0, 1, 0.35, simple=False)])
+def _quarters(t):
+    """Each quarter of A translates away from the centre; where none covers, B shows."""
+    sx, sy = Cond(lt(u, 0.5), -1.0, 1.0), Cond(lt(v, 0.5), -1.0, 1.0)
+    mx, my = Switch("move", [1.0, 1.0, 0.0]), Switch("move", [1.0, 0.0, 1.0])
+    q = t * 0.5
+    ua, va = u - sx * q * mx, v - sy * q * my
+    ok = gt((ua - 0.5) * sx, 0.0) * gt((va - 0.5) * sy, 0.0) * gt(ua, 0.0) * lt(ua, 1.0) * gt(va, 0.0) * lt(va, 1.0)
+    gap = fmin(fabs(u - 0.5) * mx + (1.0 - mx), fabs(v - 0.5) * my + (1.0 - my))
+    return Cond(ok, A(ua, va), CScale(B(), 1.0 - p("shadow") * 0.5 * (1.0 - smooth(0.0, 0.08, q - gap)) * (1.0 - t)))
+
+
+@transition("strips", "Sliding strips", "Shapes", "The shot is cut into strips that slide away in alternate directions.",
+            "Graphic, rhythmic changes; fewer strips for drama, more for texture.",
+            ["strips", "split", "bars", "slices", "stripes", "columns"], (0.7, 0.2, 2.0),
+            [R("count", "Strips", 2, 16, 3, step=1), EN("orientation", "Strips run", [("vertical", "Up and down"), ("horizontal", "Across")]),
+             R("stagger", "Stagger", 0, 1, 0.3)])
+def _strips(t):
+    """Strip i moves along its length, up or down by turns, starting after a stagger; uncovered parts show B."""
+    vert = Switch("orientation", [1.0, 0.0])
+    across, along_ = vert * u + (1.0 - vert) * v, vert * v + (1.0 - vert) * u
+    n = p("count")
+    i = cell(across * n)
+    sgn = mod(i, 2.0) * 2.0 - 1.0
+    st = p("stagger")
+    q = clamp(t * (1.0 + st) - st * i / fmax(n - 1.0, 1.0), 0.0, 1.0)
+    al = along_ - sgn * q
+    inside = gt(al, 0.0) * lt(al, 1.0)
+    ua, va = vert * u + (1.0 - vert) * al, vert * al + (1.0 - vert) * v
+    return Cond(inside, A(ua, va), B())
+
+
+@transition("card", "Card", "Motion", "The next shot grows out of a card in the middle, or this shot shrinks away into one.",
+            "Picture-in-picture style changes and clean, modern reveals.",
+            ["card", "grow", "shrink", "centre", "enlarge", "pop", "picture in picture"], (0.6, 0.2, 2.0),
+            [EN("mode", "Way", [("grow", "Next shot grows"), ("shrink", "This shot shrinks")]), R("round", "Rounded corners", 0, 0.2, 0.04, step=0.005),
+             R("shadow", "Shadow", 0, 1, 0.5, simple=False)])
+def _card(t):
+    """A centred rectangle scaled by eased progress, sampled with the shot squeezed into it, rounded corners and a drop shadow."""
+    s = Switch("mode", [fmax(t, 0.001), fmax(1.0 - t, 0.001)])
+    x, y = (u - 0.5) / s, (v - 0.5) / s
+    rr = p("round") * Switch("mode", [clamp((1.0 - t) * 4.0, 0.0, 1.0), clamp(t * 4.0, 0.0, 1.0)]) / fmax(s, 0.05)
+    qx, qy = fabs(x) * aspect - 0.5 * aspect + rr, fabs(y) - 0.5 + rr
+    d = hypot(fmax(qx, 0.0), fmax(qy, 0.0)) + fmin(fmax(qx, qy), 0.0) - rr  # rounded-box distance, < 0 inside
+    inner = Switch("mode", [B(x + 0.5, y + 0.5), A(x + 0.5, y + 0.5)])
+    outer = Switch("mode", [A(), B()])
+    sh = CScale(outer, 1.0 - p("shadow") * 0.55 * exp(-fmax(d * s, 0.0) / 0.03))
+    return CMix(sh, inner, clamp(-d * s / 0.004, 0.0, 1.0) * gt(s, 0.002))
+
+
+@transition("fall", "Fall back", "3D", "The shot tips over backwards like a board falling flat, uncovering the next one.",
+            "Comic or dramatic exits; the next shot is already waiting behind.",
+            ["fall", "tip over", "tilt", "3d", "board", "drop"], (0.7, 0.3, 2.0),
+            [EN("hinge", "Hinge", [("bottom", "Bottom edge"), ("top", "Top edge")]), R("perspective", "Perspective", 0.5, 4, 1.6, step=0.1, simple=False),
+             R("shade", "Shading", 0, 1, 0.6, simple=False)])
+def _fall(t):
+    """Inverse perspective of a plane rotating about a horizontal hinge (0 to 90°), seen from the hinge's height."""
+    hb = Switch("hinge", [1.0, 0.0])
+    sgn = hb * 2.0 - 1.0
+    th = t * PI * 0.5
+    D = p("perspective")
+    yh = (hb - v) * sgn                          # height above the hinge, in frame heights
+    den = D * cos(th) - yh * sin(th)
+    Y = yh * D / fmax(den, 0.0001)               # where on the board this pixel sees
+    X = (u - 0.5) * (D + Y * sin(th)) / D + 0.5
+    ok = gt(den, 0.0) * gt(Y, 0.0) * lt(Y, 1.0) * gt(X, 0.0) * lt(X, 1.0)
+    return Cond(ok, CScale(A(X, hb - sgn * Y), 1.0 - p("shade") * t * 0.7), B())
+
+
+@transition("swirl", "Swirl", "Liquid", "The picture twists into a whirlpool and untwists into the next shot.",
+            "Dreamy or dizzy moments, flashbacks and magic.",
+            ["swirl", "twirl", "whirl", "vortex", "spiral", "twist"], (0.8, 0.3, 2.0),
+            [R("strength", "Twist", 1, 12, 5, step=0.5), EN("direction", "Direction", [("cw", "Clockwise"), ("ccw", "Anticlockwise")]),
+             *POINT("focus", "Centre"), R("radius", "Size", 0.2, 1.5, 0.8, simple=False)], eased=False, perf="medium")
+def _swirl(t):
+    """Rotation about the centre by an angle that falls off with distance and peaks at the cut; a short crossfade under the peak."""
+    fx, fy = focus()
+    x, y = (u - fx) * aspect, v - fy
+    d = hypot(x, y) / p("radius")
+    fall = sq(fmax(1.0 - d, 0.0))
+    ang = Switch("direction", [1.0, -1.0]) * p("strength") * fall * pw(bell(), 1.5)
+    c, s = cos(ang), sin(ang)
+    xs, ys = (x * c - y * s) / aspect + fx, (x * s + y * c) + fy
+    return CMix(A(xs, ys), B(xs, ys), smooth(0.4, 0.6, r))
+
+
+@transition("wave", "Wave", "Liquid", "The picture ripples sideways in waves and settles on the next shot.",
+            "Heat haze, underwater and dream moments.",
+            ["wave", "wavy", "warp", "liquid", "heat", "underwater"], (0.8, 0.3, 2.0),
+            [R("amplitude", "Height", 0.005, 0.12, 0.04, step=0.005), R("frequency", "Waves", 1, 30, 8, step=0.5),
+             EN("orientation", "Waves move", [("sideways", "Sideways"), ("updown", "Up and down")])], eased=False)
+def _wave(t):
+    """A travelling sine displacement whose height peaks at the cut, with a crossfade under the peak."""
+    side = Switch("orientation", [1.0, 0.0])
+    amp = p("amplitude") * bell()
+    ph = r * 2.0 * PI * 2.0
+    off = amp * sin(Cond(gt(side, 0.5), v, u) * p("frequency") * 2.0 * PI + ph)
+    uu, vv = u + side * off, v + (1.0 - side) * off
+    return CMix(A(mirror(uu), mirror(vv)), B(mirror(uu), mirror(vv)), smooth(0.35, 0.65, r))
+
+
+@transition("vhs", "VHS", "Glitch", "Tracking lines, colour bleed and tape noise roll through the cut.",
+            "Retro edits, flashbacks and found-footage looks.",
+            ["vhs", "tape", "retro", "tracking", "analog", "80s", "90s"], (0.6, 0.2, 1.5),
+            [R("jitter", "Tracking", 0, 1, 0.6), R("bleed", "Colour bleed", 0, 1, 0.6), R("noise", "Noise", 0, 1, 0.5), SEED],
+            eased=False, flashing=True)
+def _vhs(t):
+    """Row jitter from 1D noise, a red/blue horizontal offset, a bright tracking band and grain, all peaking at the cut."""
+    env = pw(tri(), 1.5)
+    sd = p("seed")
+    fr = floor(r * 24.0)
+    jit = (noise1(v * 40.0 + fr * 3.1 + sd) - 0.5) * 0.08 * p("jitter") * env
+    band_y = mod(r * 1.7 + sd * 0.13, 1.0)
+    band = exp(-sq((v - band_y) / 0.025)) * env
+    ox = 0.012 * p("bleed") * env + band * 0.03 * p("jitter")
+    def src(du):
+        return Cond(lt(r, 0.5), A(u + jit + du, v), B(u + jit + du, v))
+    c = Channels(src(ox), src(0.0), src(-ox))
+    grain = (hash2(floor(u * 480.0) + fr * 7.0, floor(v * 270.0) + sd) - 0.5) * p("noise") * env * 0.5
+    lines = 1.0 - 0.18 * env * gt(mod(v * 270.0, 2.0), 1.0)
+    return Light(CScale(c, lines), WHITE, grain + band * 0.25 * p("noise"))
+
+
+@transition("static", "TV static", "Glitch", "Cuts through a burst of television snow.",
+            "Channel changes, horror beats and tech failures.",
+            ["static", "snow", "tv", "noise", "channel", "signal"], (0.5, 0.2, 1.5),
+            [R("hold", "Snow", 0.1, 1, 0.45), R("grain", "Grain size", 1, 8, 2, step=1, simple=False), R("tint", "Colour", 0, 1, 0.15, simple=False), SEED],
+            eased=False, flashing=True)
+def _static(t):
+    """Per-frame random grey noise faded in around the cut; the shots switch at the middle under full snow."""
+    h = p("hold")
+    amt = clamp((0.5 - fabs(r - 0.5)) / fmax(0.5 * (1.0 - h), 0.001), 0.0, 1.0)
+    fr = floor(r * 30.0)
+    g = p("grain")
+    n = hash2(floor(u * 640.0 / g) + fr * 13.0 + p("seed"), floor(v * 360.0 / g) + fr * 7.0)
+    snow = CScale(Solid([1.0 + p("tint") * 0.4 * (hash2(fr, 5.0) - 0.5), 1.0, 1.0 + p("tint") * 0.4 * (hash2(fr, 3.0) - 0.5)]), n)
+    return CMix(Cond(lt(r, 0.5), A(), B()), snow, amt)
+
+
+@transition("glow", "Glow flash", "Light", "The shot blooms into a bright glow and the next one comes out of it.",
+            "Soft, bright changes for memories, music and beauty shots.",
+            ["glow", "bloom", "flash", "light", "bright", "dreamy"], (0.6, 0.2, 2.0),
+            [R("brightness", "Brightness", 0.2, 2, 0.7, step=0.05), R("blur", "Bloom", 0, 1, 0.5), COL("color", "Glow colour", "#fff4e6", simple=False)],
+            eased=False, perf="medium")
+def _glow(t):
+    """A 5-tap bloom whose size and added light peak at the cut; the shots crossfade under the brightest frames."""
+    env = bell()
+    bl = p("blur") * 0.03 * env
+    def bloom(src):
+        return CAvg([src(u, v), src(u + bl, v), src(u - bl, v), src(u, v + bl * aspect), src(u, v - bl * aspect)])
+    c = CMix(bloom(A), bloom(B), smooth(0.4, 0.6, r))
+    return Screen(CScale(c, 1.0 + p("brightness") * 0.6 * env), pcol("color"), fmin(p("brightness") * pw(env, 3.0), 1.0))
+
+
+@transition("dots", "Dot screen", "Shapes", "The next shot appears through a grid of dots that grow until they join.",
+            "Pop-art and print looks; comic and retro edits.",
+            ["dots", "halftone", "polka", "circles", "pop art", "print"], (0.7, 0.2, 2.0),
+            [R("size", "Dots across", 6, 60, 18, step=1), EN("order", "Order", [("together", "All together"), ("sweep", "Sweep"), ("centre", "From the centre")])])
+def _dots(t):
+    """Round cells on a grid whose radius grows with progress (optionally staggered); B inside the dots."""
+    n = p("size")
+    rows = fmax(1.0, floor(n / aspect + 0.5))
+    i, j = cell(u * n), cell(v * rows)
+    fu, fv = fract(u * n) - 0.5, fract(v * rows) - 0.5
+    key = Switch("order", [0.0, (i + j) / fmax(n + rows - 2.0, 1.0),
+                           hypot(i + 0.5 - n / 2.0, j + 0.5 - rows / 2.0) / hypot(n / 2.0, rows / 2.0)])
+    sp = Switch("order", [0.0, 0.6, 0.6])
+    g = clamp(t * (1.0 + sp) - key * sp, 0.0, 1.0)
+    d = hypot(fu, fv)
+    rad = g * 0.76
+    return CMix(A(), B(), clamp((rad - d) / 0.03, 0.0, 1.0))
+
+
+@transition("tileflip", "Tile flip", "3D", "Tiles turn over one after another, each showing the next shot on its back.",
+            "Playful grid reveals, galleries and quizzes.",
+            ["tiles", "flip", "cards", "grid", "turn", "mosaic"], (0.9, 0.3, 2.5),
+            [R("tiles", "Tiles across", 2, 16, 6, step=1), EN("order", "Order", [("sweep", "Sweep"), ("random", "Random"), ("centre", "From the centre")]),
+             COL("background", "Behind the tiles", "#000000", simple=False), SEED])
+def _tileflip(t):
+    """Each tile squeezes to a sliver about its vertical centre (A) and opens out again (B), starting at a time set by the order."""
+    n = p("tiles")
+    rows = fmax(1.0, floor(n / aspect + 0.5))
+    i, j = cell(u * n), cell(v * rows)
+    fu = fract(u * n) - 0.5
+    key = Switch("order", [(i + j) / fmax(n + rows - 2.0, 1.0), hash2(i + p("seed") * 3.0, j),
+                           hypot(i + 0.5 - n / 2.0, j + 0.5 - rows / 2.0) / hypot(n / 2.0, rows / 2.0)])
+    sp = 0.6
+    g = clamp(t * (1.0 + sp) - key * sp, 0.0, 1.0)
+    w = fabs(cos(g * PI))
+    lx = fu / fmax(w, 0.001)
+    inside = lt(fabs(lx), 0.5) * gt(w, 0.002)
+    uu = (i + 0.5 + lx) / n
+    face = Cond(lt(g, 0.5), A(uu, v), B(uu, v))
+    return Cond(inside, CScale(face, 0.55 + 0.45 * w), Solid(pcol("background")))
+
+
 MEASURED_MS = {"dissolve": 61, "dip": 42, "luma": 82, "dream": 1774, "leak": 106, "burn": 1091, "whip": 1706, "slide": 384,
                "zoom": 1229, "roll": 935, "shake": 219, "rgb": 2088, "tear": 995, "pixel": 143, "blocks": 1250, "signature": 773,
                "ripple": 676, "shockwave": 677, "melt": 634, "wipe": 95, "shape": 88, "clock": 90, "blinds": 80, "mosaic": 94,
-               "cube": 729, "flip": 382, "impact": 438}
+               "cube": 729, "flip": 382, "impact": 438,
+               # batch 2, scaled to the same machine by re-timing dissolve, slide and rgb
+               "strobe": 44, "doors": 418, "quarters": 373, "strips": 385, "card": 269, "fall": 327, "swirl": 523, "wave": 443,
+               "vhs": 1147, "static": 169, "glow": 995, "dots": 78, "tileflip": 610}
 for _x in CATALOGUE:
     _ms = MEASURED_MS.get(_x["id"])
     _x["perf"] = "light" if _ms is not None and _ms < 300 else "medium" if _ms is not None and _ms <= 1000 else "heavy"

@@ -30,7 +30,7 @@ Distortion (the list scrolls further).
 | Petal Wind | Trending, Pro | Not inspected | None yet (particle engine needed) |
 | Paper Ball | Trending, Pro | Not inspected | None yet |
 
-Waver's own 27 transitions (each a separate algorithm, all preview- and export-verified) are listed in
+Waver's own 40 transitions (each a separate algorithm, all preview- and export-verified) are listed in
 [CREATIVE_ASSET_REGISTER](CREATIVE_ASSET_REGISTER.md).
 
 ## Animations (In / Out / Combo)
@@ -77,3 +77,31 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 3. Animation: In / Out / Combo / Loop with animated previews, then keyframes and the graph editor.
 4. The one-screen installer.
 5. Effects and filters, text styles and captions.
+
+## How CapCut's transition kinds map to Waver (from the full panel walk-through, 2026-12-04)
+The full list of CapCut 9.9's transitions, by category, is in [CAPCUT_CATALOGUE_REGISTER](CAPCUT_CATALOGUE_REGISTER.md). Most are variations of a few kinds; Waver builds the kinds, with settings, under its own names.
+| CapCut kind (examples) | Waver |
+|---|---|
+| Mix, Dissolve, Soft Cross Fade, Superimpose | Dissolve |
+| Black Fade, White Flash, Dip | Dip to colour |
+| Strobe, Flash cuts | Strobe cut (new) |
+| Left/Right/Up/Down, Slide, push and cover slides | Slide (push, cover, reveal) and Whip pan |
+| Wipe Left/Right/Up/Down, angled wipes, light-bar wipes | Wipe (angle, feather, glowing edge) |
+| Circle, Circle 2, Star, Heart, Christmas Tree, iris shapes | Shape reveal (circle, diamond, square, star); heart and tree shapes not yet |
+| Clock wipe, 180 Wipe, Radar Wipe | Clock wipe |
+| Open Vertically/Horizontally, Open, Center Split, Curtain Split | Doors (new) |
+| Split II/III/IV, Slice Shift, Strip Shrink, bars | Sliding strips, Quarters (new), Shutter |
+| Center Enlarge, Pull In, Polaroid/photo cards | Card (new) |
+| Backward Fall, Page Over | Fall back (new) |
+| 3D Flip, Flip, Flip II, Cube Face, Spin Cube | Card flip, Cube |
+| Grids Flipping, Tiles Float, Grid Tiles, Window Tiles | Tile flip (new), Grid mosaic |
+| Spin Clockwise/Counterclockwise, Turn Zoom | Camera roll, Crash zoom |
+| Twirl, Swirl, Vortex, Spiral distortions | Swirl (new) |
+| Wave Distortion, Ripple, Liquid | Wave (new), Water ripple, Shockwave, Liquid melt |
+| VHS Glitch/Tracks, Static Swap, Scanlined | VHS (new), TV static (new) |
+| RGB/CMYK splits, Digital Tears, Pixel Loading, Block glitches | RGB fracture, Digital tear, Pixel collapse, Block corruption |
+| Light Pulse, Glow, Bright Flash, Flash Bloom | Glow flash (new), Light leak, Film burn |
+| Halftone, Dotted, Polka transitions | Dot screen (new) |
+| Blur, Motion Blur, Zoom Blur | Dream dissolve, Whip pan, Crash zoom |
+Not yet covered: brush/ink/smoke/paper-tear masks, particle and confetti overlays, character packs (licensed, not recreated), and 3D object transitions (shattering, multi-panel 3D scenes).
+
