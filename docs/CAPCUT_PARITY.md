@@ -66,7 +66,7 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 | Voiceover recording | Not started |
 | Animation In / Out / Combo / Loop, keyframes and graphs | Not started |
 | Filters and the Adjust sliders | 28 looks with strength, and Temperature, Tint, Saturation, Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Fade, exported exactly as previewed. Not yet: HSL, curves, colour wheels, LUT import, Sharpen, Clarity, Particles, Vignette |
-| Effects (effect track over a time range) | Not started |
+| Effects (effect track over a time range) | Done: 19 effects covering CapCut's common kinds (glitch, VHS/retro, shake, zoom pulse, blur, strobe/flash, B&W flash, film grain, light leak, mirror, split screen, colour split, pixelate, vignette, negative, neon edges, fisheye, heat haze, sparkle). Not yet: body effects (need a person mask), particles, frames/borders, and the hundreds of themed overlays |
 | Text on the preview: drag, corner scale, rotate handle, × delete, double-click to type, centre snapping | Done, matching what CapCut 9.9 does (seen on the owner's PC) |
 | Text styles, text animation, automatic captions | Fonts, colour and box only; animation and captions not started |
 | One-screen branded installer with feature carousel | Not started (the current installer is Inno Setup's wizard) |

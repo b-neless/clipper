@@ -83,7 +83,7 @@ COL.draw = () => {
   const c = COL.canvas;
   if (c.width !== W) c.width = W;
   if (c.height !== H) c.height = H;
-  const over = AN.shown && AN.canvas && !AN.canvas.hidden ? AN.canvas : TR.canvas && !TR.canvas.hidden ? TR.canvas : null;
+  const over = FX.shown && FX.canvas && !FX.canvas.hidden ? FX.canvas : AN.shown && AN.canvas && !AN.canvas.hidden ? AN.canvas : TR.canvas && !TR.canvas.hidden ? TR.canvas : null;
   // a mirrored part: the video's CSS flip; transition and animation canvases already carry the flip
   Object.assign(c.style, { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px", opacity: video.style.opacity, transform: over ? "" : video.style.transform });
   gl.useProgram(G.p);

@@ -96,6 +96,19 @@ if res[0] == "done":
     lum = _sp.run([app.ff.path, "-v", "info", "-i", pth, "-vf", "select='lt(n\\,4)',signalstats,metadata=print:key=lavfi.signalstats.YAVG", "-f", "null", "-"],
                   capture_output=True, text=True).stderr
     print("first frames' brightness (fade in starts dark):", [round(float(x.split("=")[1]), 1) for x in lum.split() if "YAVG=" in x][:4])
+proj_fx = {"clip_id": clip["id"], "segments": [{"a": 0.3, "b": 3.3, "speed": 1, "tr": {"id": "dissolve", "dur": 0.4}}, {"a": 4.0, "b": 6.0, "speed": 1}],
+           "effects": [{"effect": "fx_vignette", "start": 1.0, "end": 2.6, "params": {"amount": 1}}, {"effect": "fx_glitch", "start": 2.2, "end": 4.6}],
+           "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+           "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Effects"}}
+res = run_job(api("export", project=proj_fx))
+print("edit effects:", res, "expected dur", round(3.0 + 2.0, 2))
+if res[0] == "done":
+    pth = app.exporter.jobs[[k for k in app.exporter.jobs][-1]]["path"]
+    import subprocess as _sp
+    def corner(t):
+        o = _sp.run([app.ff.path, "-v", "error", "-ss", str(t), "-i", pth, "-frames:v", "1", "-vf", "crop=64:64:0:0,scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+        return o[0] if o else None
+    print("top-left corner brightness outside / inside the vignette:", corner(0.4), corner(1.5))
 print("export history:", len(api("exports")["history"]))
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

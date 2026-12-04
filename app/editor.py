@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import animations, colour, ffmpeg_tools, textrender, transitions  # animations registers its formulas
+from . import animations, colour, effects, ffmpeg_tools, textrender, transitions  # animations registers its formulas
 from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
@@ -178,6 +178,39 @@ def transition_plan(info, project):
     return segs, flips, transitions.plan(segs, trs, dur, fps), fps
 
 
+def effect_intervals(info, project):
+    """The edit's effects as disjoint stretches of output frames: [(f0, f1, [(effect id, params, e0, e1)])], where
+    e0..e1 is each effect's whole stretch in frames (for its progress) and params include its length in seconds."""
+    dur = float(info.get("duration") or 0)
+    segs, _, _, _ = _segments(project, dur)
+    _, _, _, fps = transition_plan(info, project)
+    if project.get("export", {}).get("format") == "mp3" or transitions.np is None:
+        return [], fps
+    fx = []
+    for e in project.get("effects") or []:
+        item = transitions.BY_ID.get(e.get("effect"))
+        if not item or item.get("kind") != "effect":
+            continue
+        a = to_output_time(float(e.get("start", 0)), segs)
+        b = to_output_time(float(e.get("end", 0)), segs)
+        f0, f1 = int(round(a * fps)), int(round(b * fps))
+        if f1 - f0 >= 2:
+            params = transitions.clean_params(item["id"], e.get("params") or {})
+            params["len"] = (f1 - f0) / fps
+            fx.append((f0, f1, item["id"], params))
+    cuts = sorted({f for f0, f1, _, _ in fx for f in (f0, f1)})
+    out = []
+    for f0, f1 in zip(cuts, cuts[1:]):
+        live = [(i, p_, e0, e1) for e0, e1, i, p_ in fx if e0 < f1 and e1 > f0]
+        if live:
+            out.append((f0, f1, live))
+    return out, fps
+
+
+def fx_file(workdir, k):
+    return Path(workdir) / f"fx{k}.mkv"
+
+
 def _text_windows(t, a, b):
     """A text's animated stretches in output seconds [(start, end, animation id, loop speed)] and the enable expression
     for the still text in between ('' if none). Same windows as taAt() in the editor."""
@@ -297,7 +330,9 @@ def build(ff, src, info, project, workdir, encoder, assets):
     for x in aplan:
         anim_at.setdefault(x["k"], {})[x["kind"]] = x
 
-    normed = bool(plan or aplan)  # parts normalised and joined one by one (transitions or animations in the edit)
+    fxs = [] if project.get("export", {}).get("_base") else \
+        [(k, x) for k, x in enumerate(effect_intervals(info, project)[0]) if fx_file(workdir, k).exists()]
+    normed = bool(plan or aplan or fxs)  # parts normalised and joined one by one (transitions, animations or effects)
 
     # ---------------------------------------------------------------- video pieces
     if fmt != "mp3" and normed:
@@ -336,7 +371,30 @@ def build(ff, src, info, project, workdir, encoder, assets):
                     add_clip(anim_file(workdir, i, "out"), f"an{i}o")
             if i in after:
                 add_clip(transition_file(workdir, i), f"tv{i}")
-        g.append("".join(order) + f"concat=n={len(order)}:v=1:a=0[vcat]")
+        g.append("".join(order) + f"concat=n={len(order)}:v=1:a=0[vcat0]")
+        if not fxs:
+            g.append("[vcat0]null[vcat]")
+        else:  # swap in the effect clips (rendered from a first pass of this same edit) frame for frame
+            keeps, prev = [], 0
+            for _k, (f0, f1, _live) in fxs:
+                keeps.append((prev, f0))
+                prev = f1
+            keeps.append((prev, None))
+            g.append(f"[vcat0]split={len(keeps)}" + "".join(f"[vk{j}]" for j in range(len(keeps))))
+            seq = []
+            for j, (s0, s1) in enumerate(keeps):
+                if s1 is not None and s1 <= s0:
+                    g.append(f"[vk{j}]nullsink")
+                else:
+                    g.append(f"[vk{j}]trim=start_frame={s0}" + (f":end_frame={s1}" if s1 is not None else "") + f",setpts=PTS-STARTPTS[vkt{j}]")
+                    seq.append(f"[vkt{j}]")
+                if j < len(fxs):
+                    k = fxs[j][0]
+                    idx, n_inputs = n_inputs, n_inputs + 1
+                    inputs += ["-i", str(fx_file(workdir, k))]
+                    g.append(f"[{idx}:v]setpts=PTS-STARTPTS,fps={fps_out:g},setsar=1,format=yuv420p[fxc{k}]")
+                    seq.append(f"[fxc{k}]")
+            g.append("".join(seq) + f"concat=n={len(seq)}:v=1:a=0[vcat]")
     elif fmt != "mp3":
         if n == 1:
             a, b, sp = segs[0]
@@ -572,6 +630,11 @@ def build(ff, src, info, project, workdir, encoder, assets):
                 meta += [f"-metadata:s:a:{len(active)}", "title=Sound effects"]
 
     # ---------------------------------------------------------------- encoding
+    if ex.get("_base"):  # first pass for effects: the joined picture only, lossless
+        cmd = [ff.path, "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(g), "-map", "[vout]", "-an",
+               *(["-c:v", "libx264", "-preset", "ultrafast", "-qp", "0"] if ff.has_encoder("libx264") else ["-c:v", "ffv1"]),
+               "-progress", "pipe:1", "-nostats"]
+        return cmd, out_dur, ".mkv"
     cmd = [ff.path, "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(g), *maps]
     if fmt == "mp3":
         lame = ff.has_encoder("libmp3lame")
@@ -733,7 +796,7 @@ class Exporter:
                 self.app.sounds.play("error")
             self.app.emit("export", self.public(job))
 
-    def _run_ffmpeg(self, job, cmd, out, out_dur, cwd=None, p0=0.0):
+    def _run_ffmpeg(self, job, cmd, out, out_dur, cwd=None, p0=0.0, p1=1.0):
         proc = subprocess.Popen(cmd + [str(out)], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **no_window())
         job["proc"] = proc
         errors = []
@@ -743,7 +806,7 @@ class Exporter:
             line = line.decode(errors="ignore").strip()
             if line.startswith("out_time_us=") and line[12:].lstrip("-").isdigit():
                 done = int(line[12:]) / 1e6
-                job["progress"] = p0 + (1 - p0) * min(0.99, max(0.0, done / max(out_dur, 0.01)))
+                job["progress"] = p0 + (p1 - p0) * min(0.99, max(0.0, done / max(out_dur, 0.01)))
                 spent = time.time() - job["started"]
                 if job["progress"] > 0.02:
                     job["eta"] = round(spent / job["progress"] - spent)
@@ -779,6 +842,9 @@ class Exporter:
             p0 = self._render_transitions(job, src, info, project, workdir)
             if job["state"] == "cancelled":
                 return
+            p0 = self._render_effects(job, src, info, project, workdir, p0)
+            if job["state"] == "cancelled":
+                return
             encoder = ff.file_encoder(self.app.settings["encoder"], "h264")
             target = float(ex.get("target_mb") or 0)
             for attempt in (encoder, "x264"):
@@ -808,6 +874,50 @@ class Exporter:
                 job["progress"] = 0.0  # GPU encoder refused; retry on the CPU
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def _render_effects(self, job, src, info, project, workdir, p0):
+        """Effects: export the joined picture once, losslessly, then render each effect stretch from it to a clip.
+        Returns the progress share used so far."""
+        ivs, fps = effect_intervals(info, project)
+        if not ivs:
+            return p0
+        ff, ex = self.app.ff, project.get("export", {})
+        base_proj = dict(project, texts=[], overlays=[], sfx=[], tracks=[{"index": k, "muted": True} for k in range(len(info.get("audio", [])))],
+                         export=dict(ex, _base=True, color={}, fade_in=0, fade_out=0, target_mb=0, format="mp4"))
+        cmd, out_dur, _ = build(ff, src, info, base_proj, workdir, "x264", self.app.assets)
+        base = workdir / "base.mkv"
+        job["phase"] = "Rendering effects"
+        share = p0 + (1 - p0) * 0.3
+        code, err = self._run_ffmpeg(job, cmd, base, out_dur, cwd=workdir, p0=p0, p1=p0 + (share - p0) * 0.5)
+        if code != 0 or job["state"] == "cancelled":
+            if code != 0:
+                log.error("effects base pass failed: %s", err[-1500:])
+                self.app.notify("warning", "Effects couldn't be rendered", "The video was exported without them.")
+            return p0
+        b = ff.probe(base)
+        w, h = int(b.get("width") or 0), int(b.get("height") or 0)
+        lossless = (["-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv444p"]
+                    if ff.has_encoder("libx264") else ["-c:v", "ffv1", "-pix_fmt", "yuv444p"])
+        total = sum(f1 - f0 for f0, f1, _ in ivs)
+        done = 0
+        mid = p0 + (share - p0) * 0.5
+        for k, (f0, f1, live) in enumerate(ivs):
+            def prog(f, base_=done, n=f1 - f0):
+                job["progress"] = mid + (share - mid) * (base_ + f * n) / total
+                self.app.emit("export", self.public(job))
+            passes = [(i, p_, (f0 - e0) / (e1 - e0), (f1 - e0) / (e1 - e0)) for i, p_, e0, e1 in live]
+            try:
+                transitions.render_passes(ff.path, base, passes, f0 / fps, f1 - f0, f"{fps:g}", w, h, fx_file(workdir, k), lossless,
+                                          progress=prog, cancelled=lambda: job["state"] == "cancelled")
+            except InterruptedError:
+                return share
+            except Exception:
+                log.exception("effect stretch %d", k)
+                fx_file(workdir, k).unlink(missing_ok=True)
+                self.app.notify("warning", "An effect couldn't be rendered", "That stretch was exported without it.")
+            done += f1 - f0
+        job.pop("phase", None)
+        return share
 
     def _render_transitions(self, job, src, info, project, workdir):
         """Render every transition to a short lossless clip before the main encode. Returns the progress share used."""

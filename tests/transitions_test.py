@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from app import transitions as T
 from app import animations as AN  # clip animations use the same renderer; checked here too
+from app import effects as FX
 
 W, H = 320, 180
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -81,7 +82,7 @@ window.render = async (A, B, jobs) => {
 
 PROGS = [0.15, 0.35, 0.5, 0.65, 0.85]
 jobs, meta = [], []
-for it in T.CATALOGUE + AN.ANIMATIONS:
+for it in T.CATALOGUE + AN.ANIMATIONS + FX.EFFECTS:
     for vi, prm in enumerate(variant(it["id"])):
         clean = T.clean_params(it["id"], prm)
         gl_params = {k: (T.hex_rgb(v) if isinstance(v, str) else float(v)) for k, v in clean.items()}

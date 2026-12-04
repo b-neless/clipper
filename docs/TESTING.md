@@ -55,3 +55,6 @@ Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/
 ## Colour
 `python tests/colour_test.py` picks a look and moves sliders in the Look panel, exports with and without it, and checks the export matches the preview with the look as closely as it does without one.
 
+## Effects
+`python tests/effects_test.py` adds two overlapping effects from the Effects panel, checks the preview draws them and stops after their stretch, and compares the exported frame with the paused preview.
+

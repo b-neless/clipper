@@ -5,11 +5,8 @@ const Ed = { active: false, id: null, a: null, D: 1, pieces: [], inT: 0, outT: 1
   hist: [], fut: [], gen: 0, zoom: 1, playing: false, loop: false, job: null, ctx: null, gains: [], audios: [], W: 0, saveAs: "", tab: "export",
   assets: [], sfxPlayers: {}, lastT: 0, previewMuted: false, saveTimer: null };
 const video = $("#ed-video");
-const LANE = { ruler: 26, video: 60, text: 30, img: 30, sfx: 30, audio: 52 };
+const LANE = { ruler: 26, video: 60, fx: 30, text: 30, img: 30, sfx: 30, audio: 52 };
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
-const LOOKS = { none: ["None", ""], vivid: ["Vivid", "saturate(1.35) contrast(1.08)"], cinematic: ["Cinematic", "contrast(1.12) saturate(.82) sepia(.08)"],
-  warm: ["Warm", "sepia(.18) saturate(1.1)"], cool: ["Cool", "hue-rotate(-8deg) saturate(.95)"], bw: ["Black & white", "grayscale(1) contrast(1.1)"],
-  vintage: ["Vintage", "sepia(.35) contrast(.92) saturate(.85)"], punchy: ["Punchy", "contrast(1.2) saturate(1.2) brightness(1.02)"], faded: ["Faded", "contrast(.85) saturate(.8) brightness(1.04)"] };
 /* Frame shapes. vertical / square / portrait are the keys older projects used. */
 const ASPECTS = { original: ["Original", null], custom: ["Custom", null], "16:9": ["16:9", [16, 9]], "4:3": ["4:3", [4, 3]], "2.35:1": ["2.35:1", [2.35, 1]],
   "2:1": ["2:1", [2, 1]], "1.85:1": ["1.85:1", [1.85, 1]], "9:16": ["9:16", [9, 16]], "3:4": ["3:4", [3, 4]], "5.8in": ["5.8-inch", [1125, 2436]], "1:1": ["1:1", [1, 1]], "4:5": ["4:5", [4, 5]],
@@ -37,7 +34,7 @@ async function openEditor(id) {
   Ed.id = id;
   Ed.a = null; Ed.pieces = []; Ed.D = 0; Ed.wantPlay = false;
   Ed.pz = 1; Ed.px = 0; Ed.py = 0; applyPreviewZoom();
-  TR.reset(); AN.reset(); TR.load().then(() => Promise.all([AN.load(), TA.load(), COL.load()])).then(() => { if (Ed.active && Ed.tab === "part") renderInspector(); });
+  TR.reset(); AN.reset(); FX.hide(); TR.load().then(() => Promise.all([AN.load(), TA.load(), COL.load(), FX.load()])).then(() => { if (Ed.active && Ed.tab === "part") renderInspector(); });
   setLoading(true, id);
   put($("#tl-canvas"), h("div", { class: "loading", style: { height: "180px" } }));
   put($("#tl-heads"));
@@ -57,7 +54,7 @@ async function openEditor(id) {
   Ed.pieces = [{ a: 0, b: a.duration, off: false, speed: 1 }];
   Ed.inT = 0; Ed.outT = a.duration;
   Ed.tracks = a.tracks.map((t, i) => ({ index: t.index, name: t.name, file: t.file, peaks: t.peaks, color: trackColor(t.name, i), volume: 1, muted: false, mutes: [] }));
-  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.marks = []; Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
+  Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.effects = []; Ed.marks = []; Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
   Ed.saveAs = `${a.title} edit`;
   if (a.project?.snap) { try { Ed.restore(a.project.snap); } catch { /* fresh edit */ } }
   $("#t-zoom").value = 1;
@@ -99,11 +96,11 @@ Ed.close = function () {
   if (Ed.ctx) { Ed.ctx.close().catch(() => {}); Ed.ctx = null; }
   video.removeAttribute("src"); video.load();
 };
-Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.outT, texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, exp: Ed.exp, marks: Ed.marks,
+Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.outT, texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, exp: Ed.exp, marks: Ed.marks,
   tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })) });
 Ed.restore = (snap) => {
   const s = JSON.parse(snap);
-  Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || []; Ed.marks = s.marks || [];
+  Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || []; Ed.effects = s.effects || []; Ed.marks = s.marks || [];
   Ed.exp = { ...defaultExport(), ...s.exp, color: colFromAny(s.exp?.color) };
   if (LEGACY_ASPECT[Ed.exp.aspect]) Ed.exp.aspect = LEGACY_ASPECT[Ed.exp.aspect];
   (s.tracks || []).forEach((st) => { const t = Ed.tracks.find((x) => x.index === st.index); if (t) Object.assign(t, st); });
@@ -238,6 +235,7 @@ function drawPlayhead(t) {
   renderTextLayer(t); renderOverlayLayer(t);
   if (!Ed.playing) TR.still(t);
   AN.update(t);
+  FX.update(t);
   COL.draw();
   if (Ed.playing) { const sc = $("#tl-scroll"), x = xOf(t); if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
 }
@@ -389,7 +387,7 @@ const canvasX = (e) => e.clientX - $("#tl-canvas").getBoundingClientRect().left;
 
 function buildHeads() {
   const head = (h_, c, name, sub) => h("div", { class: "lane-head", style: { height: h_ + "px", "--c": c } }, h("span", { class: "sw" }), h("div", { class: "info" }, h("span", { class: "nm" }, name), sub ? h("span", { class: "sub" }, sub) : null));
-  const heads = [h("div", { class: "ruler-head" }), head(LANE.video, "var(--text)", "Video", "Click a part to select it"), head(LANE.text, "var(--t-text)", "Text"),
+  const heads = [h("div", { class: "ruler-head" }), head(LANE.video, "var(--text)", "Video", "Click a part to select it"), head(LANE.fx, "var(--t-fx, #c084fc)", "Effects"), head(LANE.text, "var(--t-text)", "Text"),
     head(LANE.img, "var(--t-img)", "Images & GIFs"), head(LANE.sfx, "var(--t-sfx)", "Sound effects")];
   Ed.tracks.forEach((t) => {
     let before = null;
@@ -406,7 +404,7 @@ function buildHeads() {
 }
 function buildTimeline() {
   if (!Ed.a) return;
-  const need = 44 + LANE.ruler + LANE.video + LANE.text + LANE.img + LANE.sfx + LANE.audio * Ed.tracks.length + 16;
+  const need = 44 + LANE.ruler + LANE.video + LANE.fx + LANE.text + LANE.img + LANE.sfx + LANE.audio * Ed.tracks.length + 16;
   $("#timeline").style.height = Math.min(Math.round(innerHeight * 0.5), need) + "px";
   Ed.W = Math.max(200, $("#tl-scroll").clientWidth * Ed.zoom);
   const canvas = $("#tl-canvas");
@@ -415,7 +413,7 @@ function buildTimeline() {
   const alanes = Ed.tracks.map((t, i) => h("div", { class: "lane audio" + (t.muted ? " muted" : ""), "data-track": i, style: { "--c": t.color } }, h("canvas", { class: "wave" }), h("div", { class: "regions" })));
   put(canvas, h("div", { class: "ruler", id: "tl-ruler" }),
     h("div", { class: "lane video", id: "tl-video" }, Ed.a.strip ? h("div", { class: "filmstrip", style: { backgroundImage: `url("${BASE}cache/${Ed.id}/${Ed.a.strip}")` } }) : null, h("div", { id: "tl-pieces" })),
-    h("div", { class: "lane text", id: "tl-text", "data-lane": "text" }), h("div", { class: "lane media", id: "tl-img", "data-lane": "img" }), h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
+    h("div", { class: "lane media fx", id: "tl-fx", "data-lane": "fx" }), h("div", { class: "lane text", id: "tl-text", "data-lane": "text" }), h("div", { class: "lane media", id: "tl-img", "data-lane": "img" }), h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
     alanes, h("div", { id: "tl-overlay" }), h("div", { class: "playhead", id: "tl-playhead" }));
   drawRuler();
   alanes.forEach((lane, i) => drawWave($("canvas", lane), Ed.tracks[i]));
@@ -461,6 +459,7 @@ function renderTL() {
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : ""), "data-blk": type, "data-id": item.id,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null);
+  put($("#tl-fx"), (Ed.effects || []).map((x) => block("fx", x, FX.byId[x.effect]?.name || "Effect", "fx")));
   put($("#tl-text"), Ed.texts.map((x) => block("text", x, x.text || "Text", "text")));
   put($("#tl-img"), Ed.overlays.map((o) => block("img", o, assetName(o.asset), "img")));
   put($("#tl-sfx"), Ed.sfx.map((f) => block("sfx", { ...f, end: f.start + (f.dur || 1) }, assetName(f.asset), "sfx")));
@@ -496,7 +495,7 @@ function drag(e, onMove, onUp) {
   const up = (ev) => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); onUp(ev, moved); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 }
-function findItem(type, id) { return { text: Ed.texts, img: Ed.overlays, sfx: Ed.sfx }[type].find((x) => x.id === id); }
+function findItem(type, id) { return { text: Ed.texts, img: Ed.overlays, sfx: Ed.sfx, fx: Ed.effects }[type].find((x) => x.id === id); }
 function wireTimeline() {
   $("#tl-canvas").onmousedown = (e) => {
     if (e.button !== 0) return;
@@ -540,7 +539,7 @@ function wireTimeline() {
       const grip = e.target.classList.contains("l") ? "l" : e.target.classList.contains("r") ? "r" : "move";
       const before = Ed.snapshot();
       Ed.sel = blk ? { type, id: obj.id } : { type: "mute", t: ti, i: mi };
-      renderTL(); updateTools(); renderInspector(type === "text" ? "text" : type === "mute" ? Ed.tab : "part");
+      renderTL(); updateTools(); renderInspector(type === "text" ? "text" : type === "fx" ? "fx" : type === "mute" ? Ed.tab : "part");
       return drag(e, (ev, dx) => {
         const dt = (dx / Ed.W) * Ed.D, len = range[1] - range[0];
         let [a, b] = range;
@@ -631,7 +630,7 @@ function toggleSelected(s) {
 }
 function selectAll() {
   const all = [...Ed.pieces.map((_, i) => ({ type: "piece", i })), ...Ed.texts.map((x) => ({ type: "text", id: x.id })),
-    ...Ed.overlays.map((x) => ({ type: "img", id: x.id })), ...Ed.sfx.map((x) => ({ type: "sfx", id: x.id }))];
+    ...Ed.overlays.map((x) => ({ type: "img", id: x.id })), ...Ed.sfx.map((x) => ({ type: "sfx", id: x.id })), ...Ed.effects.map((x) => ({ type: "fx", id: x.id }))];
   Ed.sel = all[0] || null; Ed.multi = all.slice(1); renderTL(); updateTools();
 }
 function deleteSel() {
@@ -645,7 +644,7 @@ function deleteSel() {
     edit(() => {
       pieces.forEach((p) => (p.off = !restore));
       sel.filter((x) => x.type === "cut").forEach((x) => { if (Ed.pieces[x.id]) Ed.pieces[x.id].tr = null; });
-      for (const [type, key] of [["text", "texts"], ["img", "overlays"], ["sfx", "sfx"]]) {
+      for (const [type, key] of [["text", "texts"], ["img", "overlays"], ["sfx", "sfx"], ["fx", "effects"]]) {
         const ids = new Set(sel.filter((x) => x.type === type).map((x) => x.id));
         if (ids.size) Ed[key] = Ed[key].filter((x) => !ids.has(x.id));
       }
@@ -659,8 +658,8 @@ function deleteSel() {
     if (!p.off && Ed.pieces.filter((x) => !x.off).length === 1) return toast("Keep at least one part", "Split the clip first (S), then cut the part you don't want.", { kind: "error" });
     edit(() => { p.off = !p.off; });
   } else if (s.type === "mute") { edit(() => { Ed.tracks[s.t].mutes.splice(s.i, 1); Ed.sel = null; }); buildHeads(); }
-  else if (["text", "img", "sfx"].includes(s.type)) {
-    const key = { text: "texts", img: "overlays", sfx: "sfx" }[s.type];
+  else if (["text", "img", "sfx", "fx"].includes(s.type)) {
+    const key = { text: "texts", img: "overlays", sfx: "sfx", fx: "effects" }[s.type];
     edit(() => { Ed[key] = Ed[key].filter((x) => x.id !== s.id); Ed.sel = null; });
   }
 }
@@ -858,6 +857,8 @@ function renderInspector(tab) {
     }
   } else if (Ed.tab === "look") {
     parts = renderColourPanel(field);
+  } else if (Ed.tab === "fx") {
+    parts = renderEffectsPanel(field, seg);
   } else if (Ed.tab === "trans") {
     parts = renderTransitionsPanel(field, seg);
   } else if (Ed.tab === "info") {
@@ -895,7 +896,7 @@ async function startExport(overrides, suffix = "") {
   pause();
   const exp = { ...Ed.exp, ...(overrides || {}) };
   const project = { clip_id: Ed.id, segments: keptSegs(), tracks: Ed.tracks.map((t) => ({ index: t.index, volume: t.volume, muted: t.muted, mutes: t.mutes })),
-    texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, track_names: Ed.tracks.map((t) => t.name),
+    texts: Ed.texts, overlays: Ed.overlays, sfx: Ed.sfx, effects: Ed.effects, track_names: Ed.tracks.map((t) => t.name),
     export: { ...exp, title: ((Ed.saveAs || `${Ed.a.title} edit`) + suffix).trim() } };
   try { Ed.job = await api("export", { project }); renderInspector("export"); } catch (e) { errorToast(e); }
 }

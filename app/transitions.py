@@ -1431,6 +1431,42 @@ def _read_frames(proc, w, h, n):
     return frames
 
 
+def render_passes(ff_path, src, passes, start, n, fps, w, h, out, encoder_args, progress=None, cancelled=lambda: False):
+    """n frames of `src` from `start` seconds (already at the export's size and rate) through one or more one-picture
+    formulas in turn; passes = [(id, params, progress at the first frame, progress after the last)]."""
+    dec = subprocess.Popen([ff_path, "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, start):.4f}", "-i", str(src),
+                            "-an", "-sn", "-vf", f"fps={fps},scale={w}:{h},format=yuv444p", "-frames:v", str(n),
+                            "-f", "rawvideo", "-pix_fmt", "yuv444p", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_no_window())
+    enc = subprocess.Popen([ff_path, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv444p",
+                            "-s", f"{w}x{h}", "-r", str(fps), "-i", "-", *encoder_args, str(out)],
+                           stdin=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
+    last = None
+    try:
+        size = w * h * 3
+        for i in range(n):
+            if cancelled():
+                raise InterruptedError
+            raw = dec.stdout.read(size)
+            if len(raw) == size:
+                p_ = np.frombuffer(raw, np.uint8).reshape(3, h, w)
+                last = yuv_to_rgb(p_[0], p_[1], p_[2])
+            if last is None:
+                raise RuntimeError("Couldn't read the frames for an effect")
+            rgb = last
+            for pid, params, q0, q1 in passes:
+                rgb = render_frame(pid, params, rgb, rgb, q0 + (q1 - q0) * i / n)
+            enc.stdin.write(b"".join(q.tobytes() for q in rgb_to_yuv(rgb)))
+            if progress:
+                progress((i + 1) / n)
+        enc.stdin.close()
+        if enc.wait() != 0:
+            raise RuntimeError(enc.stderr.read().decode(errors="replace")[-400:])
+    finally:
+        dec.kill()
+        if enc.poll() is None:
+            enc.kill()
+
+
 def render_single(ff_path, src, anim_id, params, start, speed, n, fps, geometry, w, h, out, encoder_args, flip="",
                   progress=None, cancelled=lambda: False):
     """Render an animation (one picture) to `out`: n frames from `start` (source seconds) at `speed`, frame k at progress k/n."""

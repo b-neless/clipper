@@ -923,6 +923,11 @@ class Api:
             Api._animations = animations.catalogue()
         return Api._animations
 
+    def effects(self):
+        """Every video effect: metadata, parameters and its preview shader."""
+        from . import effects
+        return effects.catalogue()
+
     def colour_catalogue(self):
         from . import colour
         return colour.catalogue()

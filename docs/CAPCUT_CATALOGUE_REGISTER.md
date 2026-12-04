@@ -212,3 +212,15 @@ Text Rotation, Jitter Swing, Cyan Flicker, Gold … Glow, Highl… Fonts, Glowly
 ### Text animation families
 Whole text: fade, scale up/down, slide/rise/drop, flip, bounce, blur, glitch/RGB, wipe, glow sweep. Per letter: typewriter (with or without a cursor), letters drop/rise/scale/fade one by one,
 letter twirl, scramble/unscramble, missing letters. Decoration: underline drawing, highlight bar, neon flicker, glow pulse, sparkles/particles. Loops: wiggle, bob, swing, jitter, pulse, flicker, rotation.
+
+## Video effects (more categories; Pro marked * where readable; "3D" badges on some Motion items)
+- Motion: Earth Zoom*, 3D Zoom Pro, Auto Velocity, 3D Zoom, Photo Slinky, Camer…ounce, Camera Shake, Transcendence (3D), Partic…ipate 1, Partic…ipate 2, Cyber Future (3D), Doll (3D).
+- Light (first screen): Ruby Explosion*, Meteor Up*, Blue Ray Burst*, Sun Flare, Green LED, Pool Lighting*, Will-o-Wisp*, Firespark Swirl*, Fire W…s Open, Electro Strike, Circle Glow*, Hazy Shine*, Heart Pulse*, Bubble Sparkle, Energy Splash,
+  Soft Spotlight*, Ethereal Energy*, Retro Colors*, Laser Glide, Bright Blob.
+- Retro (first screen): Western Action*, Vintage Film*, Recording, Retro Flicker, Black Noise, Vintage Gold*, Ghost Heat*, Carpet Static 2, Nostalgic Light, Warm Pulse, Tape Warping, Infrared Veil*, Film Speckles, Rain & Thunder, Blue Grain,
+  Grainy Film*, TV Noise, Pixel Windmill*, Bleached Film, Prism Glitch.
+- Glitch (first screen): Display Glitch*, Rave Flash, Data Extraction, Rainbow Glitch, Hexagon Warp, Remix Glitch, Mosaic Shuffle, Signal Attack, Electric Pixels, Offset Slice, Inverted Green, VHS Static, Green …osting, Glitch Bar Wipe,
+  Pixel Static, Offset Slice, Scanline Daze, Smoke Smear, Prism Rays, Blur Line Scan.
+- Edits: Mosaic Zoom*, Cosmic Effect, Surreal, Painting.
+Waver's 19 effects cover the shake/zoom, glitch/VHS/static, film grain, light glow/leak/sparkle, blur, mirror/split, pixelate, vignette, negative and lens kinds;
+particles, fire/explosions, rain, painting/AI looks and 3D camera moves are not covered.
