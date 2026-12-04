@@ -444,3 +444,9 @@ Waver's effects for more Retro families (added 2026-12-04): Old film, Rain.
 Waver's part animations added from CapCut's In/Out lists (2026-12-04): Panels, Tiles, Zoom blur, Swirl, Shake, Split open, Roll, Liquid fill, Colour split, Smear slide (each In and Out).
 Waver's Combo animations added from CapCut's Combo list (2026-12-04): Slow zoom and pan, Zoom spin, Bounce, 3D wobble, Pass through.
 Waver's text animations added from CapCut's text lists (2026-12-04): In/Out Scale up, Stamp, Swing in, Tumble, Squeeze, Blur zoom, Rise and sharpen, Letters rise, Letters slide in, Letters flip, Letters stretch, Letters shrink in, Letters tumble; Loop Float, Breathe, Jelly, Spin, Letters shake, Letters pulse, Letters rock.
+Video effects › Glitch, the rest (names; Pro marked *): Faceless Statue, Old Film Rush, Heart Tile Fade, Color Twirl, Ghost Double, Fuzzy Scale*, Signal Strike, Disco Mosaic, Painte…treams, Neon T… Noise, Wave Glitch*,
+Rave Strobe*, Blur Signal, Mirrored Glitch, Dynamic Sonar, Ghost Hues*, Glitch Storm*, Grimy Noise, Digital Fix 2, Wet Grime, Detach Bleach, Static Slash, Analog Flicker, Digit Storm, Layered Glitch, Grid Grain*,
+Rapid Scanline*, Heat … Scan*, Pixel Dissolve, Scratch Overlay, Glitch Frame*, Violet Glitch*, Violet Bounce*, Green …nlines, Offset Noise, Moving Line*, Grainy Scan, Prism Grunge, Blue Breakup, Color Scanlines,
+Stack Gleam*, Water Dragon*, VHS D…trobe, Grid Arc Cut, Prism Jitter.
+Glitch families: torn rows and slices; colour-channel splits; blocks knocked out of place (datamosh); pixel dissolves; noise and static; scanlines; flicker and strobes; ghosted copies.
+Waver's Block glitch effect (added 2026-12-04) covers the blocks-out-of-place and pixel-dissolve Glitch family.

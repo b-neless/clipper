@@ -1615,6 +1615,35 @@ def _rain(_t):
     return Light(out, [0.85, 0.9, 1.0], fl * 0.7)
 
 
+
+@effect("blockglitch", "Block glitch", "Glitch", "Rectangles of the picture jump out of place with their colours split, or dissolve into pixels, in bursts.",
+        ["glitch", "blocks", "datamosh", "corrupt", "digital", "pixel dissolve", "breakup"],
+        [R("amount", "Strength", 0, 1, 0.6), R("rate", "Bursts per second", 0.5, 12, 4, step=0.5), R("size", "Block size", 0.02, 0.3, 0.1, step=0.005),
+         EN("mode", "Blocks", [("shift", "Jump out of place"), ("dissolve", "Dissolve into pixels"), ("both", "Both")]), T.SEED], flashing=True)
+def _blockglitch(_t):
+    """Two grids of random-sized blocks; during a burst some blocks sample from a shifted place with red and blue apart,
+    and in dissolve mode some blocks turn into big pixels or drop to black."""
+    fr = floor(secs() * 24.0)
+    burst = gt(hash2(floor(secs() * p("rate")) + p("seed"), 5.0), 0.35) * p("amount")
+    sz = p("size")
+    out = A()
+    for k, (sx, sy) in enumerate(((1.0, 0.45), (0.5, 0.25))):
+        bw, bh = sz * sx * 2.0, sz * sy * 2.0
+        i, j = floor(u * aspect / bw), floor(v / bh)
+        h1 = hash2(i + fr * 3.0 + k * 50.0, j + p("seed"))
+        h2 = hash2(j + fr * 5.0, i + k * 9.0)
+        on = gt(h1, 1.0 - 0.35 * burst) * gt(burst, 0.0)
+        ox, oy = (h2 - 0.5) * 0.25 * burst, (hash2(i, j + fr) - 0.5) * 0.08 * burst
+        split = 0.012 * burst
+        shifted = Channels(A(u + ox + split, v + oy), A(u + ox, v + oy), A(u + ox - split, v + oy))
+        px = 0.02 + 0.03 * h2
+        blocky = A(clamp((floor(u * aspect / px) + 0.5) * px / aspect, 0.0, 1.0), clamp((floor(v / px) + 0.5) * px, 0.0, 1.0))
+        dis = Cond(gt(h2, 0.75), Solid([0.0, 0.0, 0.0]), blocky)
+        repl = T.Switch("mode", [shifted, dis, Cond(gt(h2, 0.5), shifted, dis)])
+        out = Cond(on, repl, out)
+    return out
+
+
 def catalogue():
     out = []
     for item in EFFECTS:
