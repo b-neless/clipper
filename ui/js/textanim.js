@@ -73,11 +73,11 @@ function animateTexts(t) {
         const s = taState(at.id, at.p, i, n, at.t, at.speed);
         Object.assign(lt.style, { transform: taTransform(s, ""), opacity: s.alpha, filter: s.blur > 0.001 ? `blur(${(s.blur * size).toFixed(2)}px)` : "" });
       });
-      Object.assign(el.style, { transform: base, opacity: 1, filter: tsFilter(x, size), clipPath: "" });
+      Object.assign(el.style, { transform: base, opacity: kfAt(x, t).opacity ?? 1, filter: tsFilter(x, size), clipPath: "" });
     } else {
       if (span.dataset.split) { span.textContent = x.text; delete span.dataset.split; el.classList.remove("split"); }
       const s = at ? taState(at.id, at.p, 0, 1, at.t, at.speed) : TA_NEUTRAL;
-      Object.assign(el.style, { transform: taTransform(s, base), opacity: s.alpha, filter: [tsFilter(x, size), s.blur > 0.001 ? `blur(${(s.blur * size).toFixed(2)}px)` : ""].join(" ").trim(),
+      Object.assign(el.style, { transform: taTransform(s, base), opacity: s.alpha * (kfAt(x, t).opacity ?? 1), filter: [tsFilter(x, size), s.blur > 0.001 ? `blur(${(s.blur * size).toFixed(2)}px)` : ""].join(" ").trim(),
         clipPath: s.wipe < 0.999 ? `inset(0 ${((1 - s.wipe) * 100).toFixed(2)}% 0 0)` : "" });
     }
   }
@@ -92,7 +92,7 @@ function animateOverlays(t) {
     const at = taAt(o, t), s = at && TA.byId[at.id]?.per !== "letter" ? taState(at.id, at.p, 0, 1, at.t, at.speed) : TA_NEUTRAL;
     const unit = (el.offsetHeight || 40) / 1.12, base = `translate(-50%, -50%) rotate(${kfAt(o, t).rot || 0}deg)`;
     Object.assign(el.style, { transform: `${base} translate(${s.dx * unit}px, ${s.dy * unit}px) rotate(${s.rot}deg) scale(${s.scale * s.sx}, ${s.scale * s.sy})`,
-      opacity: s.alpha, filter: s.blur > 0.001 ? `blur(${(s.blur * unit).toFixed(2)}px)` : "", clipPath: s.wipe < 0.999 ? `inset(0 ${((1 - s.wipe) * 100).toFixed(2)}% 0 0)` : "" });
+      opacity: s.alpha * (kfAt(o, t).opacity ?? 1), filter: s.blur > 0.001 ? `blur(${(s.blur * unit).toFixed(2)}px)` : "", clipPath: s.wipe < 0.999 ? `inset(0 ${((1 - s.wipe) * 100).toFixed(2)}% 0 0)` : "" });
   }
 }
 /* Play a text's animation window once. */

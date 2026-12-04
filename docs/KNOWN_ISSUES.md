@@ -49,7 +49,7 @@ In the preview the sound switches at the middle of a transition; the export cros
 Pausing the editor inside a Slide transition and comparing with the exported frame at the same time showed the slide further along in the export (roughly 0.1 of the transition) in one test on 2026-12-04. Playback and the transition formulas themselves are checked by tests/transitions_test.py. Since then every part between transitions or animations is cut to an exact number of frames, which removed a one-frame drift that tests/anim_test.py caught; the Slide comparison hasn't been repeated, so this stays open until a test covers it.
 
 ## Keyframe limits
-- Keyframes cover position, size and rotation of texts and images. Opacity, keyframes on video parts, and keyframes on colour or effect settings aren't built.
+- Keyframes cover position, size, rotation and opacity of texts and images. Keyframes on video parts and on colour or effect settings aren't built.
 - Every keyframe eases in and out the same way (smoothstep); there's no per-keyframe curve yet.
 - Timing follows the clip, so inside a part with a speed change the export's pace follows the output while the preview follows the clip, as with text animations.
 

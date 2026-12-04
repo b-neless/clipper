@@ -37,7 +37,7 @@ function renderTextLayer(t) {
         : x.pos === "top" ? { left: "4%", right: "4%", top: "7%" } : x.pos === "center" ? { left: "4%", right: "4%", top: "50%", transform: "translateY(-50%)" }
           : { left: "4%", right: "4%", bottom: "12%" };
       const el = h("div", { class: (x.background ? "boxed " : "") + (x.x != null ? "free" : "") + (x.style?.fill2 ? " grad" : "") + (x.style?.o2 ? " o2" : ""),
-        "data-id": x.id, "data-t": x.text, style: { ...pos, ...textStyle(x, size) } }, h("span", {}, x.text));
+        "data-id": x.id, "data-t": x.text, style: { ...pos, ...textStyle(x, size), opacity: x.opacity ?? 1 } }, h("span", {}, x.text));
       el.addEventListener("mousedown", (e) => startMove(e, "text", x0));
       el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x0); });
       return el;
@@ -60,7 +60,7 @@ function renderOverlayLayer(t) {
     put(layer, vis.map((o0, vi) => {
       const o = effs[vi];
       const img = h("img", { src: `${BASE}asset/${o.asset}`, alt: "", draggable: "false", "data-id": o.id,
-        style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg)` } });
+        style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg)`, opacity: o.opacity ?? 1 } });
       img.addEventListener("mousedown", (e) => startMove(e, "img", o0));
       img.addEventListener("load", renderGizmo);
       return img;
@@ -124,9 +124,16 @@ function refresh() { renderTextLayer(video.currentTime); renderOverlayLayer(vide
 function kfBegin(item) {
   if (!item.keys?.length) return;
   const e = kfAt(item, video.currentTime), k = kfSize(item);
-  item.x = e.x; item.y = e.y; item[k] = e[k]; item.rot = e.rot; Ed.kfDrag = item.id;
+  item.x = e.x; item.y = e.y; item[k] = e[k]; item.rot = e.rot; item.opacity = e.opacity; Ed.kfDrag = item.id;
 }
 function kfEnd(item) { if (Ed.kfDrag === item.id) { Ed.kfDrag = null; kfUpsert(item); } }
+/* Change a property from the panel: on a keyframed item, start from what's shown and set a keyframe at the playhead. */
+function kfSet(item, change) {
+  if (!item.keys?.length) return change();
+  const e = kfAt(item, video.currentTime), k = kfSize(item);
+  Object.assign(item, { x: e.x, y: e.y, [k]: e[k], rot: e.rot, opacity: e.opacity });
+  change(); kfUpsert(item);
+}
 
 function startMove(e, kind, item) {
   if (e.button !== 0 || Ed.textEditing === item.id) return;
@@ -253,7 +260,7 @@ function transformFields(kind, item, field) {
     let before;
     return h("label", { class: "num" }, h("span", {}, label), h("input", { type: "number", step, value: get(), "aria-label": label,
       onfocus: () => (before = Ed.snapshot()),
-      onchange: (ev) => { const v = parseFloat(ev.target.value); if (!Number.isFinite(v)) return; if (kind === "text") makeFree(item); set(v); edit(null, { before }); refresh(); } }), suffix ? h("i", {}, suffix) : null);
+      onchange: (ev) => { const v = parseFloat(ev.target.value); if (!Number.isFinite(v)) return; if (kind === "text") makeFree(item); kfSet(item, () => set(v)); edit(null, { before }); refresh(); } }), suffix ? h("i", {}, suffix) : null);
   };
   const free = kind === "img" || item.x != null;
   return [
@@ -265,6 +272,10 @@ function transformFields(kind, item, field) {
         : num("Size", () => Math.round(item.w * 100), (v) => (item.w = clamp(v / 100, 0.02, 4)), 1, "%"),
       num("Rotate", () => item.rot || 0, (v) => (item.rot = normDeg(v)), 1, "°"))),
     alignRow(),
+    (() => { let before; const shown = kfAt(item, video.currentTime), lbl = h("span", {}, `${Math.round((shown.opacity ?? 1) * 100)}%`);
+      return field(h("span", {}, "Opacity ", lbl), h("input", { type: "range", min: 0, max: 1, step: 0.01, value: shown.opacity ?? 1, "aria-label": "Opacity",
+        onpointerdown: () => (before = Ed.snapshot()), oninput: (ev) => { const v = +ev.target.value; lbl.textContent = `${Math.round(v * 100)}%`; kfSet(item, () => (item.opacity = v)); refresh(); },
+        onchange: () => { edit(null, { before: before || Ed.snapshot() }); renderTL(); } })); })(),
     kfButtonRow(kind, item),
     h("button", { class: "btn small ghost", onclick: () => { edit(() => { if (kind === "text") { item.x = 0.5; item.y = TEXT_SLOTS.bottom; item.scale = 1; } else { item.x = 0.5; item.y = 0.5; item.w = 0.3; } item.rot = 0; }); refresh(); renderInspector(); } }, "Reset position, size and rotation"),
   ];

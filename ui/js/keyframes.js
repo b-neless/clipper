@@ -1,27 +1,28 @@
 "use strict";
 /* Keyframes for texts and images: position, size and rotation at moments in time, eased between (smoothstep),
    held before the first and after the last. The export (keyframes.py) uses the same rule frame by frame.
-   item.keys = [{t, x, y, s, rot}] (s = text scale, or image width as a fraction of the frame). */
+   item.keys = [{t, x, y, s, rot, o}] (s = text scale, or image width as a fraction of the frame; o = opacity 0..1). */
 
-const KF_PROPS = ["x", "y", "s", "rot"];
+const KF_PROPS = ["x", "y", "s", "rot", "o"];
+const kfVal = (k, p) => k[p] ?? (p === "o" ? 1 : 0);  // keyframes made before opacity was keyed have no "o"
 const kfSize = (item) => (item.w != null && item.asset ? "w" : "scale");
 function kfAt(item, t) {
   const keys = item.keys;
   if (!keys?.length || Ed.kfDrag === item.id) return item;
   const k = kfSize(item);
-  const pick = (a) => ({ ...item, x: a.x, y: a.y, [k]: a.s, rot: a.rot });
+  const pick = (a) => ({ ...item, x: a.x, y: a.y, [k]: a.s, rot: a.rot, opacity: a.o ?? 1 });
   if (t <= keys[0].t) return pick(keys[0]);
   if (t >= keys[keys.length - 1].t) return pick(keys[keys.length - 1]);
   const i = keys.findIndex((x) => x.t > t), a = keys[i - 1], b = keys[i];
   let f = (t - a.t) / Math.max(b.t - a.t, 1e-6); f = f * f * (3 - 2 * f);
   const out = {};
-  for (const p of KF_PROPS) out[p] = a[p] + (b[p] - a[p]) * f;
+  for (const p of KF_PROPS) out[p] = kfVal(a, p) + (kfVal(b, p) - kfVal(a, p)) * f;
   return pick(out);
 }
 /* Write the item's current place into a keyframe at the playhead (adding one, or updating one within a frame). */
 function kfUpsert(item, t = video.currentTime) {
   const k = kfSize(item), fr = 1 / (trFps() || 30);
-  const v = { t: +t.toFixed(3), x: item.x, y: item.y, s: item[k] ?? 1, rot: item.rot || 0 };
+  const v = { t: +t.toFixed(3), x: item.x, y: item.y, s: item[k] ?? 1, rot: item.rot || 0, o: item.opacity ?? 1 };
   item.keys = [...(item.keys || []).filter((x) => Math.abs(x.t - v.t) > fr / 2), v].sort((a, b) => a.t - b.t);
 }
 function kfButtonRow(kind, item) {

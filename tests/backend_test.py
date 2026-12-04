@@ -68,7 +68,7 @@ api("project_save", id=clip["id"], data={"segments": [[0, 2]]}); print("projects
 proj = {"clip_id": clip["id"], "segments": [{"a": 0.3, "b": 2.5, "speed": 1}, {"a": 3.0, "b": 5.5, "speed": 0.5}],
         "tracks": [{"index": 0, "volume": 1.4, "mutes": [[1, 1.4]]}, {"index": 1, "muted": True}, {"index": 2, "volume": 0.6}],
         "texts": [{"text": "CLUTCH", "start": 0.5, "end": 4.0, "pos": "top", "size": 9, "font": "impact", "color": "#ffc94d", "background": True}],
-        "overlays": [{"asset": "images/sticker.png", "start": 1, "end": 3, "x": 0.8, "y": 0.8, "w": 0.2},
+        "overlays": [{"asset": "images/sticker.png", "start": 1, "end": 3, "x": 0.8, "y": 0.8, "w": 0.2, "opacity": 0.6},
                      {"asset": "images/meme.gif", "start": 3, "end": 5, "x": 0.3, "y": 0.3, "w": 0.3}],
         "sfx": [{"asset": "originals/Impact.wav", "start": 1.0, "volume": 1}, {"asset": "originals/Whoosh.wav", "start": 3.1, "volume": 0.8}],
         "track_names": [t["name"] for t in assets["tracks"]],

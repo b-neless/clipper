@@ -514,7 +514,8 @@ def build(ff, src, info, project, workdir, encoder, assets):
             if still:  # the image itself (a looping input, ended by shortest=1)
                 idx, n_inputs = n_inputs, n_inputs + 1
                 inputs += (["-ignore_loop", "0"] if path.suffix.lower() == ".gif" else ["-loop", "1", "-framerate", "30"]) + ["-i", str(path)]
-                g.append(f"[{idx}:v]scale={ow}:-2,format=rgba{turn},setpts=PTS-STARTPTS+{a:.3f}/TB[ov{j}]")
+                fade = f",colorchannelmixer=aa={op:.4f}" if (op := min(max(float(ov.get("opacity", 1) if ov.get("opacity") is not None else 1), 0.0), 1.0)) < 0.999 else ""
+                g.append(f"[{idx}:v]scale={ow}:-2,format=rgba{turn}{fade},setpts=PTS-STARTPTS+{a:.3f}/TB[ov{j}]")
                 g.append(f"[{base}][ov{j}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='{still}'"
                          f":shortest=1:eof_action=pass[vb{j + 1}]")
             else:

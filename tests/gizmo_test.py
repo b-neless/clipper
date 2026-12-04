@@ -242,6 +242,37 @@ try:
               and dd["sel"]["id"] == dd["b"]["id"], json.dumps(dd)[:200])
         pg.evaluate("Ed.texts = []; Ed.sel = null; changed()")
 
+        # opacity: a keyframed fade from 100% at 1.2 s to 0% at 2.8 s, set with the Opacity slider; check 2.0 s (half) and 2.75 s (gone)
+        pg.evaluate("addText()"); pg.wait_for_timeout(200)
+        oid = pg.evaluate("Ed.sel.id"); O = f"Ed.texts.find(x => x.id === '{oid}')"
+        pg.evaluate(f"""Object.assign({O}, {{ text: 'FADE', color: '#ffffff', x: 0.5, y: 0.45, scale: 2.2, rot: 0, start: 1, end: 4 }});
+                       {O}.keys = [{{t: 1.2, x: 0.5, y: 0.45, s: 2.2, rot: 0, o: 1}}]; Ed.sel = {{type: 'text', id: '{oid}'}}; changed(); seek(2.8); renderInspector('text')""")
+        pg.wait_for_timeout(500)
+        pg.locator('#insp input[aria-label="Opacity"]').fill("0"); pg.locator('#insp input[aria-label="Opacity"]').dispatch_event("change"); pg.wait_for_timeout(300)
+        ok_keys = pg.evaluate(f"({O}.keys || []).map(k => [k.t, k.o])")
+        check("the Opacity slider on a keyframed text sets a keyframe", len(ok_keys) == 2 and ok_keys[1][1] == 0, str(ok_keys))
+        pg.evaluate("Ed.sel = null; renderTL()")
+        shots_ = {}
+        for tt in (2.0, 2.75):
+            pg.evaluate(f"seek({tt})"); pg.wait_for_timeout(1000)
+            fpath = SHOTS / f"opacity_preview_{tt}.png"; pg.locator("#ed-box").screenshot(path=str(fpath)); shots_[tt] = fpath
+        pg.evaluate("startExport()")
+        pg.wait_for_function("Ed.job && Ed.job.state === 'running'", timeout=60000)
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        jo = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+
+        def crop(path):
+            return np.asarray(Image.open(path).convert("RGB").resize((640, 360))).astype(float)[120:210, 220:420]
+        eps = {}
+        for tt in (2.0, 2.75):
+            eps[tt] = SHOTS / f"opacity_export_{tt}.png"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(tt), "-i", jo["path"], "-frames:v", "1", str(eps[tt])], check=True)
+        # at 2.75 s the text is almost gone, so the difference from 2.75 s to 2.0 s is how strongly the half-faded text shows
+        dp = float(np.abs(crop(shots_[2.0]) - crop(shots_[2.75])).mean())
+        de = float(np.abs(crop(eps[2.0]) - crop(eps[2.75])).mean())
+        check("opacity fades the text the same in preview and export", de > 3 and 0.7 < dp / de < 1.4, f"preview {dp:.2f} export {de:.2f}")
+        pg.evaluate("Ed.texts = []; Ed.sel = null; changed()")
+
         # timeline quick buttons: delete left / right, markers, mirror
         pg.evaluate(f"Ed.texts = []; Ed.sel = null; changed(); seek(3)"); pg.wait_for_timeout(300)
         pg.mouse.click(5, 5); pg.keyboard.press("q"); pg.wait_for_timeout(200)

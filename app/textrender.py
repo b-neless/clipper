@@ -158,6 +158,14 @@ def _draw_block(L, letters=None):
     return _effects(img, L), (ox, oy)
 
 
+def _fade(img, opacity):
+    """The picture with its alpha scaled by the item's opacity (0..1)."""
+    k = min(max(float(1 if opacity is None else opacity), 0.0), 1.0)
+    if k < 0.999:
+        img.putalpha(img.getchannel("A").point(lambda x: int(round(x * k))))
+    return img
+
+
 def render(t, w, h, font_file, out):
     """Write the still PNG. Returns its (width, height), or None if Pillow isn't there."""
     try:
@@ -165,6 +173,7 @@ def render(t, w, h, font_file, out):
     except Exception:  # noqa: BLE001
         return None
     img, _ = _draw_block(_setup(t, w, h, font_file))
+    img = _fade(img, t.get("opacity", 1))
     rot = float(t.get("rot", 0) or 0)
     if abs(rot) > 0.01:
         img = img.rotate(-rot, resample=Image.BICUBIC, expand=True)  # PIL turns anticlockwise; Waver's angle is clockwise
@@ -244,6 +253,7 @@ def render_frame(t, w, h, font_file, anim, p, tsec, out, speed=1.5):
     canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     centre = (float(t.get("x", 0.5)) * w, float(t.get("y", 0.5)) * h)
     rot = float(t.get("rot", 0) or 0)
+    op = min(max(float(t.get("opacity", 1) if t.get("opacity") is not None else 1), 0.0), 1.0)
     a = textanim.BY_ID.get(anim)
     if a and a["per"] == "letter":
         boxes = [b for b in letter_boxes(L) if b[0].strip()]
@@ -253,11 +263,14 @@ def render_frame(t, w, h, font_file, anim, p, tsec, out, speed=1.5):
             if not ch.strip():
                 continue
             st = textanim.state(anim, p, i, n, tsec, speed)
+            st["alpha"] *= op
             _place(canvas, _letter_image(L, ch), centre, (lx, ly), st, L["size"], rot)
         del boxes
     else:
         img, _ = _draw_block(L)
-        _place(canvas, img, centre, (0.0, 0.0), textanim.state(anim, p, 0, 1, tsec, speed), L["size"], rot)
+        st = textanim.state(anim, p, 0, 1, tsec, speed)
+        st["alpha"] *= op
+        _place(canvas, img, centre, (0.0, 0.0), st, L["size"], rot)
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out)
 
@@ -280,6 +293,7 @@ def render_image_frame(path, ov, w, h, ow, anim, p, tsec, since_start, out, spee
     oh = img.height
     canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     st = textanim.state(anim, p, 0, 1, tsec, speed)
+    st["alpha"] *= min(max(float(ov.get("opacity", 1) if ov.get("opacity") is not None else 1), 0.0), 1.0)
     _place(canvas, img, (float(ov.get("x", 0.5)) * w, float(ov.get("y", 0.5)) * h), (0.0, 0.0), st, oh / LINE_HEIGHT,
            float(ov.get("rot", 0) or 0))
     Path(out).parent.mkdir(parents=True, exist_ok=True)

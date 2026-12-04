@@ -1,7 +1,8 @@
 """Keyframes for texts and images: position, size and rotation at moments in time, eased between (smoothstep),
 held before the first and after the last. Same rule as ui/js/keyframes.js."""
 
-PROPS = ("x", "y", "s", "rot")
+PROPS = ("x", "y", "s", "rot", "o")
+DEFAULT = {"o": 1.0}  # keyframes made before opacity was keyed have no "o"
 
 
 def at(item, t):
@@ -12,7 +13,7 @@ def at(item, t):
     size = "w" if item.get("asset") is not None and item.get("w") is not None else "scale"
 
     def pick(k):
-        return dict(item, x=float(k["x"]), y=float(k["y"]), rot=float(k.get("rot", 0)), **{size: float(k.get("s", 1))})
+        return dict(item, x=float(k["x"]), y=float(k["y"]), rot=float(k.get("rot", 0)), opacity=float(k.get("o", 1)), **{size: float(k.get("s", 1))})
     if t <= float(keys[0]["t"]):
         return pick(keys[0])
     if t >= float(keys[-1]["t"]):
@@ -21,4 +22,6 @@ def at(item, t):
     a, b = keys[i - 1], keys[i]
     f = (t - float(a["t"])) / max(float(b["t"]) - float(a["t"]), 1e-6)
     f = f * f * (3 - 2 * f)
-    return pick({p: float(a.get(p, 0)) + (float(b.get(p, 0)) - float(a.get(p, 0))) * f for p in PROPS} | {"t": t})
+    def val(k, p):
+        return float(k.get(p, DEFAULT.get(p, 0.0)))
+    return pick({p: val(a, p) + (val(b, p) - val(a, p)) * f for p in PROPS} | {"t": t})
