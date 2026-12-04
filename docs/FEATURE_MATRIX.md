@@ -36,6 +36,7 @@ How each feature was checked:
 | Screenshot of every source (PNG/JPG), adds a marker while recording | recorder.py | Auto |
 | Game detection (≈90 known games plus store folders), buffer only while playing | games.py | Windows-only, unrun (preview fakes a game) |
 | Health: FPS, speed, drops, measured bitrate, warnings | recorder.py | Seen |
+| Auto-share: timer sends a buffer clip to a Discord webhook, compressed under the size limit, then deleted | share.py, core.py, pages.js | Clip build + size-fit + ffprobe verify: Auto (preview). Webhook URL validation: Auto. The actual POST to Discord: unrun (no outbound network in CI) |
 
 ## Library
 | Feature | Verified |

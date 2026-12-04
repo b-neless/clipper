@@ -336,7 +336,7 @@ PAGES.settings = { render: renderSettings };
 bus.on("state", () => isPage("settings") && !document.activeElement?.closest?.(".settings-wrap input[type=number], .settings-wrap input[type=text]") && renderSettings(S.pageArg));
 const SECTIONS = [["general", "General", "gear"], ["clips", "Clips & recording", "film"], ["hotkeys", "Hotkeys", "key"], ["video", "Video", "video"], ["audio", "Audio", "volume"],
   ["games", "Games", "gamepad"], ["appearance", "Appearance", "palette"], ["sounds", "Sounds", "music"], ["overlay", "Notifications", "bell"], ["storage", "Storage", "disk"],
-  ["updates", "Updates", "refresh"], ["about", "About & help", "info"]];
+  ["sharing", "Auto-share", "discord"], ["updates", "Updates", "refresh"], ["about", "About & help", "info"]];
 let setErr = {}, setSearch = "";
 function renderSettings(arg) {
   const st = S.state, s = st.settings, c = st.choices, page = pageEl("settings");
@@ -433,6 +433,19 @@ function renderSettings(arg) {
       row("storage", "discord_limit_mb", "Discord upload limit", "Export for Discord keeps files under this size. Change it if Discord's limit changes or you have Nitro.",
         segc([[10, "10 MB"], [25, "25 MB"], [50, "50 MB"], [500, "500 MB"]], s.discord_limit_mb, (v) => saveSettings({ discord_limit_mb: v }))),
       row("storage", "cleanup", "Automatic cleanup", s.cleanup.enabled ? `On: keep under ${s.cleanup.max_gb} GB` : "Off", h("button", { class: "btn", onclick: () => go("storage") }, "Open storage"))),
+    group("sharing",
+      row("sharing", "auto_share", "Auto-share to Discord",
+        "Every so often, send the last few minutes from the replay buffer to a Discord channel, with no key press. The clip is uploaded then deleted, so it doesn't use space here. Whatever is on screen goes to the channel, so keep the webhook private.",
+        sw(s.auto_share.enabled, (v) => saveSettings({ auto_share: { enabled: v } }))),
+      row("sharing", "share_webhook", "Discord webhook URL", "Discord: Server settings -> Integrations -> Webhooks -> New webhook -> Copy URL. Kept only on this PC.",
+        h("input", { type: "text", value: s.auto_share.webhook, placeholder: "https://discord.com/api/webhooks/...", spellcheck: false, autocomplete: "off", style: { width: "min(440px, 100%)" }, "aria-label": "Discord webhook URL", onchange: (e) => saveSettings({ auto_share: { webhook: e.target.value.trim() } }) }),
+        h("button", { class: "btn", disabled: !s.auto_share.webhook, onclick: (e) => { e.target.disabled = true; api("share_test").then(() => toast("Sent a test message to Discord")).catch(errorToast).finally(() => { e.target.disabled = false; }); } }, "Test"),
+        h("button", { class: "btn ghost", disabled: !s.auto_share.webhook, onclick: () => api("share_now").then(() => toast("Sending a clip to Discord...")).catch(errorToast) }, "Send a clip now")),
+      row("sharing", "share_interval", "Send a clip every", null, segc([[60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]], s.auto_share.interval_seconds, (v) => saveSettings({ auto_share: { interval_seconds: v } }))),
+      row("sharing", "share_seconds", "Each clip covers the last", null, segc([[30, "30s"], [60, "1m"], [120, "2m"], [180, "3m"], [300, "5m"]], s.auto_share.seconds, (v) => saveSettings({ auto_share: { seconds: v } }))),
+      row("sharing", "share_limit", "Keep each upload under", "Discord's limit is 10 MB on a free server, more if it's boosted or you have Nitro. Longer clips look softer to fit.",
+        segc([[10, "10 MB"], [25, "25 MB"], [50, "50 MB"], [500, "500 MB"]], s.auto_share.limit_mb || s.discord_limit_mb, (v) => saveSettings({ auto_share: { limit_mb: v } }))),
+      row("sharing", "share_gaming", "Only while a game is open", "Pauses auto-share when you're not in a detected game", sw(s.auto_share.only_while_gaming, (v) => saveSettings({ auto_share: { only_while_gaming: v } })))),
     group("updates",
       row("updates", "auto_update", "Update automatically", st.app.installed ? "Waver downloads new versions in the background and installs them when you restart it or next open it. Never during a recording." : `New changes pushed to GitHub (${u.repo}) install the next time Waver opens`, sw(s.auto_update, (v) => saveSettings({ auto_update: v })),
         h("button", { class: "btn", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "Checking..."; S.state.update = await api("check_update").catch(errorToast) || S.state.update; renderSettings(); } }, "Check now"),

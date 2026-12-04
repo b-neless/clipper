@@ -60,6 +60,13 @@ DEFAULTS = {
     "cleanup": {"enabled": False, "max_gb": 100, "max_age_days": 0},
     "trash_days": 30,
     "discord_limit_mb": 10,
+    "auto_share": {"enabled": False,        # send the last couple of minutes to a Discord webhook on a timer
+                   "webhook": "",            # Discord webhook URL (kept only in this file, on this PC)
+                   "interval_seconds": 120,  # how often to send a clip
+                   "seconds": 120,           # how much of the buffer each clip holds
+                   "limit_mb": 10,           # keep each upload under this (Discord's limit; 0 = use discord_limit_mb)
+                   "only_while_gaming": True, # only send while a game is detected
+                   "username": "Waver"},     # name the webhook message is posted under ("" = the webhook's own)
     "record_on_start": True,
     "start_with_windows": True,   # opens quietly in the tray at sign-in
     "close_to_tray": True,
@@ -160,6 +167,14 @@ def _clean(key, value):
         return value if value in ("stable", "beta") else "stable"
     if key in ("trash_days", "discord_limit_mb"):
         return min(max(int(value), 1), 10000)
+    if key == "auto_share":
+        merged = _merge(default, value)
+        merged["interval_seconds"] = min(max(int(merged["interval_seconds"]), 30), 3600)
+        merged["seconds"] = min(max(int(merged["seconds"]), 5), 600)
+        merged["limit_mb"] = min(max(int(merged["limit_mb"]), 0), 10000)
+        merged["webhook"] = str(merged.get("webhook") or "").strip()
+        merged["username"] = str(merged.get("username") or "")[:80]
+        return merged
     if key == "hotkeys":
         merged = _merge(default, value)
         return {k: v.strip() for k, v in merged.items()}
