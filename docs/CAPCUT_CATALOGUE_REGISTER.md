@@ -335,3 +335,27 @@ Comic Swap*, FAHHH*, Simply Carbon*, Trippi…ainbow*, Comic Splash, Comic … B
 Comics families: halftone dots; two- or three-tone colour maps; sketch lines; pop-art panels; comic borders; speed and focus lines; sunbursts and rays; colour echoes; drawn overlays and stickers (assets);
 person outlines and backgrounds behind the person (need a person cut-out); generated AI pictures.
 Waver's effects for the Comics families (added 2026-12-04): Halftone, Colour map, Pencil sketch, Speed lines, Comic border, Pop art, Sunburst, Colour echo.
+
+## Video effects › Texture (watched by hovering; Pro marked *)
+| label | Pro | what it does |
+|---|---|---|
+| Snow Daze | yes | Teal-tinted, softened picture under drifting snowy noise |
+| Loading Tape | yes | Dark yellow tint with a black-and-yellow "LOADING" tape strip running along the bottom |
+| Scanline Waves | no | Fine horizontal scanlines that ripple, with a blue tint |
+| Grain | no | Light film grain |
+| Fiber Flash | no | Black-and-white with faint fibres and flicker |
+| Antique Chalk | yes | Soft black-and-white with a chalky texture |
+| Dot Silkscreen | no | Sepia print with a fine dot screen |
+| Frost Texture | no | A white icy frost texture over a pale picture |
+| Pink Dots | no | A grid of pink dots over the picture |
+| Inverted Noise | no | Dim, washed picture under grey noise that flickers into negative |
+| Pink LED Grid | no | Violet-pink tint seen through a fine grid of LED dots |
+| Paper Texture | no | A light paper-fibre texture over the picture |
+| Grid Wire Flow | no | Blue tint with a faint moving wire grid |
+| Halftone Wash | no | A salmon-red wash with a halftone screen |
+| Ink Scratch, Waterfall Lines | no | Very fine scratch and falling-line textures (hard to see at tile size) |
+Other Texture names: Scrap Overlap*, Glitter Drizzle*, Strange Signal, Rotating Lines*, Filter Grid, Knit Pixel Look*, Analog Frames*, Paper Tiles*, Palette Filter, Digital Ketupat, Datam…Wipes, Smear Lines*, Stripe Cover*,
+Grainy Crackle, Dimmi…locks, Red Staircase, Gauzy Illusion*, Homew…oodle*, Thread Frame, Gold Marble, Liquid Marble, Color Patch*, Wet Ch… Stain*, Tinted Red, Grid Shock, Gray Waves, Pixel Texture*, Loading Fill*,
+Texture Wave, Gold … Wipe, Snow Ice, Radiant Wisp*, Spider Daze*, Lava … Frame, Paper Bloom*, Paint Motion, Waterc…r Mess*, Carbon Signal*, Liquid Static*, Paper Overlay*, Wavy Grid, Pop Dot Burst.
+Texture families: grain and noise; scanlines; LED and pixel grids; paper, chalk, frost and canvas textures; tints and washes; halftone screens; marble and paint textures (image assets).
+Waver's effects for the Texture families (added 2026-12-04): Scanlines, LED screen, Paper texture (paper, chalk, frost, canvas), Noise.

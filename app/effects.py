@@ -779,6 +779,96 @@ def _echo(_t):
     return CMix(c, Solid(T.pcol("color")), k)
 
 
+
+# ------------------------------------------------------------------------------------------------- texture family
+# From CapCut's Texture category: scanlines, LED grids, paper/chalk/frost textures and noise, each with a tint.
+TINT = [T.COL("tint", "Tint", "#7fb4ff"), R("tintamt", "Tint strength", 0, 1, 0)]
+
+
+def tinted(c):
+    return CMix(c, tint(c, Solid(T.pcol("tint"))), p("tintamt"))
+
+
+@effect("scanlines", "Scanlines", "Texture", "Old-screen scanlines that can ripple and roll, with an optional tint.",
+        ["scanlines", "crt", "tv", "screen", "lines", "retro", "monitor"],
+        [R("count", "Lines down the frame", 80, 720, 270, step=1), R("dark", "Line darkness", 0, 1, 0.45), R("wave", "Ripple", 0, 1, 0.3),
+         R("roll", "Bright band speed", 0, 2, 0.3, step=0.05), *TINT])
+def _scanlines(_t):
+    """Every line's centre is bright and its edge dark; a sideways sine ripple runs down the frame; a soft bright band rolls."""
+    wob = sin(v * 40.0 + secs() * 6.0) * 0.004 * p("wave") + sin(v * 7.0 - secs() * 2.0) * 0.003 * p("wave")
+    c = A(u + wob, v)
+    ln = fabs(fract(v * p("count")) - 0.5) * 2.0
+    band = exp(-sq((v - (mirror(secs() * p("roll") * 0.5) * 1.2 - 0.1)) / 0.08))
+    out = CScale(c, (1.0 - p("dark") * smooth(0.2, 1.0, ln)) * (1.0 + 0.12 * band))
+    return tinted(out)
+
+
+@effect("led", "LED screen", "Texture", "The picture shown on a grid of glowing LED dots or square pixels.",
+        ["led", "pixels", "dots", "screen", "billboard", "grid", "rgb"],
+        [R("size", "Dots down the frame", 30, 240, 90, step=1), EN("shape", "Dots", [("round", "Round LEDs"), ("square", "Square pixels"), ("rgb", "Red, green and blue stripes")]),
+         R("glow", "Glow", 0, 1, 0.4), *TINT])
+def _led(_t):
+    """Each cell takes the colour at its centre; a round, square or three-stripe mask lights it, with a soft glow between."""
+    n = p("size")
+    gx, gy = u * aspect * n, v * n
+    cx, cy = floor(gx) + 0.5, floor(gy) + 0.5
+    cc = A(clamp(cx / (aspect * n), 0.0, 1.0), clamp(cy / n, 0.0, 1.0))
+    dx, dy = gx - cx, gy - cy
+    rnd = 1.0 - smooth(0.28, 0.42, hypot(dx, dy))
+    sqr = (1.0 - smooth(0.36, 0.46, fabs(dx))) * (1.0 - smooth(0.36, 0.46, fabs(dy)))
+    lit = T.Switch("shape", [rnd, sqr, 1.0])
+    k = floor(fract(gx) * 3.0)
+    face = CScale(cc, lit + p("glow") * 0.35 * (1.0 - lit))
+    sub = (1.0 - smooth(0.36, 0.48, fabs(dy))) * 0.7 + p("glow") * 0.2  # three upright stripes per cell, one per colour
+    rgbface = Channels(CScale(cc, lt(k, 0.5) * 2.55 * sub), CScale(cc, gt(k, 0.5) * lt(k, 1.5) * 2.55 * sub), CScale(cc, gt(k, 1.5) * 2.55 * sub))
+    out = Cond(gt(p("shape"), 1.5), rgbface, face)
+    return tinted(out)
+
+
+@effect("paper", "Paper texture", "Texture", "Paper fibres, chalk, frost or canvas laid over the picture.",
+        ["paper", "texture", "chalk", "frost", "ice", "canvas", "fibre", "grunge"],
+        [EN("mode", "Texture", [("paper", "Paper"), ("chalk", "Chalk"), ("frost", "Frost"), ("canvas", "Canvas")]), R("amount", "Strength", 0, 1, 0.6),
+         R("drift", "Movement", 0, 1, 0.1), *TINT])
+def _paper(_t):
+    """Layered value noise at a few scales (stretched for fibres, crossed for canvas); chalk greys the picture, frost whitens towards the edges."""
+    t_ = secs() * p("drift")
+    x, y = u * aspect, v
+    n1 = noise2(x * 9.0 + t_, y * 9.0) - 0.5
+    n2 = noise2(x * 41.0, y * 41.0 + t_ * 2.0) - 0.5
+    fib = noise2(x * 140.0, y * 9.0 + t_) - 0.5
+    k = p("amount")
+    c = A()
+    paper = Light(CScale(c, 0.94), [1.0, 0.97, 0.9], k * (0.08 + n1 * 0.18 + n2 * 0.12 + fib * 0.1))
+    chalk = Light(CScale(mono(c), 0.85 + 0.15 * (1.0 - k)), WHITE, k * clamp(n2 * 0.6 + fib * 0.4 + 0.1, 0.0, 1.0) * 0.6)
+    d = hypot((u - 0.5) * aspect, v - 0.5) / hypot(0.5 * aspect, 0.5)
+    ice = clamp(smooth(0.25, 1.0, d) * 1.2 + n1 * 0.8 + n2 * 0.5, 0.0, 1.0)
+    frost = Screen(CMix(c, Solid([0.82, 0.9, 1.0]), 0.15 * k), [0.92, 0.97, 1.0], ice * k)
+    weave = (sin(x * 260.0) * sin(y * 260.0)) * 0.5
+    canvas = Light(c, WHITE, k * (weave * 0.12 + n2 * 0.08))
+    return tinted(T.Switch("mode", [paper, chalk, frost, canvas]))
+
+
+@effect("noise", "Noise", "Texture", "Video noise: fine grain or TV snow, in colour or grey, that can flicker into negative.",
+        ["noise", "snow", "static", "tv", "grain", "signal"],
+        [R("amount", "Strength", 0, 1, 0.45), R("size", "Grain size", 1, 8, 1.5, step=0.5), EN("colour", "Noise", [("grey", "Grey"), ("colour", "Coloured")]),
+         R("flicker", "Negative flicker", 0, 1, 0), R("fade", "Picture fade", 0, 1, 0.1), *TINT, T.SEED], flashing=True)
+def _noise(_t):
+    """A new random value per grain (off the pixel grid) every frame; on some frames the picture flips to negative."""
+    fr = floor(secs() * 24.0)
+    s = 540.0 / p("size")
+    gx, gy = floor(u * aspect * s * 1.137) + fr * 7.0 + p("seed"), floor(v * s * 1.071) + fr * 3.0
+    g = hash2(gx, gy) - 0.5
+    gc = Solid([hash2(gx, gy) - 0.5, hash2(gx + 31.0, gy) - 0.5, hash2(gx, gy + 57.0) - 0.5])
+    c = CMix(A(), Solid([0.5, 0.5, 0.5]), p("fade") * 0.7)
+    neg_ = gt(p("flicker"), 0.0) * gt(hash2(fr, 13.0), 1.0 - p("flicker") * 0.5)
+    c = Cond(neg_, neg(c), c)
+    k = p("amount") * 0.8
+    grey = Light(c, WHITE, g * k)
+    colour = CMix(c, Light(gc, WHITE, 0.5), k * 0.6)  # towards a random colour per grain
+    out = T.Switch("colour", [grey, colour])
+    return tinted(out)
+
+
 def catalogue():
     out = []
     for item in EFFECTS:
