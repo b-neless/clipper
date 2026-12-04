@@ -79,9 +79,16 @@ try:
 
         pg.click("[data-nav=library]"); time.sleep(1.5)
         shot(pg, "library")
-        cards = pg.query_selector_all("[data-page=library] .card")
-        print("cards:", len(cards))
-        cards[0].hover(); time.sleep(1.2)
+        pg.wait_for_selector("[data-page=library] .card")
+        print("cards:", len(pg.query_selector_all("[data-page=library] .card")))
+        # the library can re-render in the background (thumbnails arriving); re-query and retry the hover so it doesn't
+        # race with a detach
+        for _attempt in range(5):
+            try:
+                pg.locator("[data-page=library] .card").first.hover(timeout=2000); break
+            except Exception:
+                time.sleep(0.4)
+        time.sleep(1.2)
         shot(pg, "library_hover")
         # select two cards
         pg.click("[data-page=library] .card >> nth=0 >> .sel", force=True) if pg.query_selector(".card .sel") else None
