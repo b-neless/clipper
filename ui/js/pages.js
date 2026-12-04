@@ -39,8 +39,9 @@ async function renderHome() {
         h("div", { class: "acts", id: "home-acts" }),
         h("div", { class: "sources", id: "home-sources" })),
       h("section", {},
-        h("div", { class: "row-head" }, h("h2", {}, "Recent clips"), recent.length ? h("button", { class: "btn ghost", onclick: () => go("library") }, "See all", ic("right")) : null),
-        recent.length ? h("div", { class: "grid" + (LV.sel.size ? " selecting" : "") }, recent.map(card))
+        h("div", { class: "row-head" }, h("h2", {}, "Clips", items.filter((e) => e.kind !== "screenshot").length ? h("span", { class: "count" }, items.filter((e) => e.kind !== "screenshot").length) : null),
+          recent.length ? h("button", { class: "btn ghost", onclick: () => go("library") }, "See all", ic("right")) : null),
+        recent.length ? h("div", { class: "grid home-grid" + (LV.sel.size ? " selecting" : "") }, recent.map(card))
           : h("div", { class: "empty", style: { margin: 0 } }, h("h2", {}, "Your clips land here"), h("p", {}, `Press ${prettyKey(hk.clip)} after something good happens.`))),
       h("section", { id: "home-projects" })));
   homeStatus();
