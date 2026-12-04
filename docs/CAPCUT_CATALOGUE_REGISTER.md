@@ -359,3 +359,20 @@ Grainy Crackle, Dimmi…locks, Red Staircase, Gauzy Illusion*, Homew…oodle*, T
 Texture Wave, Gold … Wipe, Snow Ice, Radiant Wisp*, Spider Daze*, Lava … Frame, Paper Bloom*, Paint Motion, Waterc…r Mess*, Carbon Signal*, Liquid Static*, Paper Overlay*, Wavy Grid, Pop Dot Burst.
 Texture families: grain and noise; scanlines; LED and pixel grids; paper, chalk, frost and canvas textures; tints and washes; halftone screens; marble and paint textures (image assets).
 Waver's effects for the Texture families (added 2026-12-04): Scanlines, LED screen, Paper texture (paper, chalk, frost, canvas), Noise.
+
+## Video effects › Screen (watched by hovering; Pro marked *)
+Mostly mock-ups of screens and apps laid around the clip (image assets with text and icons): social posts, phone lock screens, callers, game HUDs, desktop windows, video players.
+| label | Pro | what it does |
+|---|---|---|
+| Focus Analysis | no | Green tracking brackets and boxes pop up over the picture, with a green tint |
+| Analytic Focus | no | Teal tint with translucent analysis squares popping up |
+| Phone 4x | no | Four tilted phone-shaped cards on black, each showing the clip |
+| Drawing Tablet | no | The clip as a sketch on a tablet lying on a desk (image asset) |
+| Foregr… Panel | yes | The clip inside a small floating panel |
+| Swipe-…Unlock | no | A phone lock screen with a swipe bar (image asset) |
+Other Screen names: Popular Post*, Open … Game*, Pink YouTube* (imitates a real app, noted only), Contro… Guide*, Ancient Wood*, Silhou…e Wipe, Artsy…e Menu*, UFO Game*, Your Path*, Caller*, Diary Log*, Click To Like*,
+Battle…d Rush*, Matrix Load*, Bug Popup, Drag & Merge, Syste…dware, Market Data, Holog… Beam, Color I…Pulsing, Phone Layers, Change Res, Screen…osting, Video Call, Analysis Load, Cyber… Menu, Notification,
+Cyber City, Linear Scan, Cyber…d Scan, Tech Interface, Instant Relay, Connecting, Phone 2x, Y2k PC, Overlap Search, Code Tracker, Terminal Boot, E-Sport Pack, Love Loading, Resolution Up, Pac-Man Game (licensed, noted only),
+Analog Chat, Screen Transfer, Pink Push, Phone Call, Candy…oader, Scan & Pulse, Footage, Loading Pulse, Classic Player, System Load, Unlock Skill, Story…e Game, Desktop Cam, Game C…roller.
+Screen families: app and device mock-ups (assets); camera and analysis HUDs; scanning lines; hologram looks; resolution steps; phone cards.
+Waver's effects for the Screen families (added 2026-12-04): Camera viewfinder, Tracking boxes, Phone screens, Scan line, Hologram, Resolution steps.

@@ -869,6 +869,144 @@ def _noise(_t):
     return tinted(out)
 
 
+
+# -------------------------------------------------------------------------------------------------- screen family
+# From CapCut's Screen category: camera and analysis HUDs, phone cards, scanning lines, hologram and resolution looks.
+# (Its app, phone and game mock-ups are image assets with text, and aren't here.)
+@effect("viewfinder", "Camera viewfinder", "Screen", "A camera's corner brackets, centre mark, thirds grid and blinking record dot, or night vision.",
+        ["viewfinder", "camera", "rec", "recording", "hud", "night vision", "camcorder"],
+        [EN("mode", "Look", [("camera", "Camera"), ("night", "Night vision")]), T.COL("color", "Lines", "#ffffff", simple=True),
+         R("grid", "Thirds grid", 0, 1, 0.3), R("bracket", "Bracket size", 0.03, 0.2, 0.08, step=0.005), EN("rec", "Record dot", [("blink", "Blinking"), ("off", "Off")])])
+def _viewfinder(_t):
+    """Distances to the nearest edges place the brackets; the cross, thirds lines and the red dot are thin shapes; night vision is green luma with noise."""
+    X, Y = u * aspect, v
+    fx, fy = fmin(X, aspect - X), fmin(Y, 1.0 - Y)
+    m, L, th = 0.06, p("bracket"), 0.004
+    br = gt(fx, m) * lt(fx, m + L) * gt(fy, m) * lt(fy, m + th) + gt(fy, m) * lt(fy, m + L) * gt(fx, m) * lt(fx, m + th)
+    cx, cy = fabs(X - aspect * 0.5), fabs(Y - 0.5)
+    cross = lt(cx, th * 0.5) * lt(cy, 0.025) + lt(cy, th * 0.5) * lt(cx, 0.025)
+    t3 = fmin(fmin(fabs(X - aspect / 3.0), fabs(X - aspect * 2.0 / 3.0)), fmin(fabs(Y - 1.0 / 3.0), fabs(Y - 2.0 / 3.0)))
+    grid = lt(t3, 0.0012) * p("grid")
+    lines = clamp(br + cross, 0.0, 1.0) * 0.9 + grid * 0.6
+    dot = lt(hypot(X - (m + 0.05), Y - (m + 0.05)), 0.013) * lt(p("rec"), 0.5) * lt(fract(secs()), 0.55)
+    c = A()
+    fr = floor(secs() * 24.0)
+    night = CScale(Solid([0.35, 1.0, 0.45]), clamp(Luma(c) * 1.4 + (hash2(floor(u * 613.7) + fr, floor(v * 347.3)) - 0.5) * 0.25, 0.0, 1.0)
+                   * (1.0 - 0.6 * smooth(0.45, 1.0, hypot((u - 0.5) * aspect, v - 0.5) / hypot(0.5 * aspect, 0.5))))
+    base = T.Switch("mode", [c, night])
+    out = CMix(base, Solid(T.pcol("color")), clamp(lines, 0.0, 1.0))
+    return CMix(out, Solid([1.0, 0.15, 0.15]), dot)
+
+
+@effect("trackboxes", "Tracking boxes", "Screen", "Analysis boxes pop up around the picture, outlined and lightly filled, with a tint.",
+        ["tracking", "focus", "analysis", "boxes", "hud", "detect", "scan"],
+        [R("rate", "Boxes per second", 0.5, 10, 3, step=0.5), R("size", "Box size", 0.05, 0.35, 0.14, step=0.005), T.COL("color", "Colour", "#3dff8c", simple=True),
+         R("fill", "Fill", 0, 1, 0.15), R("tintamt", "Tint", 0, 1, 0.25), T.SEED])
+def _trackboxes(_t):
+    """Six slots, each living for six steps at a random place and size: it scales in, holds, and disappears; outline, corner ticks and fill."""
+    X, Y = u * aspect, v
+    line, fillm = 0.0, 0.0
+    for i in range(6):
+        ph = secs() * p("rate") / 6.0 + i / 6.0
+        k = floor(ph)
+        f = fract(ph)
+        cx = (0.15 + 0.7 * hash2(k * 3.0 + i, p("seed") + 1.0)) * aspect
+        cy = 0.15 + 0.7 * hash2(k * 5.0 + i, p("seed") + 2.0)
+        sz = p("size") * (0.6 + 0.8 * hash2(k + i * 7.0, p("seed") + 3.0))
+        grow = clamp(f / 0.08, 0.0, 1.0) * lt(f, 0.85)
+        hw, hh = sz * 0.5 * grow, sz * 0.4 * grow
+        d = rbox(fabs(X - cx), fabs(Y - cy), fmax(hw, 0.0001), fmax(hh, 0.0001), 0.0)
+        on = gt(grow, 0.01)
+        line = fmax(line, on * lt(fabs(d), 0.0022))
+        fillm = fmax(fillm, on * lt(d, 0.0))
+    c = A()
+    col = Solid(T.pcol("color"))
+    c = CMix(c, tint(c, col), p("tintamt"))
+    c = CMix(c, col, fillm * p("fill"))
+    return CMix(c, col, line)
+
+
+@effect("phones", "Phone screens", "Screen", "The clip plays on tilted phone-shaped screens floating on a backdrop.",
+        ["phone", "mobile", "screens", "mockup", "cards", "vertical"],
+        [R("count", "Phones", 1, 4, 3, step=1), R("tilt", "Tilt", -35, 35, -15, step=1, unit="°"), R("size", "Phone size", 0.4, 1, 0.72),
+         R("spread", "Spacing", 0, 0.5, 0.26), R("float", "Float", 0, 1, 0.4), BG, T.COL("bezel", "Phone colour", "#121212")])
+def _phones(_t):
+    """Each phone is a rounded box in a turned frame; inside its bezel it shows an upright slice of the picture. Later phones cover earlier ones."""
+    X, Y = (u - 0.5) * aspect, v - 0.5
+    n = p("count")
+    th = deg(p("tilt"))
+    hh = p("size") * 0.5
+    hw = hh * 9.0 / 19.5
+    b = 0.012
+    out = Solid(T.pcol("background"))
+    for k in range(4):
+        off = k - (n - 1.0) * 0.5
+        cx = off * p("spread") * 1.3
+        cy = off * p("spread") * 0.25 + sin(secs() * 1.6 + k * 1.3) * 0.015 * p("float")
+        dx, dy = X - cx, Y - cy
+        lx = dx * cos(th) + dy * sin(th)
+        ly = -dx * sin(th) + dy * cos(th)
+        d = rbox(fabs(lx), fabs(ly), hw, hh, hw * 0.2)
+        ds = rbox(fabs(lx), fabs(ly), hw - b, hh - b, (hw - b) * 0.18)
+        scr = A(0.5 + lx / (2.0 * (hh - b)) / aspect, 0.5 + ly / (2.0 * (hh - b)))
+        face = Cond(lt(ds, 0.0), scr, Solid(T.pcol("bezel")))
+        shade = CScale(out, 1.0 - 0.45 * exp(-fmax(d, 0.0) / 0.03) * gt(n, k + 0.5))
+        out = CMix(shade, face, edge(d) * gt(n, k + 0.5))
+    return out
+
+
+@effect("scan", "Scan line", "Screen", "A glowing line sweeps across; behind it the picture is tinted or gridded, as if scanned.",
+        ["scan", "scanner", "laser", "sweep", "line", "x-ray", "cyber"],
+        [EN("dir", "Sweeps", [("down", "Downwards"), ("up", "Upwards"), ("right", "Left to right"), ("left", "Right to left")]),
+         R("speed", "Sweeps per second", 0.1, 3, 0.6, step=0.05), T.COL("color", "Colour", "#39f3ff", simple=True), R("width", "Glow", 0.005, 0.1, 0.03, step=0.001),
+         EN("trail", "Behind the line", [("tint", "Tinted"), ("grid", "Grid"), ("none", "Unchanged")]), R("amount", "Strength", 0, 1, 0.6)])
+def _scan(_t):
+    """Position along the sweep axis; a bright core with an exponential glow; the scanned side gets a tint or grid."""
+    x = T.Switch("dir", [v, 1.0 - v, u, 1.0 - u])
+    pos = fract(secs() * p("speed")) * 1.3 - 0.15
+    dd = fabs(x - pos)
+    glow = exp(-dd / p("width")) * 0.8 + lt(dd, 0.002) * 0.6
+    done = lt(x, pos)
+    c = A()
+    col = Solid(T.pcol("color"))
+    gl_ = lt(fmin(fabs(fract(u * aspect * 12.0) - 0.5), fabs(fract(v * 12.0) - 0.5)), 0.04)
+    trail = T.Switch("trail", [CMix(c, tint(c, col), done * p("amount")), CMix(c, col, done * gl_ * p("amount") * 0.6), c])
+    return Screen(trail, T.pcol("color"), clamp(glow * p("amount") * 1.4, 0.0, 1.0))
+
+
+@effect("hologram", "Hologram", "Screen", "A flickering see-through projection: one colour, scanlines and sideways jumps.",
+        ["hologram", "projection", "sci-fi", "cyber", "glitch", "scanlines"],
+        [T.COL("color", "Colour", "#5ff4ff", simple=True), R("lines", "Lines down the frame", 80, 600, 260, step=1), R("flicker", "Flicker", 0, 1, 0.5),
+         R("jump", "Sideways jumps", 0, 1, 0.4), R("see", "See-through", 0, 1, 0.35)], flashing=True)
+def _hologram(_t):
+    """Luma tinted in the colour, darker between scanlines, some rows jumping sideways, brightness flickering, over a dark see-through backdrop."""
+    fr = floor(secs() * 20.0)
+    row = floor(v * 30.0)
+    jmp = (hash2(row, fr) - 0.5) * 0.04 * p("jump") * gt(hash2(row + 5.0, fr), 0.82)
+    c = A(u + jmp, v)
+    L = Luma(c)
+    ln = 0.7 + 0.3 * smooth(0.0, 0.6, fabs(fract(v * p("lines") - secs() * 3.0) - 0.5) * 2.0)
+    fl = 1.0 - p("flicker") * 0.35 * hash2(fr, 3.0)
+    h = CScale(Solid(T.pcol("color")), clamp(L * 1.3 * ln * fl, 0.0, 1.0))
+    back = CScale(A(), 0.25)
+    return CMix(h, Light(back, T.pcol("color"), L * 0.4), p("see") * 0.6)
+
+
+@effect("resolve", "Resolution steps", "Screen", "The picture jumps between coarse blocks and full detail in steps, like a stream changing quality.",
+        ["resolution", "quality", "pixel", "loading", "buffer", "stream", "blocky"],
+        [R("steps", "Steps", 2, 6, 4, step=1), R("coarse", "Biggest blocks", 0.02, 0.2, 0.08, step=0.005),
+         EN("mode", "Goes", [("sharpen", "Coarse to sharp"), ("coarsen", "Sharp to coarse"), ("pulse", "Back and forth")]), CYCLE])
+def _resolve(_t):
+    """Stage s of the loop uses blocks of coarse / 2^s; the last stage is the untouched picture."""
+    ph = fract(secs() / p("cycle"))
+    n = p("steps")
+    g = T.Switch("mode", [ph, 1.0 - ph, 1.0 - fabs(ph * 2.0 - 1.0)])
+    st = fmin(floor(g * (n + 1.0)), n)
+    sz = p("coarse") * pw(0.5, st)
+    blocky = A(clamp((floor(u * aspect / sz) + 0.5) * sz / aspect, 0.0, 1.0), clamp((floor(v / sz) + 0.5) * sz, 0.0, 1.0))
+    return Cond(lt(st, n - 0.5), blocky, A())
+
+
 def catalogue():
     out = []
     for item in EFFECTS:
