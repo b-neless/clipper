@@ -61,7 +61,7 @@ function animateTexts(t) {
     if (!x.anim || x.x == null || Ed.textEditing === x.id) continue;
     const el = $(`#ed-text-layer [data-id="${x.id}"]`);
     if (!el) continue;
-    const at = taAt(x, t), a = at && TA.byId[at.id], base = `translate(-50%, -50%) rotate(${x.rot || 0}deg)`;
+    const at = taAt(x, t), a = at && TA.byId[at.id], base = `translate(-50%, -50%) rotate(${kfAt(x, t).rot || 0}deg)`;
     const size = parseFloat(el.style.fontSize) || 16;
     const span = el.querySelector("span");
     if (a?.per === "letter") {
@@ -89,7 +89,7 @@ function animateOverlays(t) {
     const el = $(`#ed-ov-layer [data-id="${o.id}"]`);
     if (!el) continue;
     const at = taAt(o, t), s = at && TA.byId[at.id]?.per !== "letter" ? taState(at.id, at.p, 0, 1, at.t, at.speed) : TA_NEUTRAL;
-    const unit = (el.offsetHeight || 40) / 1.12, base = `translate(-50%, -50%) rotate(${o.rot || 0}deg)`;
+    const unit = (el.offsetHeight || 40) / 1.12, base = `translate(-50%, -50%) rotate(${kfAt(o, t).rot || 0}deg)`;
     Object.assign(el.style, { transform: `${base} translate(${s.dx * unit}px, ${s.dy * unit}px) rotate(${s.rot}deg) scale(${s.scale * s.sx}, ${s.scale * s.sy})`,
       opacity: s.alpha, filter: s.blur > 0.001 ? `blur(${(s.blur * unit).toFixed(2)}px)` : "", clipPath: s.wipe < 0.999 ? `inset(0 ${((1 - s.wipe) * 100).toFixed(2)}% 0 0)` : "" });
   }

@@ -458,7 +458,8 @@ function renderTL() {
     Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline());
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : ""), "data-blk": type, "data-id": item.id,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
-    h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null);
+    h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null,
+    (item.keys || []).map((k) => h("i", { class: "kf", style: { left: xOf(k.t) - xOf(item.start) + "px" } })));
   put($("#tl-fx"), (Ed.effects || []).map((x) => block("fx", x, FX.byId[x.effect]?.name || "Effect", "fx")));
   put($("#tl-text"), Ed.texts.map((x) => block("text", x, x.text || "Text", "text")));
   put($("#tl-img"), Ed.overlays.map((o) => block("img", o, assetName(o.asset), "img")));
@@ -536,6 +537,7 @@ function wireTimeline() {
       const ti = muteEl ? +muteEl.closest(".lane").dataset.track : null, mi = muteEl ? +muteEl.dataset.mute : null;
       const obj = blk ? findItem(type, blk.dataset.id) : null;
       const range = blk ? [obj.start, obj.end ?? obj.start + (obj.dur || 1)] : [...Ed.tracks[ti].mutes[mi]];
+      const keys0 = blk && obj.keys ? obj.keys.map((k) => ({ ...k })) : null;  // keyframes move with their block
       const grip = e.target.classList.contains("l") ? "l" : e.target.classList.contains("r") ? "r" : "move";
       const before = Ed.snapshot();
       Ed.sel = blk ? { type, id: obj.id } : { type: "mute", t: ti, i: mi };
@@ -546,7 +548,7 @@ function wireTimeline() {
         if (grip === "l" && type !== "sfx") a = clamp(range[0] + dt, 0, range[1] - 0.2);
         else if (grip === "r") b = clamp(range[1] + dt, range[0] + 0.2, Ed.D);
         else { a = clamp(range[0] + dt, 0, Ed.D - (type === "sfx" ? 0.05 : len)); b = a + len; }
-        if (blk) { obj.start = a; if (type !== "sfx") obj.end = b; } else Ed.tracks[ti].mutes[mi] = [a, b];
+        if (blk) { obj.start = a; if (type !== "sfx") obj.end = b; if (keys0 && grip === "move") obj.keys = keys0.map((k) => ({ ...k, t: +(k.t + a - range[0]).toFixed(3) })); } else Ed.tracks[ti].mutes[mi] = [a, b];
         renderTL();
       }, (_, moved) => { if (moved) edit(null, { before }); else seek(t); });
     }

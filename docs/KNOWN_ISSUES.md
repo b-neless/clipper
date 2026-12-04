@@ -48,6 +48,11 @@ In the preview the sound switches at the middle of a transition; the export cros
 ## A paused transition can show a slightly different moment than the export (under investigation)
 Pausing the editor inside a Slide transition and comparing with the exported frame at the same time showed the slide further along in the export (roughly 0.1 of the transition) in one test on 2026-12-04. Playback and the transition formulas themselves are checked by tests/transitions_test.py. Since then every part between transitions or animations is cut to an exact number of frames, which removed a one-frame drift that tests/anim_test.py caught; the Slide comparison hasn't been repeated, so this stays open until a test covers it.
 
+## Keyframe limits
+- Keyframes cover position, size and rotation of texts and images. Opacity, keyframes on video parts, and keyframes on colour or effect settings aren't built.
+- Every keyframe eases in and out the same way (smoothstep); there's no per-keyframe curve yet.
+- Timing follows the clip, so inside a part with a speed change the export's pace follows the output while the preview follows the clip, as with text animations.
+
 ## Text animation limits
 - Letter-by-letter animations draw each letter on its own, so a text's background box isn't shown during them, and kerning between letter pairs is lost while they run (the preview does the same).
 - A text animation's progress runs evenly in output time; if a text spans a part with a speed change, the export's pace inside that stretch follows the output, the preview's follows the clip.

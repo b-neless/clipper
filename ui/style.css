@@ -741,3 +741,8 @@ body.frameless.maxed .resize-edges { display: none; }
 .ta-pick { padding: 8px 6px; min-height: 44px; font-size: 12px; text-align: center; justify-content: center; line-height: 1.25; }
 .ta-pick.on { border-color: var(--accent); color: var(--accent); }
 .blk.fx { background: color-mix(in srgb, #c084fc 18%, transparent); border-color: color-mix(in srgb, #c084fc 60%, transparent); color: #d8b4fe; }
+.kf-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.kf-row .hint { flex-basis: 100%; }
+.kf-dia { display: inline-block; width: 9px; height: 9px; border: 1.5px solid currentColor; transform: rotate(45deg); margin-right: 2px; }
+.kf-dia.on, .btn.on .kf-dia { background: var(--accent); border-color: var(--accent); }
+.blk .kf { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; background: #fff; transform: rotate(45deg); border: 1px solid rgba(0,0,0,.6); pointer-events: none; }

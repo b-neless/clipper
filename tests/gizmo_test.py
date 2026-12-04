@@ -165,6 +165,31 @@ try:
         ok = sp and se_ and abs(sp[0] - se_[0]) < 0.015 and abs(sp[1] - se_[1]) < 0.015 and abs(sp[2] - se_[2]) < 2.5 and abs(sp[3] / se_[3] - 1) < 0.12
         check("export puts the text where the preview shows it", bool(ok))
 
+        # keyframes: add one at 1.2 s, drag the text at 2.8 s (a second keyframe), check the middle and the export
+        pg.evaluate(f"""Object.assign({T}, {{ text: 'KEY', color: '#ffffff', x: 0.25, y: 0.3, scale: 1.5, rot: 0, start: 1, end: 4, anim: undefined }}); delete {T}.anim;
+                       Ed.sel = {{type: 'text', id: '{tid}'}}; changed(); seek(1.2); renderInspector('text')""")
+        pg.wait_for_timeout(600)
+        pg.click("#insp .kf-row .btn"); pg.wait_for_timeout(300)
+        check("Add keyframe stores one", pg.evaluate(f"({T}.keys || []).length") == 1)
+        pg.evaluate("seek(2.8)"); pg.wait_for_timeout(500)
+        x0, y0 = centre(f'#ed-text-layer [data-id="{tid}"]')
+        pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x0 + frame["width"] * 0.4, y0 + frame["height"] * 0.35, steps=8); pg.mouse.up(); pg.wait_for_timeout(300)
+        keys = pg.evaluate(f"{T}.keys")
+        check("dragging at another time adds a second keyframe", len(keys) == 2 and abs(keys[1]["x"] - 0.65) < 0.02, json.dumps(keys))
+        mid = pg.evaluate(f"kfAt({T}, 2.0)")
+        check("between keyframes it eases from one to the other", 0.3 < mid["x"] < 0.6 and abs(mid["x"] - 0.45) < 0.05, f"{mid['x']:.3f}")
+        pg.evaluate("Ed.sel = null; renderTL(); seek(2.0)"); pg.wait_for_timeout(1200)
+        kf_prev = SHOTS / "kf_preview.png"; pg.locator("#ed-box").screenshot(path=str(kf_prev))
+        pg.evaluate("startExport()")
+        pg.wait_for_function("Ed.job && Ed.job.state === 'running'", timeout=60000)
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        jk = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+        kf_exp = SHOTS / "kf_export.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2.0", "-i", jk["path"], "-frames:v", "1", str(kf_exp)], check=True)
+        a_, b_ = green_stats(Image.open(kf_prev)), green_stats(Image.open(kf_exp))
+        check("keyframed text exports where the preview shows it", bool(a_ and b_ and abs(a_[0] - b_[0]) < 0.02 and abs(a_[1] - b_[1]) < 0.02), f"{a_} {b_}")
+        pg.evaluate(f"Ed.texts = Ed.texts.filter(x => x.id !== '{tid}'); changed()")
+
         # timeline quick buttons: delete left / right, markers, mirror
         pg.evaluate(f"Ed.texts = []; Ed.sel = null; changed(); seek(3)"); pg.wait_for_timeout(300)
         pg.mouse.click(5, 5); pg.keyboard.press("q"); pg.wait_for_timeout(200)

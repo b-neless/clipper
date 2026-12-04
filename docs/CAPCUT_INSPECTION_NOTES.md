@@ -1,4 +1,4 @@
-# CapCut inspection notes (seen on the owner's PC)
+# CapCut inspection notes (live)
 CapCut for Windows 9.9.0.4252, owner's PC (Windows 11, two monitors), free account (Pro items marked with a diamond, not opened).
 Inspected 2026-12-04 from 01:20 UK time, in a scratch project "1204 (1)" with two free library clips (Scenery: "Sea wave on the sand of the Philippine beach on a sunny day" 7 s, "Purple flowers" 4.9 s).
 

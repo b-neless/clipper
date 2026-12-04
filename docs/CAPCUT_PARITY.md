@@ -64,7 +64,8 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 | Mirror, upside down | Done per part. Reverse, freeze frame and 90° rotation: not started |
 | Main track magnet, auto snapping, linkage, preview axis | Not started |
 | Voiceover recording | Not started |
-| Animation In / Out / Combo / Loop, keyframes and graphs | Not started |
+| Animation In / Out / Combo / Loop | Done: video parts In/Out/Combo, texts In/Out/Loop, images In/Out/Loop |
+| Keyframes (diamonds, step between them, eased motion) | Done for texts and images: position, size, rotation. Not yet: opacity, keyframes on video parts and on colour/effect sliders, and the speed-curve (graph) editor |
 | Filters and the Adjust sliders | 28 looks with strength, and Temperature, Tint, Saturation, Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Fade, exported exactly as previewed. Not yet: HSL, curves, colour wheels, LUT import, Sharpen, Clarity, Particles, Vignette |
 | Effects (effect track over a time range) | Done: 19 effects covering CapCut's common kinds (glitch, VHS/retro, shake, zoom pulse, blur, strobe/flash, B&W flash, film grain, light leak, mirror, split screen, colour split, pixelate, vignette, negative, neon edges, fisheye, heat haze, sparkle). Not yet: body effects (need a person mask), particles, frames/borders, and the hundreds of themed overlays |
 | Text on the preview: drag, corner scale, rotate handle, × delete, double-click to type, centre snapping | Done, matching what CapCut 9.9 does (seen on the owner's PC) |
@@ -75,7 +76,7 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 1. Transitions (done).
 2. The timeline toolbar: split, delete left/right, ripple delete, duplicate, markers, crop, reverse, freeze, mirror,
    flip, rotate, magnet, snapping, with visible undo/redo.
-3. Animation: In / Out / Combo / Loop with animated previews, then keyframes and the graph editor.
+3. Animation: In / Out / Combo / Loop with animated previews (done), keyframes for texts and images (done), then video parts and the graph editor.
 4. The one-screen installer.
 5. Effects and filters, text styles and captions.
 

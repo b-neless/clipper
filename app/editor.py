@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import animations, colour, effects, ffmpeg_tools, textrender, transitions  # animations registers its formulas
+from . import animations, colour, effects, ffmpeg_tools, keyframes, textrender, transitions  # animations registers its formulas
 from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
@@ -209,6 +209,14 @@ def effect_intervals(info, project):
 
 def fx_file(workdir, k):
     return Path(workdir) / f"fx{k}.mkv"
+
+
+def _anim_at(windows, T, a):
+    """(animation id, progress, seconds since the text started, loop speed) at output time T, from _text_windows()."""
+    for w0, w1, aid, spd in windows:
+        if w0 <= T < w1:
+            return aid, (T - w0) / max(w1 - w0, 1e-6), T - a, spd
+    return None, 0.0, T - a, 1.5
 
 
 def _text_windows(t, a, b):
@@ -486,11 +494,18 @@ def build(ff, src, info, project, workdir, encoder, assets):
             rot = float(ov.get("rot", 0) or 0)
             turn = f",rotate={math.radians(rot):.5f}:ow=rotw({math.radians(rot):.5f}):oh=roth({math.radians(rot):.5f}):c=none" if abs(rot) > 0.01 else ""
             windows, still = _text_windows(ov, a, b) if ov.get("anim") else ([], f"between(t,{a:.3f},{b:.3f})")
+            anim_wins = windows
+            if ov.get("keys"):
+                windows, still = [(a, b, None, 1.5)], ""
             for wi, (w0, w1, anim_id, speed) in enumerate(windows):  # animated stretches: full-frame PNGs, like text
                 n = max(1, int(round((w1 - w0) * fps_out)))
                 d = workdir / f"ov{j}_{wi}"
                 for f in range(n):
-                    textrender.render_image_frame(path, ov, w, h, ow, anim_id, f / n, f / fps_out, w0 - a + f / fps_out, d / f"{f:04d}.png", speed=speed)
+                    T_ = w0 + f / fps_out
+                    aid, pp, ts, spd = _anim_at(anim_wins, T_, a) if anim_id is None else (anim_id, f / n, T_ - a, speed)
+                    oo = keyframes.at(ov, float(ov.get("start", 0)) + (T_ - a)) if ov.get("keys") else ov
+                    oww = max(8, int(w * min(max(float(oo.get("w", 0.3)), 0.02), 4.0)) // 2 * 2)
+                    textrender.render_image_frame(path, oo, w, h, oww, aid, pp, ts, T_ - a, d / f"{f:04d}.png", speed=spd)
                 idx2, n_inputs = n_inputs, n_inputs + 1
                 inputs += ["-framerate", f"{fps_out:g}", "-i", str(d / "%04d.png")]
                 g.append(f"[{idx2}:v]format=rgba,setpts=PTS-STARTPTS+{w0:.4f}/TB[ov{j}a{wi}]")
@@ -519,12 +534,17 @@ def build(ff, src, info, project, workdir, encoder, assets):
             x, y = float(t["x"]), float(t.get("y", 0.5))
             k = n_ov + i + 1
             windows, still = _text_windows(t, a, b)
+            anim_wins = windows
+            if t.get("keys"):  # keyframed: every frame of it is drawn, with any animation on top
+                windows, still = [(a, b, None, 1.5)], ""
             for j, (w0, w1, anim_id, speed) in enumerate(windows):  # animated stretches: one full-frame PNG per frame
                 n = max(1, int(round((w1 - w0) * fps_out)))
                 d = workdir / f"text{i}_{j}"
                 for f in range(n):
-                    textrender.render_frame(t, w, h, font, anim_id, f / n, f / fps_out + (w0 - a if anim_id.startswith("loop_") else 0.0),
-                                            d / f"{f:04d}.png", speed=speed)
+                    T_ = w0 + f / fps_out
+                    aid, pp, ts, spd = _anim_at(anim_wins, T_, a) if anim_id is None else (anim_id, f / n, T_ - a, speed)
+                    tt = keyframes.at(t, float(t.get("start", 0)) + (T_ - a)) if t.get("keys") else t
+                    textrender.render_frame(tt, w, h, font, aid, pp, ts, d / f"{f:04d}.png", speed=spd)
                 idx, n_inputs = n_inputs, n_inputs + 1
                 inputs += ["-framerate", f"{fps_out:g}", "-i", str(d / "%04d.png")]
                 g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{w0:.4f}/TB[tx{i}a{j}]")

@@ -26,17 +26,19 @@ function renderTextLayer(t) {
   const r = frameRect();
   Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
   const vis = Ed.texts.filter((x) => t >= x.start && t < x.end && x.text.trim());
-  const key = JSON.stringify([r.w, r.h, vis]);
+  const effs = vis.map((x) => kfAt(x, t));
+  const key = JSON.stringify([r.w, r.h, effs]);
   if (layer.dataset.k !== key) {
     layer.dataset.k = key;
-    put(layer, vis.map((x) => {
+    put(layer, vis.map((x0, vi) => {
+      const x = effs[vi];
       const size = textPx(x, r);
       const pos = x.x != null ? { left: x.x * 100 + "%", top: x.y * 100 + "%", transform: `translate(-50%, -50%) rotate(${x.rot || 0}deg)` }
         : x.pos === "top" ? { left: "4%", right: "4%", top: "7%" } : x.pos === "center" ? { left: "4%", right: "4%", top: "50%", transform: "translateY(-50%)" }
           : { left: "4%", right: "4%", bottom: "12%" };
       const el = h("div", { class: (x.background ? "boxed " : "") + (x.x != null ? "free" : ""), "data-id": x.id, style: { ...pos, ...textStyle(x, size) } }, h("span", {}, x.text));
-      el.addEventListener("mousedown", (e) => startMove(e, "text", x));
-      el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x); });
+      el.addEventListener("mousedown", (e) => startMove(e, "text", x0));
+      el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x0); });
       return el;
     }));
   }
@@ -50,13 +52,15 @@ function renderOverlayLayer(t) {
   const r = frameRect();
   Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
   const vis = Ed.overlays.filter((o) => t >= o.start && t < o.end);
-  const key = JSON.stringify([r.w, r.h, vis]);
+  const effs = vis.map((o) => kfAt(o, t));
+  const key = JSON.stringify([r.w, r.h, effs]);
   if (layer.dataset.k !== key) {
     layer.dataset.k = key;
-    put(layer, vis.map((o) => {
+    put(layer, vis.map((o0, vi) => {
+      const o = effs[vi];
       const img = h("img", { src: `${BASE}asset/${o.asset}`, alt: "", draggable: "false", "data-id": o.id,
         style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg)` } });
-      img.addEventListener("mousedown", (e) => startMove(e, "img", o));
+      img.addEventListener("mousedown", (e) => startMove(e, "img", o0));
       img.addEventListener("load", renderGizmo);
       return img;
     }));
@@ -81,7 +85,7 @@ function renderGizmo() {
   const box = $("#gz-box");
   box.hidden = !tg || Ed.textEditing;
   if (box.hidden) return;
-  const { item, el } = tg, free = tg.kind === "img" || item.x != null;
+  const { el } = tg, item = kfAt(tg.item, video.currentTime), free = tg.kind === "img" || item.x != null;
   const cx = free ? item.x * r.w : el.offsetLeft + el.offsetWidth / 2, cy = free ? item.y * r.h : el.offsetTop + el.offsetHeight / 2;
   // a legacy text's box spans the frame; frame its words instead
   const span = el.querySelector("span"), bw = free ? el.offsetWidth : span?.offsetWidth || el.offsetWidth, bh = free ? el.offsetHeight : span?.offsetHeight || el.offsetHeight;
@@ -115,6 +119,13 @@ function makeFree(x) {
   x.scale = full ? px / full : 1; x.rot = 0;
 }
 function refresh() { renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); }
+/* A keyframed item is dragged from where it's shown; letting go writes a keyframe at the playhead. */
+function kfBegin(item) {
+  if (!item.keys?.length) return;
+  const e = kfAt(item, video.currentTime), k = kfSize(item);
+  item.x = e.x; item.y = e.y; item[k] = e[k]; item.rot = e.rot; Ed.kfDrag = item.id;
+}
+function kfEnd(item) { if (Ed.kfDrag === item.id) { Ed.kfDrag = null; kfUpsert(item); } }
 
 function startMove(e, kind, item) {
   if (e.button !== 0 || Ed.textEditing === item.id) return;
@@ -129,6 +140,7 @@ function startMove(e, kind, item) {
       if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
       moved = true;
       if (kind === "text") makeFree(item);
+      kfBegin(item);
       x0 = item.x; y0 = item.y;
     }
     const R = gzRect();
@@ -139,7 +151,7 @@ function startMove(e, kind, item) {
     item.x = clamp(nx, -0.5, 1.5); item.y = clamp(ny, -0.5, 1.5);
     guides(snapX, snapY); refresh();
   };
-  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); guides(false, false); if (moved) { edit(null, { before }); renderInspector(); } };
+  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); guides(false, false); if (moved) { kfEnd(item); edit(null, { before }); refresh(); renderTL(); renderInspector(); } };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 }
 
@@ -149,6 +161,7 @@ function startScale(e) {
   e.preventDefault(); e.stopPropagation();
   const { kind, item } = tg, before = Ed.snapshot();
   if (kind === "text") makeFree(item);
+  kfBegin(item);
   const [cx, cy] = centreOnScreen(item), d0 = Math.max(4, Math.hypot(e.clientX - cx, e.clientY - cy));
   const s0 = kind === "text" ? item.scale || 1 : item.w;
   const move = (ev) => {
@@ -157,7 +170,7 @@ function startScale(e) {
     else { item.w = +clamp(s0 * f, 0.02, 4).toFixed(4); badge(`${Math.round(item.w * 100)}%`, item); }
     refresh();
   };
-  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); badge(null); edit(null, { before }); renderInspector(); };
+  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); badge(null); kfEnd(item); edit(null, { before }); refresh(); renderTL(); renderInspector(); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 }
 
@@ -174,13 +187,14 @@ function startRotate(e) {
   e.preventDefault(); e.stopPropagation();
   const { kind, item } = tg, before = Ed.snapshot();
   if (kind === "text") makeFree(item);
+  kfBegin(item);
   const [cx, cy] = centreOnScreen(item), a0 = Math.atan2(e.clientY - cy, e.clientX - cx) * 180 / Math.PI, r0 = item.rot || 0;
   const move = (ev) => {
     const a = Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180 / Math.PI;
     item.rot = +normDeg(snapAngle(normDeg(r0 + a - a0), ev)).toFixed(2);
     badge(`${item.rot.toFixed(1)}°`, item); refresh();
   };
-  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); badge(null); edit(null, { before }); renderInspector(); };
+  const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); badge(null); kfEnd(item); edit(null, { before }); refresh(); renderTL(); renderInspector(); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 }
 
@@ -250,6 +264,7 @@ function transformFields(kind, item, field) {
         : num("Size", () => Math.round(item.w * 100), (v) => (item.w = clamp(v / 100, 0.02, 4)), 1, "%"),
       num("Rotate", () => item.rot || 0, (v) => (item.rot = normDeg(v)), 1, "°"))),
     alignRow(),
+    kfButtonRow(kind, item),
     h("button", { class: "btn small ghost", onclick: () => { edit(() => { if (kind === "text") { item.x = 0.5; item.y = TEXT_SLOTS.bottom; item.scale = 1; } else { item.x = 0.5; item.y = 0.5; item.w = 0.3; } item.rot = 0; }); refresh(); renderInspector(); } }, "Reset position, size and rotation"),
   ];
 }
