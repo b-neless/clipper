@@ -366,6 +366,28 @@ def _smear(q):
     return CAvg(taps)
 
 
+@motion("fold", "Fold", "Movement", "Unfolds open from a flat line.", "Folds down to a flat line.", ["fold", "unfold", "open", "flip"])
+def _fold(q):
+    """Vertical scale from a thin line to full height, fading in."""
+    return CScale(placed(sy=fmax(q, 0.01)), clamp(q * 3.0, 0.0, 1.0))
+
+
+@motion("unfurl", "Unfurl", "Movement", "Unrolls open from a thin line.", "Rolls up to a thin line.", ["unfurl", "unroll", "open", "banner"])
+def _unfurl(q):
+    """Horizontal scale from a thin line to full width, fading in."""
+    return CScale(placed(sx=fmax(q, 0.01)), clamp(q * 3.0, 0.0, 1.0))
+
+
+@motion("skew", "Skew", "Movement", "Leans in from the side and straightens.", "Leans away to the side.", ["skew", "shear", "lean", "slant"],
+        [R("amount", "Lean", 0.1, 1.5, 0.7)])
+def _skew(q):
+    """Slides in from the side with a shear that straightens as it settles."""
+    k = (1.0 - q) * p("amount")
+    uu = u - (1.0 - q) + k * (v - 0.5)
+    inside = gt(uu, 0.0) * lt(uu, 1.0)
+    return CScale(Cond(inside, A(uu, v), Solid(BLACK)), clamp(q * 2.0, 0.0, 1.0))
+
+
 # ------------------------------------------------------------------------------------------------ combo (the whole part)
 @combo("pendulum", "Pendulum", "Rotate", "Swings from the top edge for as long as the part lasts.", ["pendulum", "swing", "sway", "loop"],
        [R("angle", "Angle", 2, 30, 8, step=0.5, unit="°"), R("speed", "Swings", 0.5, 10, 2, step=0.5)])
