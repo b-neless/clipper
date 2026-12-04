@@ -17,7 +17,16 @@ function textPx(x, r) {
   return size * (x.scale || 1);
 }
 const textStyle = (x, size) => ({ fontSize: size + "px", fontFamily: FONT_CSS[x.font] || FONT_CSS.bold, color: x.color || "#fff",
-  paintOrder: "stroke fill", ...tsCss(x, size) });
+  paintOrder: "stroke fill", lineHeight: (+x.lh || 1.12).toString(), letterSpacing: (((+x.tracking || 0) * size).toFixed(2)) + "px", ...tsCss(x, size) });
+/* A bubble (one rounded shape around the whole text) as inline-block styles on the <span>. */
+function bubbleStyle(x, size) {
+  const b = x.bubble;
+  if (!b) return null;
+  const n = parseInt(String(b.color || "#000000").slice(1), 16);
+  return { display: "inline-block", background: `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${b.opacity ?? 0.55})`,
+    padding: `${((b.pad ?? 0.3) * 0.5).toFixed(3)}em ${(b.pad ?? 0.3).toFixed(3)}em`, borderRadius: `${((b.radius ?? 0.2)).toFixed(3)}em`,
+    "-webkit-box-decoration-break": "clone", "box-decoration-break": "clone" };
+}
 
 function renderTextLayer(t) {
   const layer = $("#ed-text-layer");
@@ -36,8 +45,8 @@ function renderTextLayer(t) {
       const pos = x.x != null ? { left: x.x * 100 + "%", top: x.y * 100 + "%", transform: `translate(-50%, -50%) rotate(${x.rot || 0}deg)` }
         : x.pos === "top" ? { left: "4%", right: "4%", top: "7%" } : x.pos === "center" ? { left: "4%", right: "4%", top: "50%", transform: "translateY(-50%)" }
           : { left: "4%", right: "4%", bottom: "12%" };
-      const el = h("div", { class: (x.background ? "boxed " : "") + (x.x != null ? "free" : "") + (x.style?.fill2 ? " grad" : "") + (x.style?.o2 ? " o2" : ""),
-        "data-id": x.id, "data-t": x.text, style: { ...pos, ...textStyle(x, size), opacity: x.opacity ?? 1 } }, h("span", {}, x.text));
+      const el = h("div", { class: ((x.background && !x.bubble) ? "boxed " : "") + (x.x != null ? "free" : "") + (x.style?.fill2 ? " grad" : "") + (x.style?.o2 ? " o2" : ""),
+        "data-id": x.id, "data-t": x.text, style: { ...pos, ...textStyle(x, size), opacity: x.opacity ?? 1 } }, h("span", { style: bubbleStyle(x, size) }, x.text));
       el.addEventListener("mousedown", (e) => startMove(e, "text", x0));
       el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x0); });
       return el;
