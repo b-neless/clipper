@@ -55,7 +55,8 @@ subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=1", str(assets_dir / "meme.gif")])
 al = api("assets"); print("assets:", len(al), [a["id"] for a in al if a["kind"] == "image"])
 stk = [a for a in al if a.get("pack") == "Waver stickers"]  # Waver's own sticker pack, drawn on first use
-assert len(stk) == 22 and all(app.assets.path(a["id"]).stat().st_size > 2000 for a in stk), stk[:3]
+from app.stickers import STICKERS
+assert len(stk) == len(STICKERS) and len(stk) >= 30 and all(app.assets.path(a["id"]).stat().st_size > 2000 for a in stk), stk[:3]
 try:
     app.assets.delete(stk[0]["id"])
     raise SystemExit("a built-in sticker could be deleted")

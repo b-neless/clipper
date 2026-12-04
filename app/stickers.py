@@ -9,7 +9,7 @@ saved as a 512x512 PNG.
 import math
 from pathlib import Path
 
-VERSION = "2"
+VERSION = "3"
 S = 1024  # drawn at twice the saved size, then scaled down for smooth edges
 
 
@@ -154,6 +154,14 @@ STICKERS = [
     ("OMG", lambda d, f: (_burst(d, (255, 214, 10, 255)), _text(d, "OMG", f, (255, 59, 48, 255), size=280))),
     ("EZ", lambda d, f: _text(d, "EZ", f, (52, 199, 89, 255), size=480)),
     ("CLUTCH", lambda d, f: _text(d, "CLUTCH", f, (255, 214, 10, 255), size=225)),
+    ("POG", lambda d, f: (_burst(d, (52, 199, 89, 255)), _text(d, "POG", f, (255, 255, 255, 255), size=280))),
+    ("NICE", lambda d, f: _text(d, "NICE", f, (52, 199, 89, 255), size=270)),
+    ("ACE", lambda d, f: (_burst(d, (255, 59, 48, 255)), _text(d, "ACE", f, (255, 236, 0, 255), size=300))),
+    ("RIP", lambda d, f: _text(d, "RIP", f, (200, 200, 210, 255), size=320)),
+    ("GGWP", lambda d, f: _text(d, "GGWP", f, (40, 120, 255, 255), size=230)),
+    ("W", lambda d, f: _text(d, "W", f, (52, 199, 89, 255), size=520)),
+    ("L", lambda d, f: _text(d, "L", f, (255, 59, 48, 255), size=520)),
+    ("NO", lambda d, f: (_scribble(d, (255, 59, 48, 255)), _text(d, "NO", f, (255, 255, 255, 255), size=300))),
 ]
 
 
