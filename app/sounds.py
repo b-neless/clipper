@@ -4,6 +4,7 @@ Each pack is generated as small WAV files into %APPDATA%\\Waver\\sounds\\<pack>,
 volume baked in. Windows plays them with PlaySound (asynchronous, no extra libraries).
 """
 
+import logging
 import math
 import random
 import struct
@@ -13,6 +14,8 @@ from pathlib import Path
 
 from . import clip_sounds
 from .util import IS_WIN, data_dir
+
+log = logging.getLogger("sounds")
 
 RATE = 44100
 EVENTS = ["clip", "screenshot", "bookmark", "record_start", "record_stop", "export", "error"]
@@ -157,8 +160,14 @@ class Sounds:
     def _play(self, event):
         try:
             path = self.file(event)
-            if IS_WIN:
-                import winsound
-                winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            if not IS_WIN:
+                return
+            import winsound
+            if not Path(path).exists():
+                log.warning("sound %s: file missing at %s", event, path)
+                return
+            # SND_FILENAME plays a PCM wav; SND_NODEFAULT means no system beep if it can't. Logged (not silent) so a
+            # clip with no sound on a real PC leaves a trace to chase instead of failing invisibly.
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
         except Exception:
-            pass
+            log.exception("playing sound %s", event)

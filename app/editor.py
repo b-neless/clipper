@@ -406,6 +406,11 @@ def _ranges(ranges):
 
 def build(ff, src, info, project, workdir, encoder, assets):
     """Return (ffmpeg args without the output path, output duration, file extension)."""
+    # Overlay tracks: items on a higher track sit on top. The export composites in array order (later = on top), so a
+    # stable sort by track puts lower tracks first. Stable means an all-on-track-0 project is byte-for-byte unchanged.
+    project = dict(project)
+    project["overlays"] = sorted(project.get("overlays") or [], key=lambda o: int(o.get("track", 0) or 0))
+    project["texts"] = sorted(project.get("texts") or [], key=lambda t: int(t.get("track", 0) or 0))
     dur = float(info.get("duration") or 0)
     segs, flips, plan, fps_out = transition_plan(info, project)
     plan = [x for x in plan if transition_file(workdir, x["k"]).exists()]  # rendered ones only; others are cuts

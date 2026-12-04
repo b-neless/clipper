@@ -206,8 +206,8 @@ pulses = []
 orig_emit = app.emit
 app.emit = lambda ev, data: (pulses.append(data) if ev == "pulse" else None, orig_emit(ev, data))
 card = PulseCard(app, FakeWebview(), "http://x/", 380, 104)
+card._ensure()  # _make_pulse does this at startup: the one overlay window is created up front
 app.settings.update({"pulse": {"enabled": True, "style": "card", "duration": 1.0, "show_saving": False}})
-card.event("status", {"recording": True})  # a capture session is live, so the overlay window exists (made on demand)
 saved_evt = {"entries": [{"id": clip["id"], "duration": 12.0, "game": "Demo"}], "game": "Demo", "failed": []}
 card.event("saving", {"wait": 2})
 card.event("clip_saved", saved_evt); card.event("clip_saved", saved_evt)

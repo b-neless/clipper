@@ -319,25 +319,22 @@ def open_window(app, server, tray, minimized=False):
 
 
 def _make_pulse(webview, app, url):
-    """The clip card: a small card in a corner of the game when a clip is saving and saved. Like NVIDIA's and Medal's
-    in-game toasts, the overlay window is tied to the capture session, not to the app: nothing is created while Waver
-    sits idle in the library. When a capture session starts the window is made once (off screen, hidden, already styled
-    as a tool window that never activates, has no taskbar/Alt+Tab entry, stays topmost and is left out of screen captures
-    where Windows supports it); it only appears, sliding in, when a clip is saving or saved, and is parked off screen the
-    rest of the time. When the session ends the window is closed again so no second process lingers. (persist_overlay
-    keeps it alive for the whole run instead, for anyone who hits trouble with the per-session window.)"""
+    """The clip card: a small card in a corner of the game when a clip is saving and saved. On Windows it's a tool window
+    that never activates (no taskbar button, not in Alt+Tab, the game keeps focus), is left out of screen captures where
+    Windows supports it, and only appears when a clip is saving or saved - the rest of the time it's hidden and parked off
+    every screen. One window, created here at startup on the GUI thread: WebView2 only sets up a transparent background
+    for a window created that way, so making it here (not on demand from a capture thread) is what keeps the card floating
+    transparently instead of showing as a white box."""
     try:
         card = PulseCard(app, webview, url, 380, 104)
         app.pulse = card.event
-        if app.settings["pulse"].get("persist_overlay"):
-            card._ensure()  # eager, on the GUI thread, for anyone who opts back into a persistent overlay
+        card._ensure()  # create it now, on the GUI thread, so it loads transparent and is ready for the first clip
     except Exception:
         log.exception("pulse overlay")
 
 
 class PulseCard:
     HOLD = {"screenshot": 2.0, "bookmark": 1.8, "notify": 4.0}
-    TEARDOWN_GRACE = 25.0  # seconds a session must stay stopped before the overlay window is closed (rides out restarts)
     OFFSCREEN = (-32000, -32000)
 
     def __init__(self, app, webview, url, base_w, base_h):
@@ -346,7 +343,6 @@ class PulseCard:
         self.hwnd = None
         self.creating = False
         self.timer = None
-        self.teardown_timer = None
         self.lock = threading.Lock()
         self.last_saved, self.count, self.shown_at = 0.0, 0, 0.0
         self.applied = {}
@@ -354,23 +350,21 @@ class PulseCard:
     def cfg(self):
         return self.app.settings["pulse"]
 
-    # ---- window lifecycle (tied to the capture session) ---------------------------------------
     def _ensure(self):
-        """Make the overlay window if it isn't there yet. Safe to call repeatedly; a no-op once it exists."""
+        """Create the one overlay window. Made at startup on the GUI thread (that is what gives WebView2 a transparent
+        background instead of white); then kept hidden and parked off screen until a clip shows it."""
         if self.pw is not None or self.creating:
             return
         self.creating = True
         bw, bh = self.base
-        # On Windows it's born off every screen so there's no flash in a corner while pulse.html loads; the overlay styling
-        # and real placement happen before it's ever shown. Elsewhere (dev preview) a normal on-screen spot is fine.
-        bx, by = self.OFFSCREEN if win32.IS_WIN else (0, 0)
+        bx, by = self.OFFSCREEN if win32.IS_WIN else (0, 0)  # born off every screen so there's no flash while it loads
         try:
             pw = self.webview.create_window(
                 "Waver Pulse", self.url + "ui/pulse.html", width=bw, height=bh, x=bx, y=by,
                 frameless=True, on_top=True, transparent=True, focus=False, hidden=True,
                 resizable=False, background_color="#000000")
             self.pw = pw
-            try:  # style it the moment the page is up, not lazily on the first clip, so it's never a plain window
+            try:  # style it the moment the page is up, not on the first clip, so it's never briefly a plain window
                 pw.events.loaded += self._on_ready
             except Exception:
                 pass
@@ -382,38 +376,9 @@ class PulseCard:
 
     def _on_ready(self, *_):
         try:
-            self._hwnd()  # resolves the handle and applies the overlay styling + capture exclusion
+            self._hwnd()  # resolve the handle, apply the overlay styling + capture exclusion, and park it off screen
         except Exception:
             log.exception("styling the clip card")
-
-    def _schedule_teardown(self):
-        with self.lock:
-            if self.pw is None or self.cfg().get("persist_overlay"):
-                return
-            if self.teardown_timer:
-                self.teardown_timer.cancel()
-            self.teardown_timer = threading.Timer(self.TEARDOWN_GRACE, self._destroy)
-            self.teardown_timer.daemon = True
-            self.teardown_timer.start()
-
-    def _cancel_teardown(self):
-        if self.teardown_timer:
-            self.teardown_timer.cancel()
-            self.teardown_timer = None
-
-    def _destroy(self):
-        with self.lock:
-            self.teardown_timer = None
-            pw, self.pw, self.hwnd, self.applied = self.pw, None, None, {}
-        if pw is None:
-            return
-        try:
-            if self.timer:
-                self.timer.cancel()
-            pw.destroy()
-            log.info("clip card window closed (session ended)")
-        except Exception:
-            log.exception("closing the clip card")
 
     def _hwnd(self):
         if self.hwnd and win32.user32.IsWindow(self.hwnd):
@@ -447,14 +412,6 @@ class PulseCard:
 
     def event(self, event, data):
         cfg = self.cfg()
-        if event == "status":  # the capture session started or stopped: bring the overlay up or close it, like Medal/NVIDIA
-            if cfg.get("enabled", True) and cfg.get("style") != "sound" and not cfg.get("persist_overlay"):
-                if data.get("recording"):
-                    self._cancel_teardown()
-                    self._ensure()
-                else:
-                    self._schedule_teardown()
-            return
         if event not in ("saving", "clip_saved", "screenshot", "bookmark", "notify") or not cfg.get("enabled", True):
             return
         if event == "notify" and data.get("kind") not in ("error", "warning"):
@@ -492,8 +449,6 @@ class PulseCard:
             if spot:
                 payload["zoom"] = spot[4]
             self.app.emit("pulse", payload)
-            self._cancel_teardown()
-            self._ensure()  # covers a clip fired before any session-start event (and the non-Windows dev preview)
             if self.timer:
                 self.timer.cancel()
             try:
