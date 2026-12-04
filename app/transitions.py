@@ -1178,7 +1178,7 @@ def render_clip(ff_path, src, item, a_start, a_speed, b_start, b_speed, fps, geo
     n = item["frames"]
 
     def decoder(start, speed):
-        vf = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={fps}" + (f",{geometry}" if geometry else "") + f",scale={w}:{h},format=yuv444p"
+        vf = f"setpts=(PTS-STARTPTS)/{speed:.6f},fps={fps}" + (f",{geometry.replace('@', 'g')}" if geometry else "") + f",scale={w}:{h},format=yuv444p"
         return subprocess.Popen([ff_path, "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, start):.4f}", "-i", str(src),
                                  "-an", "-sn", "-vf", vf, "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "yuv444p", "-"],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_no_window())

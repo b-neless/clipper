@@ -57,7 +57,9 @@ subject mask (segmentation model) and won't be labelled as body effects until on
 | Split at playhead, delete selected | Done |
 | Delete left / right, ripple delete, duplicate | Not started |
 | Markers (add, name, colour, jump) | Gameplay bookmarks show on the ruler; editing markers not started |
-| Crop tool (freeform, ratios, handles, rotate) | Only the export shape crop (9:16, 1:1, 4:5) exists |
+| Ratio menu under the player (Original, Custom, 16:9, 4:3, 2.35:1, 2:1, 1.85:1, 9:16, 3:4, 5.8-inch, 1:1) | Done, plus 4:5, 5:4, 3:2, 2:3, 21:9, 32:9, 2.39:1, 2.40:1, recent shapes, and fill or fit (blur/colour). CapCut letterboxes with black by default |
+| 5.8-inch size | CapCut 9.9 shows no pixel size for it (Resolution "Adapted"). Measured in its full-screen player at 1920×1080: a 499 × 1080 px canvas, 0.462 wide per 1 tall (±0.002). Waver uses 1125:2436, the 5.8-inch iPhone X screen (0.4618), which matches within that measurement; 9:19.5 (0.4615) would too |
+| Crop tool (freeform, ratios, handles, rotate) | Not started; only the frame-shape crop exists |
 | Reverse, freeze frame, mirror, flip, rotate | Not started |
 | Main track magnet, auto snapping, linkage, preview axis | Not started |
 | Voiceover recording | Not started |

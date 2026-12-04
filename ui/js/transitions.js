@@ -135,17 +135,32 @@ TR.draw = (id, params, A, B, prog) => {
   if (!TR.G || !video.videoWidth) return false;
   const r = frameRect(), vw = video.clientWidth || 1, vh = video.clientHeight || 1;
   Object.assign(c.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px", filter: video.style.filter, opacity: video.style.opacity });
-  const crop = [r.x / vw, r.y / vh, r.w / vw, r.h / vh];
-  const res = [video.videoWidth * crop[2], video.videoHeight * crop[3]];
+  const fit = fitMode();
+  const crop = fit ? [0, 0, 1, 1] : [r.x / vw, r.y / vh, r.w / vw, r.h / vh];
+  const res = fit ? [r.w * 2, r.h * 2] : [video.videoWidth * crop[2], video.videoHeight * crop[3]];
   const scale = Math.min((devicePixelRatio || 1) * Math.max(1, Ed.pz || 1), res[0] / r.w);
   const W = Math.max(2, Math.round(r.w * scale)), H = Math.max(2, Math.round(r.h * scale));
   if (c.width !== W) c.width = W;
   if (c.height !== H) c.height = H;
+  if (fit) { A = trCompose(0, A, W, H); B = trCompose(1, B, W, H); }
   let ok = false;
   try { ok = glDraw(TR.G, id, params, A, B, prog, res, crop, crop, W, H); } catch (e) { console.warn(e); }
   c.hidden = !ok;
   return ok;
 };
+/* A fit frame as the export makes it: the background (blurred copy or colour) with the whole picture centred. */
+function trCompose(i, src, W, H) {
+  TR.comp = TR.comp || [document.createElement("canvas"), document.createElement("canvas")];
+  const cv = TR.comp[i];
+  if (cv.width !== W) cv.width = W;
+  if (cv.height !== H) cv.height = H;
+  const g = cv.getContext("2d");
+  if (Ed.exp.bg === "color") { g.fillStyle = Ed.exp.bg_color || "#000000"; g.fillRect(0, 0, W, H); }
+  else drawCover(g, src, W, H, `blur(${Math.max(2, W / 60)}px) brightness(.94) saturate(1.1)`);
+  const vw = src.videoWidth, vh = src.videoHeight, k = Math.min(W / vw, H / vh);
+  g.drawImage(src, (W - vw * k) / 2, (H - vh * k) / 2, vw * k, vh * k);
+  return cv;
+}
 /* Where clip time t sits in a transition (for a paused playhead): which video is which and the other video's time. */
 function trWindowAt(t) {
   for (const it of trLive()) {

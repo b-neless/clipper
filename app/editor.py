@@ -45,7 +45,11 @@ COLOR_PRESETS = {
     "bw": "hue=s=0,eq=contrast=1.1", "vintage": "curves=preset=vintage", "punchy": "eq=contrast=1.2:saturation=1.2:brightness=0.02",
     "faded": "eq=contrast=0.85:saturation=0.8:brightness=0.04",
 }
-ASPECTS = {"vertical": (9, 16), "square": (1, 1), "portrait": (4, 5)}
+# Frame shapes (width, height). The first three keys are from older projects.
+ASPECTS = {"vertical": (9, 16), "square": (1, 1), "portrait": (4, 5),
+           "16:9": (16, 9), "4:3": (4, 3), "2.35:1": (2.35, 1), "2:1": (2, 1), "1.85:1": (1.85, 1), "9:16": (9, 16),
+           "3:4": (3, 4), "5.8in": (1125, 2436), "1:1": (1, 1), "4:5": (4, 5), "5:4": (5, 4), "3:2": (3, 2), "2:3": (2, 3), "21:9": (21, 9),
+           "32:9": (32, 9), "2.39:1": (2.39, 1), "2.40:1": (2.4, 1)}
 
 
 def _segments(project, dur):
@@ -67,31 +71,68 @@ def _segments(project, dur):
     return [x[0] for x in items], [x[1] for x in items]
 
 
+def frame_shape(ex):
+    """(width, height) of the frame's shape, or None to keep the clip's own shape."""
+    aspect = ex.get("aspect", "original")
+    if aspect == "custom":
+        try:
+            cw, ch = float(ex.get("custom_w") or 0), float(ex.get("custom_h") or 0)
+        except (TypeError, ValueError):
+            return None
+        return (cw, ch) if cw >= 16 and ch >= 16 else None
+    return ASPECTS.get(aspect)
+
+
 def _geometry(info, ex):
-    """Crop and scale filters for the export's shape and resolution, and the size they produce."""
+    """Filters that give the export its frame (crop to fill it, or fit the picture over a background) and size.
+
+    Returns (filters, w, h). Filters may contain '@', which callers replace with a unique label prefix."""
     w, h = int(info.get("width") or 1920), int(info.get("height") or 1080)
     res = str(ex.get("resolution", "source"))
     target_h = int(res) if res.isdigit() else None
     out = []
-    aspect = ex.get("aspect", "original")
-    if aspect in ASPECTS:
-        rw, rh = ASPECTS[aspect]
-        if w * rh > h * rw:  # source is wider: crop the sides
+    shape = frame_shape(ex)
+    if shape:
+        rw, rh = shape
+        if ex.get("fit") == "fit":  # the whole picture, with a background around it
+            if w * rh > h * rw:  # the frame is taller than the picture
+                cw, ch = w // 2 * 2, round(w * rh / rw / 2) * 2
+            else:
+                cw, ch = round(h * rw / rh / 2) * 2, h // 2 * 2
+        elif w * rh > h * rw:  # fill: the picture is wider, crop its sides
             cw, ch = int(h * rw / rh) // 2 * 2, h // 2 * 2
         else:
             cw, ch = w // 2 * 2, int(w * rh / rw) // 2 * 2
-        cx = min(max(float(ex.get("crop_x", 0.5)), 0), 1)
-        cy = min(max(float(ex.get("crop_y", 0.5)), 0), 1)
-        out.append(f"crop={cw}:{ch}:{int((w - cw) * cx)}:{int((h - ch) * cy)}")
-        w, h = cw, ch
-        if target_h:  # "1080" means the short side for vertical/portrait/square
-            short = min(target_h, min(w, h))
-            if w <= h:
-                nw, nh = short // 2 * 2, int(short * h / w) // 2 * 2
+        if ex.get("aspect") == "custom":  # exact pixel size
+            nw, nh = int(rw) // 2 * 2, int(rh) // 2 * 2
+        elif target_h:  # "1080" means the short side for vertical/portrait/square
+            short = min(target_h, min(cw, ch)) // 2 * 2
+            if short == min(cw, ch):  # already that size: keep the frame's own pixels
+                nw, nh = cw, ch
+            elif cw <= ch:
+                nw, nh = short, round(short * ch / cw / 2) * 2
             else:
-                nh, nw = short // 2 * 2, int(short * w / h) // 2 * 2
-            out.append(f"scale={nw}:{nh}:flags=lanczos")
-            w, h = nw, nh
+                nh, nw = short, round(short * cw / ch / 2) * 2
+        else:
+            nw, nh = cw, ch
+        if ex.get("fit") == "fit":
+            color = str(ex.get("bg_color") or "#000000").lstrip("#")
+            color = color if len(color) == 6 else "000000"
+            fg = f"scale={nw}:{nh}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1"
+            if ex.get("bg", "blur") == "blur":
+                sw, sh = max(16, nw // 8 // 2 * 2), max(16, nh // 8 // 2 * 2)
+                out.append(f"split=2[@a][@b];[@a]scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
+                           f"gblur=sigma=5,eq=brightness=-0.06:saturation=1.1,scale={nw}:{nh},setsar=1[@bg];[@b]{fg}[@fg];"
+                           f"[@bg][@fg]overlay=(W-w)/2:(H-h)/2")
+            else:
+                out.append(f"{fg},pad={nw}:{nh}:(ow-iw)/2:(oh-ih)/2:color=0x{color}")
+        else:
+            cx = min(max(float(ex.get("crop_x", 0.5)), 0), 1)
+            cy = min(max(float(ex.get("crop_y", 0.5)), 0), 1)
+            out.append(f"crop={cw}:{ch}:{int((w - cw) * cx)}:{int((h - ch) * cy)}")
+            if (nw, nh) != (cw, ch):
+                out.append(f"scale={nw}:{nh}:flags=lanczos")
+        w, h = nw, nh
     elif target_h and target_h < h:
         nw = int(w * target_h / h) // 2 * 2
         out.append(f"scale={nw}:{target_h}:flags=lanczos")
@@ -171,11 +212,11 @@ def build(ff, src, info, project, workdir, encoder, assets):
     if fmt != "mp3" and plan:
         # Each part keeps only what the transitions around it don't cover; the transitions are clips rendered
         # beforehand (transitions.render_clip), already at the export's shape and size.
-        norm = f"fps={fps_out:g}" + "".join("," + f for f in geo) + ",setsar=1,format=yuv420p"
+        norm = f"fps={fps_out:g}" + "".join("," + f for f in geo) + ",setsar=1,format=yuv420p"  # '@' made unique below
         g.append(f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)))
         order = []
         for i, (a, b, sp) in enumerate(segs):
-            g.append(f"[vs{i}]trim=start={a + h_in[i] * sp:.4f}:end={b - h_out[i] * sp:.4f},setpts=(PTS-STARTPTS)/{sp:.4f},{norm}[v{i}]")
+            g.append(f"[vs{i}]trim=start={a + h_in[i] * sp:.4f}:end={b - h_out[i] * sp:.4f},setpts=(PTS-STARTPTS)/{sp:.4f},{norm.replace('@', f'g{i}')}[v{i}]")
             order.append(f"[v{i}]")
             if i in after:
                 idx, n_inputs = n_inputs, n_inputs + 1
@@ -259,7 +300,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
         b_, c_, s_ = float(color.get("brightness", 0)), float(color.get("contrast", 1)), float(color.get("saturation", 1))
         if abs(b_) > 0.001 or abs(c_ - 1) > 0.001 or abs(s_ - 1) > 0.001:
             post.append(f"eq=brightness={b_:.3f}:contrast={c_:.3f}:saturation={s_:.3f}")
-        g.append("[vcat]" + (",".join(post) if post else "null") + "[vb0]")
+        g.append("[vcat]" + (",".join(post).replace("@", "gp") if post else "null") + "[vb0]")
         base = "vb0"
 
         # image / GIF / meme overlays

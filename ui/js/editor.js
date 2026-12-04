@@ -10,9 +10,20 @@ const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 const LOOKS = { none: ["None", ""], vivid: ["Vivid", "saturate(1.35) contrast(1.08)"], cinematic: ["Cinematic", "contrast(1.12) saturate(.82) sepia(.08)"],
   warm: ["Warm", "sepia(.18) saturate(1.1)"], cool: ["Cool", "hue-rotate(-8deg) saturate(.95)"], bw: ["Black & white", "grayscale(1) contrast(1.1)"],
   vintage: ["Vintage", "sepia(.35) contrast(.92) saturate(.85)"], punchy: ["Punchy", "contrast(1.2) saturate(1.2) brightness(1.02)"], faded: ["Faded", "contrast(.85) saturate(.8) brightness(1.04)"] };
-const ASPECTS = { original: ["Original", null], vertical: ["9:16", [9, 16]], square: ["1:1", [1, 1]], portrait: ["4:5", [4, 5]] };
+/* Frame shapes. vertical / square / portrait are the keys older projects used. */
+const ASPECTS = { original: ["Original", null], custom: ["Custom", null], "16:9": ["16:9", [16, 9]], "4:3": ["4:3", [4, 3]], "2.35:1": ["2.35:1", [2.35, 1]],
+  "2:1": ["2:1", [2, 1]], "1.85:1": ["1.85:1", [1.85, 1]], "9:16": ["9:16", [9, 16]], "3:4": ["3:4", [3, 4]], "5.8in": ["5.8-inch", [1125, 2436]], "1:1": ["1:1", [1, 1]], "4:5": ["4:5", [4, 5]],
+  "5:4": ["5:4", [5, 4]], "3:2": ["3:2", [3, 2]], "2:3": ["2:3", [2, 3]], "21:9": ["21:9", [21, 9]], "32:9": ["32:9", [32, 9]], "2.39:1": ["2.39:1", [2.39, 1]],
+  "2.40:1": ["2.40:1", [2.4, 1]], vertical: ["9:16", [9, 16]], square: ["1:1", [1, 1]], portrait: ["4:5", [4, 5]] };
+const LEGACY_ASPECT = { vertical: "9:16", square: "1:1", portrait: "4:5" };
+function frameShape() {
+  const e = Ed.exp || {};
+  if (e.aspect === "custom") return e.custom_w >= 16 && e.custom_h >= 16 ? [+e.custom_w, +e.custom_h] : null;
+  return ASPECTS[e.aspect]?.[1] || null;
+}
+const fitMode = () => !!frameShape() && Ed.exp?.fit === "fit";
 const FONT_CSS = { bold: "Arial, sans-serif", impact: "Impact, 'Arial Black', sans-serif", clean: "'Segoe UI', sans-serif", serif: "Georgia, serif" };
-const defaultExport = () => ({ format: "mp4", codec: "h264", resolution: "source", quality: "high", fps: "source", aspect: "original", crop_x: 0.5, crop_y: 0.5,
+const defaultExport = () => ({ format: "mp4", codec: "h264", resolution: "source", quality: "high", fps: "source", aspect: "original", crop_x: 0.5, crop_y: 0.5, fit: "fill", bg: "blur", bg_color: "#000000", custom_w: 1080, custom_h: 1920,
   audio: "mix", target_mb: 0, fade_in: 0, fade_out: 0, color: { preset: "none", brightness: 0, contrast: 1, saturation: 1 } });
 const uid = () => Math.random().toString(36).slice(2, 8);
 
@@ -94,6 +105,7 @@ Ed.restore = (snap) => {
   const s = JSON.parse(snap);
   Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || [];
   Ed.exp = { ...defaultExport(), ...s.exp, color: { ...defaultExport().color, ...(s.exp?.color || {}) } };
+  if (LEGACY_ASPECT[Ed.exp.aspect]) Ed.exp.aspect = LEGACY_ASPECT[Ed.exp.aspect];
   (s.tracks || []).forEach((st) => { const t = Ed.tracks.find((x) => x.index === st.index); if (t) Object.assign(t, st); });
 };
 Ed.flushSave = () => { if (Ed.saveTimer) { clearTimeout(Ed.saveTimer); Ed.saveTimer = null; if (Ed.id) api("project_save", { id: Ed.id, data: { snap: Ed.snapshot(), D: Ed.D } }).catch(() => {}); } };
@@ -116,8 +128,8 @@ function changed() {
   if (!$("#insp").contains(document.activeElement) || document.activeElement.tagName === "BUTTON") renderInspector();
   updateTools();
 }
-function undo() { if (!Ed.hist.length) return; Ed.fut.push(Ed.snapshot()); Ed.restore(Ed.hist.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); toast("Undone", null, { kind: "info", ms: 1200 }); }
-function redo() { if (!Ed.fut.length) return; Ed.hist.push(Ed.snapshot()); Ed.restore(Ed.fut.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); toast("Redone", null, { kind: "info", ms: 1200 }); }
+function undo() { if (!Ed.hist.length) return; Ed.fut.push(Ed.snapshot()); Ed.restore(Ed.hist.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); fitVideo(); toast("Undone", null, { kind: "info", ms: 1200 }); }
+function redo() { if (!Ed.fut.length) return; Ed.hist.push(Ed.snapshot()); Ed.restore(Ed.fut.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); fitVideo(); toast("Redone", null, { kind: "info", ms: 1200 }); }
 
 /* The parts that play, in order. Neighbouring pieces at the same speed join up unless there's a transition between
    them; p is the last piece of each part (where the transition into the next part lives). */
@@ -209,6 +221,7 @@ function frame(gen) {
     const au = Ed.audios[i];
     if (Ed.playing && au && au.readyState > 1 && Math.abs(au.currentTime - t) > 0.15) au.currentTime = t;
   });
+  if (fitMode()) drawBg();
   const o = outTime(t), F = finalLength();
   const fi = Ed.exp.fade_in, fo = Ed.exp.fade_out;
   video.style.opacity = fi && o < fi ? Math.max(0.05, o / fi) : fo && o > F - fo ? Math.max(0.05, (F - o) / fo) : 1;
@@ -226,12 +239,47 @@ function drawPlayhead(t) {
 }
 
 /* ---------------------------------------------------------------- preview: size, crop, text, overlays, look */
+/* Fill: the video fills the box and a frame shows what's kept. Fit: the box is the frame's shape, with the whole
+   video centred in it over a background (blurred video or a colour), the same as the export. */
 function fitVideo() {
-  const wrap = $("#ed-screen");
+  const wrap = $("#ed-screen"), box = $("#ed-box");
   const vw = video.videoWidth || 16, vh = video.videoHeight || 9;
-  const s = Math.min((wrap.clientWidth - 2) / vw, (wrap.clientHeight - 2) / vh);
-  video.style.width = Math.floor(vw * s) + "px"; video.style.height = Math.floor(vh * s) + "px";
-  applyLook(); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime);
+  const W = wrap.clientWidth - 2, H = wrap.clientHeight - 2;
+  if (fitMode()) {
+    const [rw, rh] = frameShape(), s = Math.min(W / rw, H / rh);
+    const bw = Math.floor(rw * s), bh = Math.floor(rh * s), k = Math.min(bw / vw, bh / vh);
+    const dw = Math.floor(vw * k), dh = Math.floor(vh * k);
+    Object.assign(box.style, { width: bw + "px", height: bh + "px" });
+    Object.assign(video.style, { width: dw + "px", height: dh + "px", position: "absolute", left: Math.round((bw - dw) / 2) + "px", top: Math.round((bh - dh) / 2) + "px" });
+  } else {
+    const s = Math.min(W / vw, H / vh);
+    Object.assign(box.style, { width: "", height: "" });
+    Object.assign(video.style, { width: Math.floor(vw * s) + "px", height: Math.floor(vh * s) + "px", position: "", left: "", top: "" });
+  }
+  drawBg(); applyLook(); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime);
+  updateRatioButton();
+}
+function drawCover(g, src, W, H, filter) {
+  const vw = src.videoWidth || src.width, vh = src.videoHeight || src.height;
+  if (!vw || !vh) return;
+  const s = Math.max(W / vw, H / vh);
+  g.filter = filter || "none";
+  g.drawImage(src, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s);
+  g.filter = "none";
+}
+/* The fit background: a small blurred copy of the frame scaled up (like the export), or a colour. */
+function drawBg() {
+  let c = $("#ed-bg");
+  if (!fitMode()) { if (c) c.hidden = true; return; }
+  if (!c) { c = h("canvas", { id: "ed-bg", class: "bg-layer", "aria-hidden": "true" }); $("#ed-box").prepend(c); }
+  c.hidden = false;
+  const box = $("#ed-box"), W = Math.max(8, Math.round(box.clientWidth / 8)), H = Math.max(8, Math.round(box.clientHeight / 8));
+  if (c.width !== W) c.width = W;
+  if (c.height !== H) c.height = H;
+  const g = c.getContext("2d");
+  if (Ed.exp.bg === "color") { g.fillStyle = Ed.exp.bg_color || "#000000"; g.fillRect(0, 0, W, H); }
+  else if (video.readyState >= 2) drawCover(g, video, W, H, "blur(2px) brightness(.94) saturate(1.1)");
+  c.style.filter = video.style.filter;
 }
 addEventListener("resize", () => { if (Ed.active && Ed.a) { fitVideo(); clampPan(); applyPreviewZoom(); buildTimeline(); } });
 
@@ -302,8 +350,9 @@ $("#tl-scroll").addEventListener("wheel", (e) => {
 }, { passive: false });
 function frameRect() {
   const w = video.clientWidth, hh = video.clientHeight;
-  const ar = ASPECTS[Ed.exp?.aspect]?.[1];
+  const ar = frameShape();
   if (!ar) return { x: 0, y: 0, w, h: hh };
+  if (fitMode()) { const b = $("#ed-box"); return { x: 0, y: 0, w: b.clientWidth, h: b.clientHeight }; }
   if (w * ar[1] > hh * ar[0]) { const cw = hh * ar[0] / ar[1]; return { x: (w - cw) * Ed.exp.crop_x, y: 0, w: cw, h: hh }; }
   const ch = w * ar[1] / ar[0]; return { x: 0, y: (hh - ch) * Ed.exp.crop_y, w, h: ch };
 }
@@ -317,7 +366,7 @@ function applyLook() {
 }
 function renderCrop() {
   const box = $("#ed-crop");
-  box.hidden = !ASPECTS[Ed.exp?.aspect]?.[1];
+  box.hidden = !frameShape() || fitMode();
   if (box.hidden) return;
   const r = frameRect();
   const vertical = r.w === video.clientWidth;
@@ -727,8 +776,8 @@ function renderInspector(tab) {
     parts = [
       field("Format", seg(e, "format", [["mp4", "MP4"], ["webm", "WebM"], ["gif", "GIF"], ["mp3", "MP3"]].filter(([k]) => k === "mp4" || k === "gif" || f[k] !== false))),
       e.format === "mp4" ? field("Video codec", seg(e, "codec", [["h264", "H.264"], ["hevc", "HEVC"]])) : null,
-      e.format !== "mp3" ? field("Shape", seg(e, "aspect", Object.entries(ASPECTS).map(([k, [l]]) => [k, l]), () => { renderCrop(); renderTextLayer(video.currentTime); })) : null,
-      e.format !== "mp3" && e.aspect !== "original" ? h("div", { class: "hint" }, "Drag the box on the video to choose what stays in frame.") : null,
+      e.format !== "mp3" ? field("Frame", h("button", { class: "btn small ratio-btn", onclick: (ev) => openRatioMenu(ev.currentTarget) }, ratioIcon(frameShape()), ratioLabel(), fitMode() ? ", fit" : "")) : null,
+      e.format !== "mp3" && frameShape() && !fitMode() ? h("div", { class: "hint" }, "Drag the box on the video to choose what stays in frame.") : null,
       e.format !== "mp3" ? field("Resolution", seg(e, "resolution", [["source", "Same"], ["1440", "1440p"], ["1080", "1080p"], ["720", "720p"], ["480", "480p"]])) : null,
       ["mp4", "webm"].includes(e.format) ? field("Quality", seg(e, "quality", [["low", "Low"], ["medium", "Med"], ["high", "High"], ["max", "Max"]])) : null,
       ["mp4", "webm"].includes(e.format) ? field("Fit under a size", seg(e, "target_mb", [[0, "Off"], [S.state.settings.discord_limit_mb, `${S.state.settings.discord_limit_mb} MB`], [25, "25 MB"], [50, "50 MB"]])) : null,
