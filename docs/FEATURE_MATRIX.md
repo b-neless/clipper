@@ -65,7 +65,7 @@ How each feature was checked:
 | Mirror / upside down per part (preview, transitions, export) | Auto (export frame matches the mirrored source; transition preview checked by eye) |
 | Image/GIF/sticker overlays (drag to place, size, timing) | Auto (frame checked) |
 | Sound effects (12 built-in, import your own) | Auto |
-| Looks (8 presets + brightness/contrast/saturation), fades | Auto (frame checked) |
+| Looks (28) with strength, 10 colour sliders; one 3D LUT for preview (WebGL) and export (lut3d); fades | Auto: tests/colour_test.py (export vs preview with a look is as close as plain video is), backend_test (legacy preset projects export) |
 | Frame shape menu: Original, Custom W×H, 19 ratios incl. 5.8-inch; fill (draggable crop) or fit over blur/colour; recent shapes | Auto (2.35:1 1280×544, fit 9:16 1080×1920, 1:1 colour 1280×1280, custom 1080×1350, fit + transition 720×1280) + Seen (browser test: crop box, fit box, blurred background, undo) |
 | Export MP4 H.264/HEVC, WebM, GIF, MP3; resolution, quality, FPS | Auto (H.264, WebM, GIF, MP3). HEVC: only where an HEVC encoder exists |
 | Mix tracks or keep separate | Auto |

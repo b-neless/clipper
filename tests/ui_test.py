@@ -133,7 +133,7 @@ try:
         shot(pg, "editor_media")
         pg.click("#insp .asset >> nth=0"); time.sleep(0.5)
         pg.click(".tabs [data-tab=look]"); time.sleep(0.3)
-        pg.click("#insp .seg button:has-text('Cinematic')"); time.sleep(0.3)
+        pg.click('#insp .ta-pick[data-look="cinematic"]'); time.sleep(0.6)
         shot(pg, "editor_look")
         pg.click(".cut-chip >> nth=0"); time.sleep(1.5)
         pg.click('.tr-tile[data-tr="whip"] >> nth=0'); time.sleep(0.6)

@@ -923,6 +923,15 @@ class Api:
             Api._animations = animations.catalogue()
         return Api._animations
 
+    def colour_catalogue(self):
+        from . import colour
+        return colour.catalogue()
+
+    def colour_lut(self, colour=None):
+        """The 3D lookup table for colour settings, as the editor's preview uses it (the export uses the same table)."""
+        from . import colour as c
+        return c.for_editor(colour or {})
+
     def text_animations(self):
         """Text In / Out / Loop animations (app/textanim.py); the editor runs the same formulas."""
         from . import textanim

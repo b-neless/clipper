@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import animations, ffmpeg_tools, textrender, transitions  # animations registers its formulas
+from . import animations, colour, ffmpeg_tools, textrender, transitions  # animations registers its formulas
 from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
@@ -40,12 +40,6 @@ FONTS = {
     "impact": ["C:/Windows/Fonts/impact.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
     "clean": ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
     "serif": ["C:/Windows/Fonts/georgiab.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"],
-}
-COLOR_PRESETS = {
-    "none": "", "vivid": "eq=saturation=1.35:contrast=1.08", "cinematic": "eq=contrast=1.12:saturation=0.82:gamma=0.97,colorbalance=rs=0.04:bs=-0.04:rh=-0.03:bh=0.04",
-    "warm": "colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.05:bm=-0.05", "cool": "colorbalance=rs=-0.07:bs=0.08:rm=-0.04:bm=0.05",
-    "bw": "hue=s=0,eq=contrast=1.1", "vintage": "curves=preset=vintage", "punchy": "eq=contrast=1.2:saturation=1.2:brightness=0.02",
-    "faded": "eq=contrast=0.85:saturation=0.8:brightness=0.04",
 }
 # Frame shapes (width, height). The first three keys are from older projects.
 ASPECTS = {"vertical": (9, 16), "square": (1, 1), "portrait": (4, 5),
@@ -415,12 +409,9 @@ def build(ff, src, info, project, workdir, encoder, assets):
         if fps.isdigit() and not normed:
             post.append(f"fps={fps}")
         color = ex.get("color") or {}
-        preset = COLOR_PRESETS.get(color.get("preset", "none"), "")
-        if preset:
-            post.append(preset)
-        b_, c_, s_ = float(color.get("brightness", 0)), float(color.get("contrast", 1)), float(color.get("saturation", 1))
-        if abs(b_) > 0.001 or abs(c_ - 1) > 0.001 or abs(s_ - 1) > 0.001:
-            post.append(f"eq=brightness={b_:.3f}:contrast={c_:.3f}:saturation={s_:.3f}")
+        if not colour.is_identity(color):  # the same table the editor shows the video through
+            (workdir / "look.cube").write_text(colour.cube_text(colour.build(color)))
+            post.append("format=rgb24,lut3d=file=look.cube:interp=trilinear")
         g.append("[vcat]" + (",".join(post).replace("@", "gp") if post else "null") + "[vb0]")
         base = "vb0"
 

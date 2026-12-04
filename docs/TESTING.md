@@ -52,3 +52,6 @@ Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/
 ## Part animations
 `python tests/anim_test.py` picks an In animation from the Edit panel, checks the preview draws it, exports, and compares the exported frame with the paused preview at the same frame. `tests/transitions_test.py` also compares every animation's WebGL shader with the numpy renderer.
 
+## Colour
+`python tests/colour_test.py` picks a look and moves sliders in the Look panel, exports with and without it, and checks the export matches the preview with the look as closely as it does without one.
+

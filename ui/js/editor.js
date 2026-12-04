@@ -24,7 +24,7 @@ function frameShape() {
 const fitMode = () => !!frameShape() && Ed.exp?.fit === "fit";
 const FONT_CSS = { bold: "Arial, sans-serif", impact: "Impact, 'Arial Black', sans-serif", clean: "'Segoe UI', sans-serif", serif: "Georgia, serif" };
 const defaultExport = () => ({ format: "mp4", codec: "h264", resolution: "source", quality: "high", fps: "source", aspect: "original", crop_x: 0.5, crop_y: 0.5, fit: "fill", bg: "blur", bg_color: "#000000", custom_w: 1080, custom_h: 1920,
-  audio: "mix", target_mb: 0, fade_in: 0, fade_out: 0, color: { preset: "none", brightness: 0, contrast: 1, saturation: 1 } });
+  audio: "mix", target_mb: 0, fade_in: 0, fade_out: 0, color: colFromAny({}) });
 const uid = () => Math.random().toString(36).slice(2, 8);
 
 PAGES.editor = { render() {} };
@@ -37,7 +37,7 @@ async function openEditor(id) {
   Ed.id = id;
   Ed.a = null; Ed.pieces = []; Ed.D = 0; Ed.wantPlay = false;
   Ed.pz = 1; Ed.px = 0; Ed.py = 0; applyPreviewZoom();
-  TR.reset(); AN.reset(); TR.load().then(() => Promise.all([AN.load(), TA.load()])).then(() => { if (Ed.active && Ed.tab === "part") renderInspector(); });
+  TR.reset(); AN.reset(); TR.load().then(() => Promise.all([AN.load(), TA.load(), COL.load()])).then(() => { if (Ed.active && Ed.tab === "part") renderInspector(); });
   setLoading(true, id);
   put($("#tl-canvas"), h("div", { class: "loading", style: { height: "180px" } }));
   put($("#tl-heads"));
@@ -104,7 +104,7 @@ Ed.snapshot = () => JSON.stringify({ pieces: Ed.pieces, inT: Ed.inT, outT: Ed.ou
 Ed.restore = (snap) => {
   const s = JSON.parse(snap);
   Ed.pieces = s.pieces.map((p) => ({ speed: 1, ...p })); Ed.inT = s.inT; Ed.outT = s.outT; Ed.texts = s.texts || []; Ed.overlays = s.overlays || []; Ed.sfx = s.sfx || []; Ed.marks = s.marks || [];
-  Ed.exp = { ...defaultExport(), ...s.exp, color: { ...defaultExport().color, ...(s.exp?.color || {}) } };
+  Ed.exp = { ...defaultExport(), ...s.exp, color: colFromAny(s.exp?.color) };
   if (LEGACY_ASPECT[Ed.exp.aspect]) Ed.exp.aspect = LEGACY_ASPECT[Ed.exp.aspect];
   (s.tracks || []).forEach((st) => { const t = Ed.tracks.find((x) => x.index === st.index); if (t) Object.assign(t, st); });
 };
@@ -238,6 +238,7 @@ function drawPlayhead(t) {
   renderTextLayer(t); renderOverlayLayer(t);
   if (!Ed.playing) TR.still(t);
   AN.update(t);
+  COL.draw();
   if (Ed.playing) { const sc = $("#tl-scroll"), x = xOf(t); if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
 }
 
@@ -360,13 +361,9 @@ function frameRect() {
   if (w * ar[1] > hh * ar[0]) { const cw = hh * ar[0] / ar[1]; return { x: (w - cw) * Ed.exp.crop_x, y: 0, w: cw, h: hh }; }
   const ch = w * ar[1] / ar[0]; return { x: 0, y: (hh - ch) * Ed.exp.crop_y, w, h: ch };
 }
-function applyLook() {
-  const c = Ed.exp?.color || {};
-  const f = [LOOKS[c.preset]?.[1] || ""];
-  if (c.brightness) f.push(`brightness(${1 + c.brightness})`);
-  if (c.contrast && c.contrast !== 1) f.push(`contrast(${c.contrast})`);
-  if (c.saturation && c.saturation !== 1) f.push(`saturate(${c.saturation})`);
-  video.style.filter = f.join(" ").trim();
+function applyLook() {  // colour is drawn through the export's lookup table (colour.js), not CSS filters
+  video.style.filter = "";
+  if (Ed.exp) COL.refresh();
 }
 function renderCrop() {
   const box = $("#ed-crop");
@@ -860,13 +857,7 @@ function renderInspector(tab) {
         h("button", { class: "btn danger", onclick: () => { Ed.sel = { type: "text", id: sel.id }; deleteSel(); renderInspector(); } }, "Delete text"));
     }
   } else if (Ed.tab === "look") {
-    const c = e.color;
-    parts = [field("Look", h("div", { class: "seg", style: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)" } }, Object.entries(LOOKS).map(([k, [l]]) => h("button", { class: c.preset === k ? "on" : "", onclick: () => { edit(() => (c.preset = k)); renderInspector(); } }, l)))),
-      slider(c, "brightness", -0.3, 0.3, 0.01, "Brightness", (v) => (v > 0 ? "+" : "") + Math.round(v * 100)),
-      slider(c, "contrast", 0.6, 1.6, 0.01, "Contrast", (v) => Math.round(v * 100) + "%"),
-      slider(c, "saturation", 0, 2, 0.01, "Saturation", (v) => Math.round(v * 100) + "%"),
-      h("button", { class: "btn ghost", onclick: () => { edit(() => (e.color = defaultExport().color)); renderInspector(); } }, "Reset look"),
-      h("div", { class: "hint" }, "The preview is a close match; the export uses FFmpeg's colour filters.")];
+    parts = renderColourPanel(field);
   } else if (Ed.tab === "trans") {
     parts = renderTransitionsPanel(field, seg);
   } else if (Ed.tab === "info") {
