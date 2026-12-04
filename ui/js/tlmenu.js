@@ -7,7 +7,7 @@ const ITEM_KEYS = { text: "texts", img: "overlays", sfx: "sfx", fx: "effects" };
 const ATTR_KEYS = {
   text: ["size", "font", "color", "background", "bubble", "tracking", "lh", "style", "anim", "x", "y", "pos", "scale", "rot", "opacity"],
   img: ["x", "y", "w", "scale", "rot", "opacity", "anim"],
-  fx: ["effect", "params"],
+  fx: ["effect", "params", "pk"],
   sfx: ["volume"],
   piece: ["speed", "flip", "anim"],
   cut: ["tr"],

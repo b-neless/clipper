@@ -231,5 +231,25 @@ assert "00:00:00,500 --> 00:00:01,500" in srt_text and "First line" in srt_text,
 assert "00:00:04,000 --> 00:00:06,000" in srt_text and "Second line" in srt_text, srt_text
 assert vtt.read_text().startswith("WEBVTT")
 
+# --- effect parameter keyframes: a vignette whose strength rises over its stretch darkens the corner more by the end
+(Path(tmp) / "kf").mkdir(exist_ok=True)
+kf_proj = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 4.0, "speed": 1}],
+           "effects": [{"id": "e1", "effect": "fx_vignette", "start": 0.5, "end": 3.5, "params": {"amount": 0.05, "size": 0.5},
+                        "pk": [{"t": 0.5, "params": {"amount": 0.02}}, {"t": 3.5, "params": {"amount": 1.0}}]}],
+           "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+           "export": {"format": "mp4", "resolution": "480", "quality": "medium", "audio": "mix", "title": "KF effect", "folder": str(Path(tmp) / "kf")}}
+kj = api("export", project=kf_proj)
+wait(lambda: app.exporter.jobs[kj["id"]]["state"] not in ("queued", "running"), 180)
+kjob = app.exporter.jobs[kj["id"]]
+print("keyframed effect export:", kjob["state"], kjob["error"])
+assert kjob["state"] == "done", kjob["error"]
+import subprocess as _sp2
+def corner_lum(pth, t):
+    o = _sp2.run([app.ff.path, "-v", "error", "-ss", str(t), "-i", pth, "-frames:v", "1", "-vf", "crop=48:48:0:0,scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True).stdout
+    return o[0] if o else None
+early, late = corner_lum(kjob["path"], 0.8), corner_lum(kjob["path"], 3.2)
+print("vignette corner brightness early vs late (should drop):", early, late)
+assert early is not None and late is not None and early - late > 25, (early, late)
+
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

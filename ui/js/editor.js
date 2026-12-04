@@ -488,7 +488,7 @@ function renderTL() {
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null,
-    (item.keys || []).map((k) => h("i", { class: "kf", style: { left: xOf(k.t) - xOf(item.start) + "px" } })));
+    [...(item.keys || []), ...(type === "fx" ? (item.pk || []) : [])].map((k) => h("i", { class: "kf", style: { left: xOf(k.t) - xOf(item.start) + "px" } })));
   put($("#tl-fx"), (Ed.effects || []).map((x) => block("fx", x, FX.byId[x.effect]?.name || "Effect", "fx")));
   put($("#tl-text"), Ed.texts.map((x) => block("text", x, x.text || "Text", "text")));
   put($("#tl-img"), Ed.overlays.map((o) => block("img", o, assetName(o.asset), "img")));
