@@ -1569,11 +1569,44 @@ float smoothc(float e0, float e1, float x) { return 0.5 - 0.5 * cos(3.14159265 *
 """
 
 
+def _shared_locals(body):
+    """GLSL for a formula with every sub-expression used more than once computed once into a local variable.
+    Formulas reuse the same Python node in many places (a particle's offset, a tile index...); written out in full each
+    time the shader would be hundreds of kilobytes. Returns (local declarations, the body expression)."""
+    counts, order, seen = {}, [], set()
+
+    def walk(n):
+        for k in n.kids():
+            counts[id(k)] = counts.get(id(k), 0) + 1
+            if id(k) not in seen:
+                seen.add(id(k))
+                walk(k)
+                order.append(k)  # children before parents
+    walk(body)
+    lines, patched = [], []
+    try:
+        for n in order:
+            if counts[id(n)] < 2 or isinstance(n, (Const, Var, Param)):
+                continue
+            code = n.gl()
+            if len(code) < 24:
+                continue
+            name = f"s{len(lines)}"
+            lines.append(f"  {'vec3' if n.colour else 'float'} {name} = {code};")
+            n.gl = (lambda nm: (lambda: nm))(name)
+            patched.append(n)
+        return "\n".join(lines), body.gl()
+    finally:
+        for n in patched:
+            del n.gl
+
+
 def glsl(tid):
     item = BY_ID[tid]
     uniforms = [f"uniform {'vec3' if prm['kind'] == 'color' else 'float'} p_{prm['id']};" for prm in item["params"]]
+    decls, expr = _shared_locals(_body(tid))
     return (GLSL_HEAD + "\n".join(uniforms) +
-            f"\nvoid main() {{\n  vec2 uv = vuv;\n  vec3 c = {_body(tid).gl()};\n  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n}}\n")
+            f"\nvoid main() {{\n  vec2 uv = vuv;\n{decls}\n  vec3 c = {expr};\n  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n}}\n")
 
 
 def catalogue():

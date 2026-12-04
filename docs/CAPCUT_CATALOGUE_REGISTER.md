@@ -376,3 +376,41 @@ Cyber City, Linear Scan, Cyber…d Scan, Tech Interface, Instant Relay, Connecti
 Analog Chat, Screen Transfer, Pink Push, Phone Call, Candy…oader, Scan & Pulse, Footage, Loading Pulse, Classic Player, System Load, Unlock Skill, Story…e Game, Desktop Cam, Game C…roller.
 Screen families: app and device mock-ups (assets); camera and analysis HUDs; scanning lines; hologram looks; resolution steps; phone cards.
 Waver's effects for the Screen families (added 2026-12-04): Camera viewfinder, Tracking boxes, Phone screens, Scan line, Hologram, Resolution steps.
+
+## Video effects › Sparkle, Celebrate, Decor (watched by hovering; Pro marked *)
+Sparkle tiles are particle overlays: falling or drifting snow, sequins, glitter stars that twinkle, pastel bokeh dots, gold flakes, fireflies, sparkle bursts, haze and dust.
+Sparkle names: Glowing Heart*, Star Bling*, Atom Free Flow*, Crystal Scatter, Sequin Snow, Twinkles*, Star Sprinkle*, Rainbow Halo*, Heart Zoom, Pastel Stars, Glitter Gift*, Star Museum, Glitter Rays*, Sparkle Zoom,
+Silver Speckles, Snow & Frost*, Party …ration*, Gold Star Glow*, Firefly Avenue, Glow Ring, Star Lift, Spark Burst, Love Firework, Sparkles, Heavy Grain, Warm Sparkle, Flower Disco*, Floating Dust*, Frozen Frame, Firefly Spark,
+Celestial Ash*, Speckle Haze, Glittery Cross, Asterisk Flash, Crimso…parkle, Green Soda, Gold Star Rain*, Radial Sparkle*, Star Cruise, Spark Vortex.
+Celebrate names: Festive Poof, Tree Border*, New Y…parks*, Poppin…alloon, Color Shots, New Y…anner, Flying Balloon, Gold Flake Fall*, Pink Slick Aura, Irregul… Shards, Holiday Frame*, Flying Sleigh, Balloon Fall,
+Beam …ength, Chocolate Love*, Stocking Frame*, Silver Coins*, Spark Fountain, Floating Dots, Confe…aunch*. (Confetti, balloons, fireworks, coins and flakes falling or bursting; seasonal frames are image assets.)
+Decor names and what the watched ones do: Indigo Bubble (blue bubbles float up round the person), Heart Block (the picture inside a heart shape on black), Spider…b Glow, Fire Wing Glow, Questioning, Hearts Poof, Black Heart,
+Kawaii Chicks, Taped Frame (the picture as a taped photo print), Pearly Shells, Fairy Lights, Garden Theme, Heart Spread, Blue S… Burst, Butterfly Orbit, Ghost Icons, Shaking Heart, Petals Descend, Metal Ribbons, Tiny B…dage 4.
+Families: particles (snow, glitter, flakes, dust, confetti, petals, hearts, bubbles, bokeh, fireflies) falling, rising, drifting or bursting; shape frames (heart, circle, star); photo-print frames; drawn stickers (assets).
+
+## Video effects › Graffiti, Pet, Body effects (names; Pro marked *)
+Graffiti: Toxic Lightning*, Neon Ribbon*, Scribble Over*, Chalk Graffiti, Doodle Glow, Ball Kick*, Paint Tile Move*, Chalkb…d Beat, Green …m Leak, Yarn Swirl 2, We Are Open*, Doodle Pulse*, Hallo… Hues*, Brush Streaks,
+Rando…oodle, Muted Brush*, Dial Overlay*, Neon Lightning*, Floral Error, Neon Mess. (Hand-drawn doodles, scribbles and neon strokes drawn round the person: assets plus a person outline.)
+Pet: Birthd…Doodle*, Cute Twins*, Big Eye Mosaic*, Pet Clones, Thermal Vision* (finds the pet; Thermal Vision maps brightness onto a heat-camera palette).
+Body effects (sub-categories Trending, Pro, Hits, Clone, Glowing lines, Stroke, Hallucination, Superpowers, Role, Mood, Portrait, Mask, Selfie, Dark, Funny faces). Trending: Glow Spread, Glowin…oubles,
+Neon …hones, Stellar Burst, Lightning Eyes, Parts …embled, Fragme… Clone, Dancer 2, Lonely Static, Snow Flurry, Lightn… Bound, Apparate 2, Vortex Dissolve, Snow Particles, Battle BG, In My Heart, Gothic, Outline Scan,
+Confetti Pop, Cyber Pumpkin. All of these find the person (or face) in each frame and draw outlines, glows, clones or replaced backgrounds round them. Waver has no person segmentation yet, so none of these can be matched;
+it would need a bundled segmentation model (see KNOWN_ISSUES).
+
+## Video effects › more categories at the top of the list
+The Video effects list also has Trending, New Year, Classic, Magic cutout, NEW, Hits, B.Duck (licensed), Intro & Outro, Wild Pics, Party, 3D and a second Motion.
+Classic (names; Pro marked *): Super-…e Spot*, Vertical Open*, Colorize B&W, Diamond Zoom, Blur, Camer…cus 2*, Dynamic Blur, Halo Blur, White Flash, Fade In, Square Blur*, 360 Shimmer, Blink, Portrait Open, Zoom Lens,
+Strong Sharpen*, Colors Off, White Out, Vignette, Fade Out, Blur*, Blurred Love*, Landsc… Close, Hazy, Blurry Focus, Motion Blur, Mini Zoom, To Color, Vertical Blur, The End, Low Exposure, Cinema, Vertical Close,
+Horizo… Close, Nine Screens, Mirror, Four Screens, Six Screens*, Three Screens, Dual Screens.
+Classic families: fades to and from black or white, blinks and flashes; black bars opening or closing (and cinema bars); colour draining or returning; blurs (soft, directional, zoom, spin, focus spot, halo glow);
+zooms; screens (copies in a grid); mirror; vignette.
+Intro & Outro (names; Pro marked *; watched ones described): Catch Visual*, Tunnel Out (the picture darkens and closes into a dark round tunnel), Spell Book, Fade Out, Oblique Blur, My First Day*, Grid Steps*,
+Center Tile (thin 3x3 grid lines over the picture), Flash Slam*, Low Exposure, Futuristic Portal*, Fabric Tunnel, Paper Curtain, Water Closing, Drapes Part (slanted curtain edges part from the middle),
+Carto…ragon*, Glowing Border*, Eroded Hole* (the picture shows through a ragged hole growing on white), Hot Radiant, Framed Burn (the edges burn inwards in an irregular dark frame).
+Intro & Outro families: irises opening or closing (round or ragged, with burnt or glowing edges); curtains parting; fades and flashes; grids; tunnels.
+Party (names; Pro marked *; watched ones described): Quarter Hues*, LED Borders*, Chaotic Heat*, Pulse 2*, Purple Disco*, Neon Box Beat (pink and blue neon rectangles framing the picture, flashing white on the beat),
+Disco Shines (red and yellow beams of light sweep across), Disco Sweep*, Disco Lighting*, Bluish Dark, Silk Rave (flowing pink and green silky light over the picture), Neon B… Pulse, Sepia Disco, BW Punch*,
+Staccato Thrust (quick stuttering zoom punches), Bass Reactor, Over Bleach*, Negative Beat (zoom punches with negative flashes), Soul Reaping, Pink Whips.
+3D (names; Pro marked *): Inversi…ectacle*, Chroma…rprise*, Destru…d Cube*, 3D Surround*, Slant Rebound, Panel Train*, Cube 3D*, Neon …scape*, Random Zoom, Cross Split, Robot Farmer*, Frost UFO*, Erode Blur*,
+Photo …be Pop*, Crystal Slide, Photo …e Spin*, Lupine Aurora*, Humming Bird*, Chrom…horse*, Tile Vortex.
+Waver's effects for the Sparkle, Celebrate, Decor, Classic, Intro & Outro, Party and Pet families (added 2026-12-04): Snow and glitter, Confetti, Hearts and bubbles, Bokeh lights, Shape frame, Photo print, Fade and flash, Bars open and close, Colour on and off, Motion blur, Blur focus, Iris open and close, Curtains, Disco lights, Neon boxes, Colour silk, and a heat-camera palette in Colour map.

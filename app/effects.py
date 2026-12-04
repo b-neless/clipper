@@ -641,7 +641,7 @@ def _halftone(_t):
 
 @effect("colourmap", "Colour map", "Colour", "Maps the picture's light and shade onto two or three colours, smooth or in hard steps.",
         ["duotone", "gradient map", "two tone", "posterise", "thermal", "pop", "negative"],
-        [EN("mode", "Colours", [("two", "Two"), ("three", "Three")]), T.COL("dark", "Shadows", "#0e0e0e", simple=True),
+        [EN("mode", "Colours", [("two", "Two"), ("three", "Three"), ("heat", "Heat camera")]), T.COL("dark", "Shadows", "#0e0e0e", simple=True),
          T.COL("mid", "Middle (three colours)", "#00b7ff"), T.COL("light", "Highlights", "#b8ff3c", simple=True),
          R("levels", "Steps (0 = smooth)", 0, 8, 2, step=1), R("cycle", "Colour cycling", 0, 2, 0, step=0.05), R("amount", "Strength", 0, 1, 1)])
 def _colourmap(_t):
@@ -653,7 +653,13 @@ def _colourmap(_t):
     dark, mid, light = Solid(T.pcol("dark")), Solid(T.pcol("mid")), Solid(T.pcol("light"))
     two = CMix(dark, light, L)
     three = Cond(lt(L, 0.5), CMix(dark, mid, clamp(L * 2.0, 0.0, 1.0)), CMix(mid, light, clamp(L * 2.0 - 1.0, 0.0, 1.0)))
-    return CMix(A(), T.Switch("mode", [two, three]), p("amount"))
+    stops = ["#05001a", "#2a1aa8", "#b0179e", "#ff2f2f", "#ff9a1a", "#ffee55", "#ffffff"]
+    heat = Solid(T.hex_rgb(stops[-1]))
+    for i in range(len(stops) - 2, -1, -1):  # piecewise-linear through the stops
+        a_, b_ = Solid(T.hex_rgb(stops[i])), Solid(T.hex_rgb(stops[i + 1]))
+        f = clamp(L * (len(stops) - 1) - i, 0.0, 1.0)
+        heat = Cond(lt(L * (len(stops) - 1), i + 1.0), CMix(a_, b_, f), heat)
+    return CMix(A(), T.Switch("mode", [two, three, heat]), p("amount"))
 
 
 @effect("sketch", "Pencil sketch", "Comic", "Turns the picture into pencil lines on paper, with or without shading and a little colour.",
@@ -1005,6 +1011,375 @@ def _resolve(_t):
     sz = p("coarse") * pw(0.5, st)
     blocky = A(clamp((floor(u * aspect / sz) + 0.5) * sz / aspect, 0.0, 1.0), clamp((floor(v / sz) + 0.5) * sz, 0.0, 1.0))
     return Cond(lt(st, n - 0.5), blocky, A())
+
+
+
+# ------------------------------------------------------------------------------------------------ particle family
+# From CapCut's Sparkle, Celebrate and Decor categories: snow, glitter, flakes, dust, confetti, petals, hearts,
+# bubbles, bokeh and fireflies that fall, rise, drift or burst from the middle; plus shape frames and photo prints.
+MOTIONS = [("fall", "Falling"), ("rise", "Rising"), ("drift", "Drifting"), ("burst", "Bursting out")]
+PALETTES = [("white", "White"), ("gold", "Gold"), ("pastel", "Pastel"), ("rainbow", "Rainbow"), ("custom", "One colour")]
+GOLD = ["#ffd36b", "#f6c344", "#fff0b0", "#e0a92c"]
+
+
+def heart_sd(x, y, s):
+    """Signed distance to a heart of size s centred at the origin (y up)."""
+    s = fmax(s, 0.0005)
+    x, y = fabs(x / s), y / s + 0.55
+    d_top = hypot(x - 0.25, y - 0.75) - 0.35355
+    k = fmax(x + y, 0.0) * 0.5
+    d_low = sqrt(fmin(sq(x) + sq(y - 1.0), sq(x - k) + sq(y - k))) * Cond(gt(x - y, 0.0), 1.0, -1.0)
+    return Cond(gt(y + x, 1.0), d_top, d_low) * s
+
+
+def pcolour(h):
+    return T.Switch("palette", [Solid(WHITE), palette(floor(h * 4.0), GOLD), palette(floor(h * 6.0), PASTEL), hue(h), Solid(T.pcol("color"))])
+
+
+def particle_layers(shape, depths=(0.55, 0.78, 1.0)):
+    """Up to three depth layers of particles. Each layer is a grid of cells moving with the chosen motion; a cell may hold
+    one particle at a random spot that sways a little. shape(dx, dy, size, h, t) gives the particle's (alpha, brightness)."""
+    out = A()
+    for li, dep in enumerate(depths):
+        n = p("count") / dep
+        t = secs() * p("speed") * (0.35 + 0.65 * dep)
+        X, Y = u * aspect, v
+        x, y = X - aspect * 0.5, Y - 0.5
+        mv = p("motion")
+        # straight motions: shift the grid; bursting: cells in angle and radius, moving outwards
+        gx = Cond(lt(mv, 2.5), X * n + Cond(gt(mv, 1.5), -t * n * 0.25, 0.0), (atan2(y, x) + PI) / (2.0 * PI) * floor(n * 2.5))
+        gy = Cond(lt(mv, 0.5), Y * n - t * n * 0.22, Cond(lt(mv, 1.5), Y * n + t * n * 0.22, Cond(lt(mv, 2.5), Y * n - t * n * 0.05, hypot(x, y) * n - t * n * 0.3)))
+        ci, cj = floor(gx), floor(gy)
+        sd_ = p("seed") + li * 17.0
+        h1, h2, h3, h4 = hash2(ci + sd_, cj), hash2(cj + 3.0, ci + sd_), hash2(ci * 7.0 + 1.0, cj + sd_), hash2(cj * 5.0 + sd_, ci + 9.0)
+        jx = 0.25 + 0.5 * h1 + 0.18 * sin(t * 1.7 + h2 * 6.283)
+        jy = 0.25 + 0.5 * h2
+        cw = Cond(lt(mv, 2.5), 1.0 / n, 2.0 * PI * hypot(x, y) / floor(n * 2.5))  # cell width in frame heights
+        dx = (fract(gx) - jx) * cw
+        dy = (fract(gy) - jy) / n
+        size = fmin(p("size") * (0.55 + 0.45 * h4) * (0.6 + 0.4 * dep), 0.22 / n)
+        a, br = shape(dx, dy, size, h3, t)
+        keep = lt(h3, p("amount")) * Cond(gt(mv, 2.5), smooth(0.02, 0.12, hypot(x, y)), 1.0)
+        col = CScale(pcolour(fract(h4 * 7.13 + h1)), br * (0.7 + 0.3 * dep))
+        out = CMix(out, col, clamp(a * keep, 0.0, 1.0))
+    return out
+
+
+def part_params(count, size, motion=0):
+    return [R("count", "Density", 3, 40, count, step=1), R("amount", "How many", 0.05, 1, 0.5), R("size", "Size", 0.002, 0.06, size, step=0.001),
+            R("speed", "Speed", 0, 3, 1, step=0.05), EN("motion", "Movement", MOTIONS, default=motion)]
+
+
+@effect("snowfall", "Snow and glitter", "Particles", "Snow, glitter stars, gold flakes or dust falling, rising, drifting or bursting out.",
+        ["snow", "glitter", "sparkle", "flakes", "dust", "stars", "winter", "particles"],
+        [EN("kind", "Particles", [("snow", "Snow"), ("glitter", "Glitter stars"), ("flakes", "Turning flakes"), ("dust", "Fine dust")]),
+         *part_params(12, 0.012), EN("palette", "Colours", PALETTES), T.COL("color", "Colour", "#bfe6ff"), R("twinkle", "Twinkle", 0, 1, 0.5), T.SEED])
+def _snowfall(_t):
+    """Soft dots, four-pointed stars, turning squares or tiny specks, twinkling by a per-particle sine."""
+    def shape(dx, dy, s, h, t):
+        r_ = hypot(dx, dy)
+        tw = 1.0 - p("twinkle") * 0.6 * (0.5 + 0.5 * sin(t * 6.0 + h * 40.0))
+        snow = 1.0 - smooth(s * 0.3, s, r_)
+        star = exp(-fabs(dx) / (s * 0.12)) * exp(-fabs(dy) / (s * 0.9)) + exp(-fabs(dy) / (s * 0.12)) * exp(-fabs(dx) / (s * 0.9)) + (1.0 - smooth(0.0, s * 0.35, r_))
+        an = t * 2.0 + h * 20.0
+        rx, ry = dx * cos(an) + dy * sin(an), -dx * sin(an) + dy * cos(an)
+        flake = lt(fabs(rx), s * 0.8) * lt(fabs(ry), s * 0.8 * fabs(cos(t * 3.0 + h * 9.0)) + s * 0.08)
+        dust = (1.0 - smooth(s * 0.1, s * 0.35, r_)) * 0.8
+        a = T.Switch("kind", [snow, clamp(star, 0.0, 1.0), flake, dust])
+        return a * tw, T.Switch("kind", [1.0, 1.15, 0.85 + 0.3 * fabs(cos(t * 3.0 + h * 9.0)), 1.0])
+    return particle_layers(shape)
+
+
+@effect("confetti", "Confetti", "Particles", "Paper confetti or flower petals tumbling down or popping out from the middle.",
+        ["confetti", "party", "celebrate", "petals", "flowers", "birthday", "pop"],
+        [EN("kind", "Pieces", [("paper", "Paper squares"), ("strips", "Paper strips"), ("petals", "Petals")]), *part_params(7, 0.024),
+         EN("palette", "Colours", PALETTES, default=3), T.COL("color", "Colour", "#ff7eb6"), T.SEED])
+def _confetti(_t):
+    """Each piece spins in the picture plane and flips (its width scales with a cosine), shaded as it turns."""
+    def shape(dx, dy, s, h, t):
+        an = t * (2.0 + 3.0 * h) + h * 30.0
+        rx, ry = dx * cos(an) + dy * sin(an), -dx * sin(an) + dy * cos(an)
+        fl = fabs(cos(t * (3.0 + 4.0 * h) + h * 11.0))
+        w = T.Switch("kind", [s * 0.7, s * 1.3, s * 0.9])
+        hgt = T.Switch("kind", [s * 0.7, s * 0.25, s * 0.45])
+        sq_ = lt(fabs(rx), w * fl + s * 0.05) * lt(fabs(ry), hgt)
+        pet = 1.0 - smooth(0.85, 1.0, hypot(rx / fmax(w * (0.5 + 0.5 * fl), 0.0004), ry / hgt))
+        a = Cond(gt(p("kind"), 1.5), pet, sq_)
+        return a, 0.6 + 0.4 * fl
+    return particle_layers(shape)
+
+
+@effect("floaters", "Hearts and bubbles", "Particles", "Hearts or soap bubbles floating up, down or across, or bursting out.",
+        ["hearts", "bubbles", "love", "valentine", "float", "soap"],
+        [EN("kind", "Shapes", [("hearts", "Hearts"), ("bubbles", "Bubbles"), ("outline", "Heart outlines")]), *part_params(6, 0.022, motion=1),
+         EN("palette", "Colours", PALETTES, default=4), T.COL("color", "Colour", "#ff4d7d", simple=True), T.SEED])
+def _floaters(_t):
+    """A heart from its signed distance (filled or as a ring), or a bubble: a thin rim with a highlight."""
+    def shape(dx, dy, s, h, t):
+        wob = 1.0 + 0.08 * sin(t * 4.0 + h * 20.0)
+        hd = heart_sd(dx, -dy, s * 1.6 * wob)
+        heart = clamp(0.5 - hd / 0.0012, 0.0, 1.0)
+        ring = clamp(1.0 - fabs(hd) / (s * 0.18), 0.0, 1.0)
+        r_ = hypot(dx, dy)
+        bub = clamp(1.0 - fabs(r_ - s * 1.4) / (s * 0.16), 0.0, 1.0) * 0.8 + (1.0 - smooth(0.0, s * 0.3, hypot(dx + s * 0.55, dy + s * 0.55))) * 0.9 \
+            + (1.0 - smooth(s * 0.5, s * 1.4, r_)) * 0.12
+        return T.Switch("kind", [heart, clamp(bub, 0.0, 1.0), ring]), 1.0
+    return particle_layers(shape)
+
+
+@effect("bokeh", "Bokeh lights", "Particles", "Soft out-of-focus discs of light, or fireflies, drifting over the picture.",
+        ["bokeh", "lights", "fireflies", "glow", "dreamy", "christmas", "blur"],
+        [EN("kind", "Lights", [("discs", "Soft discs"), ("fireflies", "Fireflies")]), R("count", "Density", 2, 20, 5, step=1), R("amount", "How many", 0.05, 1, 0.45),
+         R("size", "Size", 0.005, 0.12, 0.05, step=0.001), R("speed", "Speed", 0, 2, 0.3, step=0.05), EN("motion", "Movement", MOTIONS, default=2),
+         EN("palette", "Colours", PALETTES, default=1), T.COL("color", "Colour", "#ffd9a0"), T.SEED])
+def _bokeh(_t):
+    """Discs with a soft edge and a slightly brighter rim at low opacity, or small glowing points that pulse."""
+    def shape(dx, dy, s, h, t):
+        r_ = hypot(dx, dy)
+        disc = (1.0 - smooth(s * 0.8, s, r_)) * (0.35 + 0.25 * smooth(s * 0.4, s * 0.95, r_))
+        fly = (1.0 - smooth(0.0, s * 0.5, r_)) * (0.5 + 0.5 * sin(t * 5.0 + h * 30.0))
+        return T.Switch("kind", [disc, fly]), T.Switch("kind", [1.2, 1.3])
+    return particle_layers(shape)
+
+
+@effect("shapeframe", "Shape frame", "Decor", "The picture inside a heart, circle, star or other shape, which can beat like a heart.",
+        ["heart", "shape", "frame", "circle", "star", "mask", "love", "vignette"],
+        [EN("shape", "Shape", [("heart", "Heart"), ("circle", "Circle"), ("star", "Star"), ("rounded", "Rounded square"), ("diamond", "Diamond")]),
+         R("size", "Size", 0.2, 1.2, 0.7), R("beat", "Beat", 0, 0.3, 0.06, step=0.005), R("bpm", "Beats per minute", 30, 200, 90, step=1),
+         R("border", "Border", 0, 0.04, 0.008, step=0.001), T.COL("color", "Border colour", "#ffffff"),
+         EN("outside", "Outside the shape", [("colour", "A colour"), ("dim", "The picture, darkened"), ("blur", "The picture, blurred")]), BG])
+def _shapeframe(_t):
+    """Signed distance to the chosen shape, scaled by a heartbeat (two quick pulses per beat); border ring and outside fill."""
+    ph = fract(secs() * p("bpm") / 60.0)
+    pulse = 1.0 + p("beat") * (exp(-ph * 14.0) + 0.6 * exp(-fabs(ph - 0.22) * 18.0))
+    sz = p("size") * 0.5 * pulse
+    x, y = (u - 0.5) * aspect, v - 0.5
+    rr = hypot(x, y)
+    star_r = sz * (0.72 + 0.28 * cos(5.0 * (atan2(x, -y))))
+    d = T.Switch("shape", [heart_sd(x, -y + sz * 0.1, sz * 1.25), rr - sz, (rr - star_r) * 0.8,
+                           rbox(fabs(x), fabs(y), sz, sz, sz * 0.25), (fabs(x) + fabs(y)) * 0.7071 - sz * 0.75])
+    c = A()
+    outside = T.Switch("outside", [Solid(T.pcol("background")), CScale(c, 0.3),
+                                   CScale(CAvg([A(u + i * 0.012, v + j * 0.012 * aspect) for i in (-1.0, 0.0, 1.0) for j in (-1.0, 0.0, 1.0)]), 0.7)])
+    ring = CMix(outside, Solid(T.pcol("color")), edge(d - p("border")) * gt(p("border"), 0.0))
+    return CMix(ring, c, edge(d))
+
+
+@effect("photo", "Photo print", "Decor", "The picture as a photo print with a white border and tape, tilted on a backdrop.",
+        ["photo", "polaroid", "print", "tape", "scrapbook", "frame", "memory"],
+        [R("tilt", "Tilt", -20, 20, -4, step=0.5, unit="°"), R("size", "Size", 0.5, 1, 0.8), R("border", "Border", 0.005, 0.08, 0.025, step=0.001),
+         EN("tape", "Tape", [("corners", "On two corners"), ("top", "Across the top"), ("none", "None")]), R("sway", "Sway", 0, 1, 0.3),
+         T.COL("backdrop", "Backdrop", "#e9e2d4", simple=True), T.COL("paper", "Print colour", "#fbfaf6")])
+def _photo(_t):
+    """A turned rounded box with a shadow; inside its border the picture, scaled down; translucent tape rectangles on top."""
+    th = deg(p("tilt") + sin(secs() * 1.3) * 2.0 * p("sway"))
+    x, y = (u - 0.5) * aspect, v - 0.5
+    lx, ly = x * cos(th) + y * sin(th), -x * sin(th) + y * cos(th)
+    sc = p("size")
+    hw, hh = 0.5 * aspect * sc, 0.5 * sc
+    b = p("border")
+    d = rbox(fabs(lx), fabs(ly), hw, hh, 0.004)
+    di = rbox(fabs(lx), fabs(ly), hw - b, hh - b, 0.0)
+    pic = A(lx / (2.0 * (hw - b)) + 0.5, ly / (2.0 * (hh - b)) + 0.5)
+    face = Cond(lt(di, 0.0), pic, Solid(T.pcol("paper")))
+    back = CScale(Solid(T.pcol("backdrop")), 1.0 - 0.5 * exp(-fmax(rbox(fabs(lx - 0.008), fabs(ly - 0.012), hw, hh, 0.004), 0.0) / 0.015))
+    img = CMix(back, face, edge(d))
+    # tape: rotated strips at two corners, or one across the top centre
+    t1x, t1y = lx + hw, ly + hh
+    tc = lt(fabs((t1x - t1y) * 0.7071), 0.03) * lt(fabs((t1x + t1y) * 0.7071), 0.09)
+    t2x, t2y = lx - hw, ly - hh
+    tc2 = lt(fabs((t2x - t2y) * 0.7071), 0.03) * lt(fabs((t2x + t2y) * 0.7071), 0.09)
+    top = lt(fabs(lx), 0.1) * lt(fabs(ly + hh), 0.028)
+    tape = T.Switch("tape", [clamp(tc + tc2, 0.0, 1.0), top, 0.0])
+    return CMix(img, Solid([0.96, 0.94, 0.85]), tape * 0.6)
+
+
+
+# ------------------------------------------------------------------------------------------------- classic family
+# From CapCut's Classic category: fades and flashes, bars opening and closing, colour draining or returning, and the
+# blurs. These run once across the effect's stretch (r goes 0 to 1 over it), so the block's length sets their timing.
+@effect("fade", "Fade and flash", "Classic", "Fades in from black, out to black or white, flashes white, or blinks, over the effect's length.",
+        ["fade", "fade in", "fade out", "white out", "flash", "blink", "black"],
+        [EN("mode", "Does", [("in", "Fade in from black"), ("out", "Fade out to black"), ("whitein", "Fade in from white"), ("whiteout", "Fade out to white"),
+                             ("flash", "Flash white in the middle"), ("blink", "Blink like an eye")]), EN("pace", "Pace", [("smooth", "Smooth"), ("linear", "Even")])])
+def _fade(_t):
+    """Brightness or a mix towards white follows r; the blink closes two dark lids from the top and bottom and opens them again."""
+    k = Cond(lt(p("pace"), 0.5), r * r * (3.0 - 2.0 * r), r)
+    c = A()
+    lid = 0.5 * sin(r * PI)  # how far each lid has come in
+    blink = Cond(lt(fmin(v, 1.0 - v), lid * 1.02), Solid([0.0, 0.0, 0.0]), CScale(c, 1.0 - 0.5 * sin(r * PI)))
+    return T.Switch("mode", [CScale(c, k), CScale(c, 1.0 - k), CMix(Solid(WHITE), c, k), CMix(c, Solid(WHITE), k),
+                             CMix(c, Solid(WHITE), pw(sin(r * PI), 3.0)), blink])
+
+
+@effect("bars", "Bars open and close", "Classic", "Black bars open to reveal the picture or close over it, top and bottom or from the sides, or stay as cinema bars.",
+        ["open", "close", "bars", "letterbox", "cinema", "curtain", "widescreen"],
+        [EN("mode", "Does", [("vopen", "Open (top and bottom)"), ("vclose", "Close (top and bottom)"), ("hopen", "Open (from the sides)"),
+                             ("hclose", "Close (from the sides)"), ("cinema", "Cinema bars")]), R("ratio", "Cinema shape", 1.85, 2.76, 2.39, step=0.01), BG])
+def _bars(_t):
+    """Half-gaps grow or shrink with an eased r; cinema bars keep the chosen wide shape, sliding in over the first fifth."""
+    k = r * r * (3.0 - 2.0 * r)
+    dy, dx = fabs(v - 0.5), fabs(u - 0.5)
+    cin = 0.5 * aspect / p("ratio") * (1.0 + (1.0 - clamp(r * 5.0, 0.0, 1.0)) * (2.0 * p("ratio") / aspect - 1.0))
+    show = T.Switch("mode", [lt(dy, 0.5 * k), lt(dy, 0.5 * (1.0 - k)), lt(dx, 0.5 * k), lt(dx, 0.5 * (1.0 - k)), lt(dy, fmin(cin, 0.5))])
+    return Cond(show, A(), Solid(T.pcol("background")))
+
+
+@effect("colourfade", "Colour on and off", "Classic", "The colour drains away to black-and-white, comes back, or the picture darkens, over the effect's length.",
+        ["colour", "black and white", "desaturate", "colours off", "to colour", "exposure", "dark"],
+        [EN("mode", "Does", [("off", "Colour drains away"), ("on", "Colour comes back"), ("dark", "Darkens"), ("bright", "Brightens")]), R("amount", "Strength", 0, 1, 1)])
+def _colourfade(_t):
+    """A mix between the picture and its grey (or a darker or brighter copy) that follows an eased r."""
+    k = r * r * (3.0 - 2.0 * r) * p("amount")
+    c = A()
+    return T.Switch("mode", [CMix(c, mono(c), k), CMix(mono(c), c, k + 1.0 - p("amount")), CScale(c, 1.0 - 0.7 * k), Light(CScale(c, 1.0 + 0.4 * k), WHITE, 0.15 * k)])
+
+
+@effect("motionblur", "Motion blur", "Classic", "Directional, zoom or spin blur, steady or pulsing on a beat.",
+        ["motion blur", "zoom blur", "radial blur", "spin", "speed", "dynamic blur"],
+        [EN("mode", "Blur", [("line", "Along a direction"), ("zoom", "Zooming"), ("spin", "Spinning")]), R("amount", "Strength", 0, 1, 0.5),
+         R("angle", "Direction", 0, 180, 0, step=1, unit="°"), R("bpm", "Pulse (0 = steady)", 0, 240, 0, step=1), *T.POINT("focus", "Centre", simple=False)])
+def _motionblur(_t):
+    """Eleven samples spread along a line, along the ray from the centre, or along an arc about it."""
+    pul = Cond(gt(p("bpm"), 0.0), exp(-fract(secs() * p("bpm") / 60.0) * 4.0), 1.0)
+    k = p("amount") * pul
+    fx, fy = T.focus()
+    th = deg(p("angle"))
+    x, y = (u - fx) * aspect, v - fy
+    taps = []
+    for i in range(11):
+        f = (i - 5.0) / 5.0
+        lu, lv = u + cos(th) * f * 0.03 * k / aspect, v + sin(th) * f * 0.03 * k
+        z = 1.0 + f * 0.06 * k
+        zu, zv = fx + (u - fx) * z, fy + (v - fy) * z
+        a = f * 0.08 * k
+        su, sv = fx + (x * cos(a) - y * sin(a)) / aspect, fy + x * sin(a) + y * cos(a)
+        taps.append(T.Switch("mode", [A(lu, lv), A(zu, zv), A(su, sv)]))
+    return CAvg(taps)
+
+
+@effect("focus", "Blur focus", "Classic", "Everything is blurred except a sharp spot or band, with an optional soft glow.",
+        ["focus", "spot", "tilt shift", "blur", "halo", "dreamy", "miniature"],
+        [EN("shape", "Sharp part", [("spot", "A round spot"), ("band", "A level band")]), R("size", "Sharp size", 0.05, 0.8, 0.3), R("amount", "Blur", 0, 1, 0.6),
+         R("glow", "Glow", 0, 1, 0), *T.POINT("focus", "Where", simple=True)])
+def _focus(_t):
+    """A 9-tap blur mixed in by distance from the spot or band; the glow screens a brighter blurred copy over everything."""
+    fx, fy = T.focus()
+    k = p("amount") * 0.02
+    blur = CAvg([A(u + i * k / aspect, v + j * k) for i in (-1.0, 0.0, 1.0) for j in (-1.0, 0.0, 1.0)])
+    d = T.Switch("shape", [hypot((u - fx) * aspect, v - fy), fabs(v - fy)])
+    w = smooth(p("size") * 0.5, p("size") * 0.5 + 0.18, d)
+    out = CMix(A(), blur, w)
+    return Screen(out, WHITE, Luma(blur) * p("glow") * 0.45)
+
+
+
+@effect("iris", "Iris open and close", "Classic", "A round or ragged hole opens on the picture or closes over it, with a plain, burnt or glowing edge.",
+        ["iris", "hole", "tunnel", "burn", "portal", "intro", "outro", "circle"],
+        [EN("mode", "Does", [("open", "Opens"), ("close", "Closes")]), EN("edge", "Edge", [("round", "Round"), ("ragged", "Ragged")]),
+         EN("rim", "Rim", [("plain", "Plain"), ("burn", "Burning"), ("glow", "Glowing")]), R("soft", "Softness", 0.002, 0.2, 0.02, step=0.001),
+         *T.POINT("focus", "Centre", simple=False), BG, T.COL("color", "Rim colour", "#ff7a1a"), T.SEED])
+def _iris(_t):
+    """Distance from the centre (made ragged with value noise on the angle and position) against a radius that follows an eased r."""
+    fx, fy = T.focus()
+    x, y = (u - fx) * aspect, v - fy
+    d = hypot(x, y)
+    rag = (noise2(x * 6.0 + p("seed"), y * 6.0) - 0.5) * 0.35 + (noise1(atan2(y, x) * 3.0 + p("seed")) - 0.5) * 0.25
+    d = d + Cond(gt(p("edge"), 0.5), rag * fmin(d * 2.0 + 0.1, 1.0), 0.0)
+    k = r * r * (3.0 - 2.0 * r)
+    far_ = hypot(fmax(fx, 1.0 - fx) * aspect, fmax(fy, 1.0 - fy)) + 0.35
+    rad = far_ * T.Switch("mode", [k, 1.0 - k])
+    inside = clamp((rad - d) / p("soft"), 0.0, 1.0)
+    out = CMix(Solid(T.pcol("background")), A(), inside)
+    rim = exp(-fabs(d - rad) / 0.02) * gt(rad, 0.001)
+    burn = CMix(CScale(out, 1.0 - 0.8 * exp(-fmax(d - rad, 0.0) / 0.06) * (1.0 - inside)), Solid(T.pcol("color")), rim * 0.9)
+    glow = Screen(out, T.pcol("color"), clamp(rim * 1.2, 0.0, 1.0))
+    return T.Switch("rim", [out, burn, glow])
+
+
+@effect("curtain", "Curtains", "Classic", "Fabric curtains part to open on the picture or draw closed over it.",
+        ["curtain", "drapes", "stage", "theatre", "open", "close", "intro", "outro"],
+        [EN("mode", "Does", [("open", "Open"), ("close", "Close")]), R("slant", "Slant", -0.3, 0.3, 0.12, step=0.01), R("folds", "Folds", 0, 30, 14, step=1),
+         T.COL("color", "Fabric", "#a3122c", simple=True)])
+def _curtain(_t):
+    """Each half covers from its side to an edge that moves with eased r; folds are a sine shading across the fabric."""
+    k = r * r * (3.0 - 2.0 * r)
+    k = T.Switch("mode", [k, 1.0 - k])
+    gap = 0.5 * k * (1.0 + p("slant") * (v - 0.5) * 2.0)  # half-width of the opening in the middle
+    dl = fabs(u - 0.5)
+    cover = gt(dl - gap, 0.0)
+    fold = 0.65 + 0.35 * sin((dl - gap) * p("folds") * PI * 2.0)
+    fab = CScale(Solid(T.pcol("color")), fold * (0.75 + 0.25 * (1.0 - v)) * (0.7 + 0.3 * smooth(0.0, 0.03, dl - gap)))
+    shadow = CScale(A(), 1.0 - 0.5 * exp(-fmax(gap - dl, 0.0) / 0.03) * lt(gap, 0.5))
+    return Cond(cover, fab, shadow)
+
+
+
+# -------------------------------------------------------------------------------------------------- party family
+# From CapCut's Party category: disco beams, neon boxes on the beat, flowing coloured light.
+@effect("disco", "Disco lights", "Party", "Coloured beams sweep down from above and spots of light chase round, brighter on the beat.",
+        ["disco", "club", "party", "beams", "lights", "spotlight", "rave"],
+        [R("beams", "Beams", 1, 8, 4, step=1), R("spots", "Spots", 0, 1, 0.5), R("bpm", "Beats per minute", 60, 200, 124, step=1),
+         R("amount", "Brightness", 0, 1, 0.6), R("dim", "Darken the picture", 0, 1, 0.35), EN("palette", "Colours", PALETTES, default=3), T.COL("color", "Colour", "#ff3dbb")])
+def _disco(_t):
+    """Each beam is a cone from a point above the frame, swinging on its own sine; spots move on Lissajous paths; all pulse on the beat."""
+    beat = exp(-fract(secs() * p("bpm") / 60.0) * 3.0)
+    X, Y = u * aspect, v
+    c = CScale(A(), 1.0 - p("dim") * 0.7)
+    out = c
+    for i in range(8):
+        on = gt(p("beams"), i + 0.5)
+        ox = (i + 0.5) / 8.0 * aspect
+        ang = sin(secs() * (0.6 + 0.13 * i) + i * 1.7) * 0.6
+        dx, dy = X - ox, Y + 0.15
+        a = atan2(dx, dy) - ang
+        cone = exp(-sq(a / 0.07)) * on
+        col = CScale(pcolour(i / 8.0 + 0.05), 1.0)
+        out = CMix(out, CScale(col, 1.0), clamp(cone * p("amount") * (0.45 + 0.55 * beat), 0.0, 1.0) * 0.7)
+    for j in range(5):
+        sx = aspect * (0.5 + 0.42 * sin(secs() * (0.7 + 0.21 * j) + j * 2.1))
+        sy = 0.5 + 0.4 * sin(secs() * (0.9 + 0.17 * j) + j * 1.3)
+        sp = exp(-sq(hypot(X - sx, Y - sy) / 0.09)) * p("spots") * (0.5 + 0.5 * beat)
+        out = CMix(out, pcolour(j / 5.0 + 0.3), clamp(sp * p("amount"), 0.0, 1.0) * 0.6)
+    return out
+
+
+@effect("neonbox", "Neon boxes", "Party", "Neon rectangles frame the picture and push outwards on every beat, with a white flash.",
+        ["neon", "boxes", "frame", "beat", "rectangles", "club", "pulse"],
+        [R("count", "Boxes", 1, 6, 3, step=1), R("bpm", "Beats per minute", 60, 200, 120, step=1), T.COL("color", "Colour", "#ff3dbb", simple=True),
+         T.COL("color2", "Second colour", "#3dc8ff", simple=True), R("flash", "Flash on the beat", 0, 1, 0.3), R("width", "Line width", 0.002, 0.02, 0.006, step=0.001)])
+def _neonbox(_t):
+    """Concentric rectangles (in frame-height units) whose size grows through each beat; glowing lines alternate colours."""
+    ph = fract(secs() * p("bpm") / 60.0)
+    x, y = fabs(u - 0.5) * aspect, fabs(v - 0.5)
+    out = A()
+    for i in range(6):
+        on = gt(p("count"), i + 0.5)
+        sz = 0.12 + 0.14 * (i + ph)
+        d = fabs(rbox(x, y, sz * aspect * 0.55, sz * 0.55, 0.0))
+        glow = (exp(-d / p("width")) * 0.9 + exp(-d / (p("width") * 5.0)) * 0.35) * on * (1.0 - smooth(0.6, 1.0, (i + ph) / fmax(p("count"), 1.0)))
+        col = Cond(lt(mod(i, 2.0), 0.5), Solid(T.pcol("color")), Solid(T.pcol("color2")))
+        out = CMix(out, col, clamp(glow, 0.0, 1.0))
+    return Light(out, WHITE, p("flash") * exp(-ph * 9.0))
+
+
+@effect("silk", "Colour silk", "Party", "Flowing ribbons of coloured light drift over the picture like silk.",
+        ["silk", "colour", "light", "flow", "aurora", "dreamy", "rave", "leak"],
+        [R("amount", "Strength", 0, 1, 0.55), R("speed", "Flow speed", 0, 3, 0.8, step=0.05), R("scale", "Ribbon size", 0.3, 3, 1, step=0.05),
+         T.COL("color", "Colour", "#ff4fb8", simple=True), T.COL("color2", "Second colour", "#5dff9a", simple=True)])
+def _silk(_t):
+    """Value noise warped by more value noise gives flowing bands; two colours are screen-blended by them."""
+    t_ = secs() * p("speed") * 0.3
+    sc = 2.2 / p("scale")
+    x, y = u * aspect * sc, v * sc
+    wx = noise2(x * 0.8 + t_, y * 0.8) * 2.0
+    wy = noise2(x * 0.8, y * 0.8 - t_) * 2.0
+    n1 = noise2(x + wx + t_ * 0.7, y + wy)
+    n2 = noise2(x - wy + 5.3, y + wx - t_ * 0.6)
+    b1 = pw(clamp(1.0 - fabs(n1 - 0.5) * 4.0, 0.0, 1.0), 2.0)
+    b2 = pw(clamp(1.0 - fabs(n2 - 0.5) * 4.0, 0.0, 1.0), 2.0)
+    out = Screen(A(), T.pcol("color"), b1 * p("amount"))
+    return Screen(out, T.pcol("color2"), b2 * p("amount"))
 
 
 def catalogue():

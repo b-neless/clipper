@@ -57,3 +57,9 @@ Pausing the editor inside a Slide transition and comparing with the exported fra
 - Letter-by-letter animations draw each letter on its own, so a text's background box isn't shown during them, and kerning between letter pairs is lost while they run (the preview does the same).
 - A text animation's progress runs evenly in output time; if a text spans a part with a speed change, the export's pace inside that stretch follows the output, the preview's follows the clip.
 
+
+## Effects that need to find the person
+CapCut's Body effects (outlines, glows, clones and replaced backgrounds round a person), its pet effects, and the person-outline effects in Comics and Graffiti find the person in every frame. Waver has no person or face segmentation, so it has none of these. Doing them would mean bundling a segmentation model and running it per frame in both the preview and the export.
+
+## FFmpeg left running if Waver is killed
+If Waver is ended without closing normally (killed from Task Manager, a crash, or a test harness sending SIGTERM in preview mode), its recording FFmpeg keeps running until the next launch, which ends leftover FFmpeg processes (instances.py). Seen on 2026-12-04 in preview mode on Linux after a test stopped the app with SIGTERM. Tying FFmpeg to Waver with a Windows job object (kill on close) would end them straight away; not built yet.
