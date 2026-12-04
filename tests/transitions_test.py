@@ -97,11 +97,14 @@ chrome = os.environ.get("WAVER_CHROME", "/usr/bin/google-chrome")
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=chrome, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
     pg = b.new_page()
-    pg.set_content(PAGE)
-    res = pg.evaluate("([a, b, j]) => render(a, b, j)", [png(A8), png(B8), jobs])
+    res = []
+    for k in range(0, len(jobs), 250):  # in batches: thousands of frames in one call run the page out of memory
+        pg.set_content(PAGE)
+        part = pg.evaluate("([a, b, j]) => render(a, b, j)", [png(A8), png(B8), jobs[k:k + 250]])
+        if isinstance(part, dict):
+            sys.exit(f"shader error: {part['error']}")
+        res.extend(part)
     b.close()
-if isinstance(res, dict):
-    sys.exit(f"shader error: {res['error']}")
 
 rows, worst, failed = {}, {}, []
 for (tid, vi, pr, clean), data in zip(meta, res):
