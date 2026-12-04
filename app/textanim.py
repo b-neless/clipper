@@ -53,6 +53,11 @@ MOTIONS = [
     ("letterstretch", "Letters stretch", "letter", 0.7, "back", {"sx": (0, 1), "alpha": (0, 1)}),
     ("letterzoom", "Letters shrink in", "letter", 0.7, "out", {"scale": (2.6, 1), "alpha": (0, 1)}),
     ("lettertumble", "Letters tumble", "letter", 0.6, "out", {"rot": (-90, 0), "dy": (-0.6, 0), "alpha": (0, 1)}),
+    # a few more
+    ("bounce", "Bounce", "text", 0, "back", {"dy": (-1.2, 0), "scale": (0.7, 1), "alpha": (0, 1)}),
+    ("zoomrise", "Zoom rise", "text", 0, "out", {"scale": (0.4, 1), "dy": (0.6, 0), "alpha": (0, 1)}),
+    ("roll", "Roll", "text", 0, "out", {"rot": (-360, 0), "scale": (0.3, 1), "alpha": (0, 1)}),
+    ("letterwave", "Letters wave", "letter", 0.7, "out", {"dy": (0.9, 0), "rot": (18, 0), "alpha": (0, 1)}),
 ]
 
 # id, name, per, {prop: (base, amplitude, kind)}: kind "sin" = base + amp * sin(phase), "abs" = base + amp * |sin|,
