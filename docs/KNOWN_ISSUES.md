@@ -53,6 +53,11 @@ Pausing the editor inside a Slide transition and comparing with the exported fra
 - Every keyframe eases in and out the same way (smoothstep); there's no per-keyframe curve yet.
 - Timing follows the clip, so inside a part with a speed change the export's pace follows the output while the preview follows the clip, as with text animations.
 
+## Text style limits
+- A gradient fill replaces the background box behind a text in the preview (the export draws both).
+- In letter-by-letter animations the preview draws the glow and shadow round all the letters together, the export round each letter; where letters overlap the shading can differ slightly.
+- The glow measured slightly stronger in the preview than in the export in the test (both within the test's limits).
+
 ## Text animation limits
 - Letter-by-letter animations draw each letter on its own, so a text's background box isn't shown during them, and kerning between letter pairs is lost while they run (the preview does the same).
 - A text animation's progress runs evenly in output time; if a text spans a part with a speed change, the export's pace inside that stretch follows the output, the preview's follows the clip.

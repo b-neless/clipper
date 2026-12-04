@@ -188,6 +188,48 @@ try:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2.0", "-i", jk["path"], "-frames:v", "1", str(kf_exp)], check=True)
         a_, b_ = green_stats(Image.open(kf_prev)), green_stats(Image.open(kf_exp))
         check("keyframed text exports where the preview shows it", bool(a_ and b_ and abs(a_[0] - b_[0]) < 0.02 and abs(a_[1] - b_[1]) < 0.02), f"{a_} {b_}")
+        # text style: pick the Pop preset (pink outer outline) in the Style panel, then compare the outline with the export
+        pg.evaluate(f"""Object.assign({T}, {{ text: 'POP', color: '#ffffff', x: 0.5, y: 0.55, scale: 2.4, rot: 0, start: 1, end: 4 }}); delete {T}.keys;
+                       Ed.sel = {{type: 'text', id: '{tid}'}}; changed(); seek(2.0); renderInspector('text')""")
+        pg.wait_for_timeout(600)
+        pg.click('#insp .ts-pick[data-style="Pop"]'); pg.wait_for_timeout(400)
+        check("the Pop style preset sets a pink second outline", pg.evaluate(f"({T}.style || {{}}).o2") == "#ff2d95")
+        pg.evaluate("Ed.sel = null; renderTL(); seek(2.0)"); pg.wait_for_timeout(1200)
+        st_prev = SHOTS / "style_preview.png"; pg.locator("#ed-box").screenshot(path=str(st_prev))
+        pg.evaluate("startExport()")
+        pg.wait_for_function("Ed.job && Ed.job.state === 'running'", timeout=60000)
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        js_ = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+        st_exp = SHOTS / "style_export.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2.0", "-i", js_["path"], "-frames:v", "1", str(st_exp)], check=True)
+
+        def pink(path):
+            a = np.asarray(Image.open(path).convert("RGB").resize((640, 360))).astype(int)
+            m = (abs(a[..., 0] - 255) < 45) & (abs(a[..., 1] - 45) < 50) & (abs(a[..., 2] - 149) < 50)
+            ys, xs = np.nonzero(m)
+            return (len(xs) / m.size, xs.mean() / 640, ys.mean() / 360) if len(xs) > 30 else None
+        pp, pe = pink(st_prev), pink(st_exp)
+        check("the styled text's outer outline exports where and as thick as the preview shows it",
+              bool(pp and pe and abs(pp[1] - pe[1]) < 0.02 and abs(pp[2] - pe[2]) < 0.02 and 0.6 < pp[0] / pe[0] < 1.6), f"{pp} {pe}")
+        # and a gradient with a glow (the Fire preset): the export shows the same mix of its colours
+        pg.evaluate(f"Ed.sel = {{type: 'text', id: '{tid}'}}; renderInspector('text')"); pg.wait_for_timeout(300)
+        pg.click('#insp .ts-pick[data-style="Fire"]'); pg.wait_for_timeout(300)
+        pg.evaluate("Ed.sel = null; renderTL(); seek(2.0)"); pg.wait_for_timeout(1200)
+        fp, fe = SHOTS / "style_fire_preview.png", SHOTS / "style_fire_export.png"
+        pg.locator("#ed-box").screenshot(path=str(fp))
+        pg.evaluate("startExport()")
+        pg.wait_for_function("Ed.job && Ed.job.state === 'running'", timeout=60000)
+        pg.wait_for_function("Ed.job && ['done','error'].includes(Ed.job.state)", timeout=300000)
+        jf = json.loads(pg.evaluate("JSON.stringify({s: Ed.job.state, e: Ed.job.error, path: Ed.job.path})"))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "2.0", "-i", jf["path"], "-frames:v", "1", str(fe)], check=True)
+
+        def fire(path):
+            a = np.asarray(Image.open(path).convert("RGB").resize((640, 360))).astype(int)[150:250, 220:420]
+            top = (a[..., 0] > 200) & (a[..., 1] > 200) & (a[..., 2] < 170) & (a[..., 2] > 60)    # the pale yellow top of the letters
+            low = (a[..., 0] > 200) & (a[..., 1] > 40) & (a[..., 1] < 140) & (a[..., 2] < 80)      # the orange-red bottom and the glow
+            return top.mean(), low.mean()
+        fpv, fev = fire(fp), fire(fe)
+        check("a gradient and glow style exports with the preview's colours", all(e > 0.002 and 0.4 < p_ / e < 2.5 for p_, e in zip(fpv, fev)), f"{fpv} {fev}")
         pg.evaluate(f"Ed.texts = Ed.texts.filter(x => x.id !== '{tid}'); changed()")
 
         # timeline quick buttons: delete left / right, markers, mirror

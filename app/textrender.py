@@ -43,9 +43,94 @@ def _setup(t, w, h, font_file):
     lh = LINE_HEIGHT * size
     widths = [font.getlength(line) for line in lines]
     color = str(t.get("color", "#ffffff"))
+    st = style_of(t)
+    css_stroke = max(2.0, size * st["ow"]) if st["ow"] > 0 else 0.0  # the preview's -webkit-text-stroke width
+    stroke = max(1, round(css_stroke / 2)) if css_stroke else 0
+    extra = size * (st["ow2"] if st["o2"] else 0) + size * ((abs(st["sd"]) + st["sb"]) if st["shadow"] else 0) + size * (st["gs"] * 2 if st["glow"] else 0)
     return {"font": font, "size": size, "lines": lines, "asc": asc, "desc": desc, "lh": lh, "widths": widths,
-            "box_w": max(widths + [1.0]), "box_h": lh * len(lines), "stroke": max(1, round(max(2.0, size / 14) / 2)),
-            "background": bool(t.get("background")), "fill": color if len(color.lstrip("#")) == 6 else "#ffffff"}
+            "box_w": max(widths + [1.0]), "box_h": lh * len(lines), "stroke": stroke, "css_stroke": css_stroke, "style": st,
+            "extra": math.ceil(extra), "background": bool(t.get("background")), "fill": color if len(color.lstrip("#")) == 6 else "#ffffff"}
+
+
+# Text style (CapCut's "Text effects"): outline colour and width, a second outer outline, a drop shadow, a glow and a
+# two-colour gradient fill. The preview (ui/js/textstyle.js) draws the same with CSS. Widths are fractions of the font size.
+STYLE_DEFAULTS = {"outline": "#000000", "ow": 1 / 14, "o2": "", "ow2": 0.06, "shadow": "", "sd": 0.08, "sb": 0.12,
+                  "glow": "", "gs": 0.25, "fill2": ""}
+
+
+def style_of(t):
+    st = dict(STYLE_DEFAULTS)
+    for k, v in (t.get("style") or {}).items():
+        if k in st:
+            st[k] = v if isinstance(STYLE_DEFAULTS[k], str) else float(v)
+    for k in ("outline", "o2", "shadow", "glow", "fill2"):
+        if st[k] and len(str(st[k]).lstrip("#")) != 6:
+            st[k] = ""
+    return st
+
+
+def _rgba(hexc, a=255):
+    h = str(hexc).lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+
+
+def _glyphs(img, xy, text, L, letter_box=None):
+    """Draw text at xy (anchor: left of the baseline) with the style's outer outline, outline and fill (or gradient)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    st, font = L["style"], L["font"]
+    draw = ImageDraw.Draw(img)
+    if st["o2"]:  # a wider outline underneath: the glyph grown by the outline and the extra width
+        draw.text(xy, text, font=font, fill=_rgba(st["o2"]), anchor="ls", stroke_width=round(L["css_stroke"] / 2 + L["size"] * st["ow2"]),
+                  stroke_fill=_rgba(st["o2"]))
+    oc = _rgba(st["outline"], 217)
+    if not st["fill2"]:
+        draw.text(xy, text, font=font, fill=L["fill"], anchor="ls", stroke_width=L["stroke"], stroke_fill=oc if L["stroke"] else None)
+        return
+    # gradient: like CSS background-clip:text, the fill is see-through, so the outline shows across its whole width
+    # (half inside the letters) and the gradient fills what's left; top colour = the text colour, bottom = fill2
+    if L["stroke"]:
+        draw.text(xy, text, font=font, fill=oc, anchor="ls", stroke_width=L["stroke"], stroke_fill=oc)
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).text(xy, text, font=font, fill=255, anchor="ls")
+    k = L["stroke"]
+    if k:
+        mask = mask.filter(ImageFilter.MinFilter(2 * k + 1))
+    x0, base = xy
+    top, bot = (base - L["asc"], base + L["desc"]) if letter_box is None else letter_box
+    grad = Image.new("RGBA", img.size)
+    c1, c2 = _rgba(L["fill"]), _rgba(st["fill2"])
+    span = max(bot - top, 1.0)
+    col = Image.new("RGBA", (1, img.size[1]))
+    for yy in range(img.size[1]):
+        f = min(max((yy + 0.5 - top) / span, 0.0), 1.0)
+        col.putpixel((0, yy), tuple(round(c1[i] + (c2[i] - c1[i]) * f) for i in range(4)))
+    grad = col.resize(img.size, Image.NEAREST)
+    img.paste(grad, (0, 0), mask)
+
+
+def _effects(img, L):
+    """Glow (two passes) then a drop shadow, each made from the picture so far, like CSS filter: drop-shadow() in order."""
+    from PIL import Image, ImageFilter
+    st, size = L["style"], L["size"]
+
+    def drop(src, dx, dy, blur, colour):
+        a = src.getchannel("A")
+        if blur > 0.05:
+            a = a.filter(ImageFilter.GaussianBlur(blur / 2))  # CSS blur radius = 2 x standard deviation
+        layer = Image.new("RGBA", src.size, _rgba(colour, 0))
+        r, g, b, _ = _rgba(colour)
+        layer = Image.merge("RGBA", (Image.new("L", src.size, r), Image.new("L", src.size, g), Image.new("L", src.size, b), a))
+        shifted = Image.new("RGBA", src.size, (0, 0, 0, 0))
+        shifted.paste(layer, (round(dx), round(dy)))
+        out = shifted
+        out.alpha_composite(src)
+        return out
+    if st["glow"]:
+        for _ in range(2):
+            img = drop(img, 0, 0, st["gs"] * size, st["glow"])
+    if st["shadow"]:
+        img = drop(img, st["sd"] * size * 0.6, st["sd"] * size * 0.8, st["sb"] * size, st["shadow"])
+    return img
 
 
 def _draw_block(L, letters=None):
@@ -53,7 +138,7 @@ def _draw_block(L, letters=None):
     from PIL import Image, ImageDraw
     size, lh, asc, desc = L["size"], L["lh"], L["asc"], L["desc"]
     pad_x, pad_y, radius = 0.25 * size, 0.08 * size, 0.12 * size
-    margin = math.ceil(L["stroke"] + (pad_x if L["background"] else 0) + 0.3 * size)
+    margin = math.ceil(L["stroke"] + (pad_x if L["background"] else 0) + 0.3 * size) + L["extra"]
     W, H = math.ceil(L["box_w"] + 2 * margin), math.ceil(L["box_h"] + 2 * margin)
     W, H = W + W % 2, H + H % 2
     ox, oy = (W - L["box_w"]) / 2, (H - L["box_h"]) / 2
@@ -69,8 +154,8 @@ def _draw_block(L, letters=None):
             img = Image.alpha_composite(img, layer)
             draw = ImageDraw.Draw(img)
         if letters is None:
-            draw.text((x, base), line, font=L["font"], fill=L["fill"], anchor="ls", stroke_width=L["stroke"], stroke_fill=(0, 0, 0, 217))
-    return img, (ox, oy)
+            _glyphs(img, (x, base), line, L)
+    return _effects(img, L), (ox, oy)
 
 
 def render(t, w, h, font_file, out):
@@ -112,13 +197,12 @@ def _letter_image(L, ch):
     from PIL import Image, ImageDraw
     size, lh, asc, desc = L["size"], L["lh"], L["asc"], L["desc"]
     adv = L["font"].getlength(ch)
-    m = math.ceil(L["stroke"] + 0.4 * size)
+    m = math.ceil(L["stroke"] + 0.4 * size) + L["extra"]
     W, H = math.ceil(adv + 2 * m), math.ceil(lh + 2 * m)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ox, oy = (W - adv) / 2, (H - lh) / 2
-    ImageDraw.Draw(img).text((ox, oy + (lh - (asc + desc)) / 2 + asc), ch, font=L["font"], fill=L["fill"], anchor="ls",
-                             stroke_width=L["stroke"], stroke_fill=(0, 0, 0, 217))
-    return img
+    _glyphs(img, (ox, oy + (lh - (asc + desc)) / 2 + asc), ch, L, letter_box=(oy, oy + lh))
+    return _effects(img, L)
 
 
 def _place(canvas, img, centre_out, local, st, size, item_rot):

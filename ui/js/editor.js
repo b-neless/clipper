@@ -852,6 +852,7 @@ function renderInspector(tab) {
         field("Font", seg(sel, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]])),
         field("Colour", h("div", { class: "swatches" }, ["#ffffff", "#fbbf24", "#ff5a6e", "#67e8f9", "#34d399", "#c084fc"].map((c) => h("button", { class: sel.color === c ? "on" : "", style: { "--c": c }, "aria-label": c, onclick: () => { edit(() => (sel.color = c)); renderInspector(); } })))),
         field("Background box", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: sel.background, onchange: (ev) => edit(() => (sel.background = ev.target.checked)) }), h("span"))),
+        ...renderTextStylePanel(field, sel),
         h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(video.currentTime, sel.end - 0.2); }); renderInspector(); } }, `Start ${fmt(sel.start)}`),
           h("button", { class: "btn small", onclick: () => { edit(() => { sel.end = Math.max(video.currentTime, sel.start + 0.2); }); renderInspector(); } }, `End ${fmt(sel.end)}`)),
         h("div", { class: "hint" }, "On the video: drag to move, drag a corner to resize, drag the round handle to rotate, double-click to type. Click Start or End to set it to the playhead."),

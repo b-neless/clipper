@@ -66,18 +66,18 @@ function animateTexts(t) {
     const size = parseFloat(el.style.fontSize) || 16;
     const span = el.querySelector("span");
     if (a?.per === "letter") {
-      if (!span.dataset.split) { put(span, [...x.text].map((ch) => (ch === "\n" ? h("br") : h("i", { class: "ltr" }, ch)))); span.dataset.split = "1"; }
+      if (!span.dataset.split) { put(span, [...x.text].map((ch) => (ch === "\n" ? h("br") : h("i", { class: "ltr", "data-t": ch }, ch)))); span.dataset.split = "1"; el.classList.add("split"); }
       const letters = [...span.querySelectorAll(".ltr")];
       const n = [...x.text].filter((c) => c !== "\n").length;
       letters.forEach((lt, i) => {
         const s = taState(at.id, at.p, i, n, at.t, at.speed);
         Object.assign(lt.style, { transform: taTransform(s, ""), opacity: s.alpha, filter: s.blur > 0.001 ? `blur(${(s.blur * size).toFixed(2)}px)` : "" });
       });
-      Object.assign(el.style, { transform: base, opacity: 1, filter: "", clipPath: "" });
+      Object.assign(el.style, { transform: base, opacity: 1, filter: tsFilter(x, size), clipPath: "" });
     } else {
-      if (span.dataset.split) { span.textContent = x.text; delete span.dataset.split; }
+      if (span.dataset.split) { span.textContent = x.text; delete span.dataset.split; el.classList.remove("split"); }
       const s = at ? taState(at.id, at.p, 0, 1, at.t, at.speed) : TA_NEUTRAL;
-      Object.assign(el.style, { transform: taTransform(s, base), opacity: s.alpha, filter: s.blur > 0.001 ? `blur(${(s.blur * size).toFixed(2)}px)` : "",
+      Object.assign(el.style, { transform: taTransform(s, base), opacity: s.alpha, filter: [tsFilter(x, size), s.blur > 0.001 ? `blur(${(s.blur * size).toFixed(2)}px)` : ""].join(" ").trim(),
         clipPath: s.wipe < 0.999 ? `inset(0 ${((1 - s.wipe) * 100).toFixed(2)}% 0 0)` : "" });
     }
   }
