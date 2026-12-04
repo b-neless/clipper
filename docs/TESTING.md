@@ -5,6 +5,7 @@ All tests run in **preview mode**. On any OS other than Windows, Waver records F
 | Script | What it covers | Time |
 |---|---|---|
 | `python tests/backend_test.py` | Clips from two sources, screenshots, recording with a bookmark, crash recovery, folders, cleanup plan, trash/restore, storage, assets, editor assets, project save, exports (vertical MP4 with speed, GIF, MP3, WebM, square fit-under-size with separate tracks + SFX), quick trim, 3-clip montage. Prints probed results to compare with expectations. | ~2 min |
+| `python tests/transitions_test.py` | Renders every transition with the editor's WebGL shader (headless Chrome) and the export's numpy renderer on the same two pictures, at 15/35/50/65/85% progress, with default and changed settings, and compares the frames (PSNR ≥ 30 dB and ≤ 1% of pixels more than 10% off). Saves `tests/shots/transitions_compare.png`. | ~2 min |
 | `python tests/ui_test.py` | Starts the real app and drives Chrome with Playwright: onboarding, home, library (hover, selection, Esc, context menu), every page, palette, editor (split, cut, speed, text, media, look, mute drag, 9:16, export + ffprobe of the result), themes, a narrow window. Saves screenshots to `tests/shots/` and prints console errors. | ~4 min |
 | `python tests/updater_test.py` | Auto-update against fake zipballs: install, deleted files, path escape, syntax-check refusal, opt-out, git checkout skip, offline. | seconds |
 
@@ -29,7 +30,8 @@ Read the results without the Actions UI: `gh api repos/b-neless/clipper/commits/
 - Build 2.1.5: Recording Doctor says **"Recording ready"**. Screen 1 via GDI at 960×720, 29 FPS, encoder speed 1.00× (measured over the last few seconds), 0 dropped frames, x264 veryfast (no step-down needed), all three audio tracks present.
 
 ## Preview results (2026-12-03, Linux container)
-- backend_test: all exports finished. Vertical edit 404×720 at 7.17 s (expected 7.2). Montage 12.1 s.
+- transitions_test: 54 of 54 setting combinations match (worst 47.6 dB).
+- backend_test: all exports finished; the transitions edit exported at 4.5 s (expected 4.5). Vertical edit 404×720 at 7.17 s (expected 7.2). Montage 12.1 s.
 - ui_test: no console errors. Onboarding with the doctor, smart search, shortcuts sheet and editor export all ran. Export duration 12.04 s against the editor's 12.1 s.
 - updater_test: every case behaved as expected. A real download of release v2.1.1 was verified against its published SHA-256 in 2.3 s.
 

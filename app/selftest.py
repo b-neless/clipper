@@ -21,7 +21,7 @@ from .util import FROZEN, IS_WIN, RES_DIR, data_dir, run
 
 log = logging.getLogger("health")
 
-MODULES = [("webview", "App window"), ("psutil", "Performance numbers")]
+MODULES = [("webview", "App window"), ("psutil", "Performance numbers"), ("numpy", "Transitions in exports")]
 if IS_WIN:
     MODULES += [("pyaudiowpatch", "Microphone capture"), ("pystray", "Tray icon"), ("PIL", "Images and icons")]
 
@@ -29,6 +29,22 @@ if IS_WIN:
 def _check(results, name, ok, detail="", fix=""):
     results.append({"name": name, "ok": bool(ok), "detail": str(detail)[:400], "fix": fix})
     return ok
+
+
+def _transition_check(results):
+    """Render one frame of the Waver wave transition, the way exports do."""
+    try:
+        from . import transitions
+        if transitions.np is None:
+            return _check(results, "Transitions render", False, "numpy is missing", "Repair Waver")
+        np = transitions.np
+        a = np.zeros((36, 64, 3), np.float32)
+        b = np.ones((36, 64, 3), np.float32)
+        f = transitions.render_frame("signature", {}, a, b, 0.5, workers=1)
+        ok = f.shape == (36, 64, 3) and 0.2 < float(f.mean()) < 0.9
+        return _check(results, "Transitions render", ok, f"{len(transitions.CATALOGUE)} transitions, test frame mean {float(f.mean()):.2f}", "Repair Waver")
+    except Exception as e:
+        return _check(results, "Transitions render", False, e, "Repair Waver")
 
 
 def checks(ff=None, encode=True):
@@ -45,6 +61,7 @@ def checks(ff=None, encode=True):
             else:       # a source copy works without the optional ones (e.g. opens in the browser)
                 _check(results, label, True, f"{mod} isn't installed in this developer copy (optional)")
     ui = RES_DIR / "ui"
+    _transition_check(results)
     _check(results, "Interface files", (ui / "index.html").exists() and (ui / "js" / "editor.js").exists(), ui, "Repair Waver")
     try:
         probe = data_dir() / ".write-test"

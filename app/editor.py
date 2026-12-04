@@ -3,7 +3,8 @@
 An edit project (sent by the editor UI) looks like:
 {
   "clip_id": "...",
-  "segments": [{"a": 0, "b": 4.2, "speed": 1}, {"a": 6.1, "b": 20, "speed": 0.5}],   # clip time
+  "segments": [{"a": 0, "b": 4.2, "speed": 1, "tr": {"id": "whip", "dur": 0.4, "params": {...}}},
+               {"a": 6.1, "b": 20, "speed": 0.5}],   # clip time; "tr" = transition into the next segment
   "tracks": [{"index": 0, "volume": 1.0, "muted": false, "mutes": [[2, 3.5]]}, ...],
   "texts": [{"text": "GG", "start": 1, "end": 3, "pos": "bottom", "size": 8, "font": "impact", "color": "#fff"}],
   "overlays": [{"asset": "images/x.gif", "start": 1, "end": 4, "x": 0.5, "y": 0.5, "w": 0.3}],
@@ -26,7 +27,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import ffmpeg_tools
+from . import ffmpeg_tools, transitions
 from .util import no_window, safe_name, unique_path
 
 log = logging.getLogger("editor")
@@ -48,20 +49,76 @@ ASPECTS = {"vertical": (9, 16), "square": (1, 1), "portrait": (4, 5)}
 
 
 def _segments(project, dur):
-    segs = []
+    """[(a, b, speed)] in clip-time order, and the transition (or None) after each one."""
+    items = []
     for s in project.get("segments") or [[0, dur]]:
+        tr = None
         if isinstance(s, dict):
-            a, b, sp = s.get("a", 0), s.get("b", dur), s.get("speed", 1)
+            a, b, sp, tr = s.get("a", 0), s.get("b", dur), s.get("speed", 1), s.get("tr")
         else:
             a, b, sp = s[0], s[1], (s[2] if len(s) > 2 else 1)
         a, b = max(0.0, float(a)), min(dur, float(b))
         sp = min(max(float(sp or 1), 0.25), 4.0)
         if b - a >= 0.05:
-            segs.append((a, b, sp))
-    segs.sort()
-    if not segs:
+            items.append(((a, b, sp), tr if isinstance(tr, dict) else None))
+    items.sort(key=lambda x: x[0])
+    if not items:
         raise ValueError("Nothing left to export - every part is cut out")
-    return segs
+    return [x[0] for x in items], [x[1] for x in items]
+
+
+def _geometry(info, ex):
+    """Crop and scale filters for the export's shape and resolution, and the size they produce."""
+    w, h = int(info.get("width") or 1920), int(info.get("height") or 1080)
+    res = str(ex.get("resolution", "source"))
+    target_h = int(res) if res.isdigit() else None
+    out = []
+    aspect = ex.get("aspect", "original")
+    if aspect in ASPECTS:
+        rw, rh = ASPECTS[aspect]
+        if w * rh > h * rw:  # source is wider: crop the sides
+            cw, ch = int(h * rw / rh) // 2 * 2, h // 2 * 2
+        else:
+            cw, ch = w // 2 * 2, int(w * rh / rw) // 2 * 2
+        cx = min(max(float(ex.get("crop_x", 0.5)), 0), 1)
+        cy = min(max(float(ex.get("crop_y", 0.5)), 0), 1)
+        out.append(f"crop={cw}:{ch}:{int((w - cw) * cx)}:{int((h - ch) * cy)}")
+        w, h = cw, ch
+        if target_h:  # "1080" means the short side for vertical/portrait/square
+            short = min(target_h, min(w, h))
+            if w <= h:
+                nw, nh = short // 2 * 2, int(short * h / w) // 2 * 2
+            else:
+                nh, nw = short // 2 * 2, int(short * w / h) // 2 * 2
+            out.append(f"scale={nw}:{nh}:flags=lanczos")
+            w, h = nw, nh
+    elif target_h and target_h < h:
+        nw = int(w * target_h / h) // 2 * 2
+        out.append(f"scale={nw}:{target_h}:flags=lanczos")
+        w, h = nw, target_h
+    return out, w, h
+
+
+def _fps(info, ex):
+    fps = str(ex.get("fps", "source"))
+    if fps.isdigit():
+        return float(fps)
+    return float(info.get("fps") or 60) or 60.0
+
+
+def transition_plan(info, project):
+    """The transitions this export will render (see transitions.plan), with what's needed to render them."""
+    dur = float(info.get("duration") or 0)
+    segs, trs = _segments(project, dur)
+    ex = project.get("export", {})
+    fps = _fps(info, ex)
+    if ex.get("format") == "mp3" or transitions.np is None:
+        return segs, trs, [], fps
+    return segs, trs, transitions.plan(segs, trs, dur, fps), fps
+
+
+def transition_file(workdir, k):
+    return Path(workdir) / f"transition{k}.mkv"
 
 
 def to_output_time(t, segs):
@@ -96,7 +153,8 @@ def _ranges(ranges):
 def build(ff, src, info, project, workdir, encoder, assets):
     """Return (ffmpeg args without the output path, output duration, file extension)."""
     dur = float(info.get("duration") or 0)
-    segs = _segments(project, dur)
+    segs, _, plan, fps_out = transition_plan(info, project)
+    plan = [x for x in plan if transition_file(workdir, x["k"]).exists()]  # rendered ones only; others are cuts
     out_dur = sum((b - a) / sp for a, b, sp in segs)
     n = len(segs)
     ex = project.get("export", {})
@@ -104,9 +162,28 @@ def build(ff, src, info, project, workdir, encoder, assets):
     inputs = ["-i", str(src)]
     n_inputs = 1
     g = []
+    geo, gw, gh = _geometry(info, ex)
+    after = {x["k"]: x for x in plan}            # transition after segment k
+    h_in = [after[i - 1]["d"] / 2 if i - 1 in after else 0.0 for i in range(n)]   # output seconds each part
+    h_out = [after[i]["d"] / 2 if i in after else 0.0 for i in range(n)]          # hands to its transitions
 
     # ---------------------------------------------------------------- video pieces
-    if fmt != "mp3":
+    if fmt != "mp3" and plan:
+        # Each part keeps only what the transitions around it don't cover; the transitions are clips rendered
+        # beforehand (transitions.render_clip), already at the export's shape and size.
+        norm = f"fps={fps_out:g}" + "".join("," + f for f in geo) + ",setsar=1,format=yuv420p"
+        g.append(f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)))
+        order = []
+        for i, (a, b, sp) in enumerate(segs):
+            g.append(f"[vs{i}]trim=start={a + h_in[i] * sp:.4f}:end={b - h_out[i] * sp:.4f},setpts=(PTS-STARTPTS)/{sp:.4f},{norm}[v{i}]")
+            order.append(f"[v{i}]")
+            if i in after:
+                idx, n_inputs = n_inputs, n_inputs + 1
+                inputs += ["-i", str(transition_file(workdir, i))]
+                g.append(f"[{idx}:v]setpts=PTS-STARTPTS,fps={fps_out:g},setsar=1,format=yuv420p[tv{i}]")
+                order.append(f"[tv{i}]")
+        g.append("".join(order) + f"concat=n={len(order)}:v=1:a=0[vcat]")
+    elif fmt != "mp3":
         if n == 1:
             a, b, sp = segs[0]
             g.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.4f}[v0]")
@@ -131,7 +208,20 @@ def build(ff, src, info, project, workdir, encoder, assets):
         if mutes:
             chain += f",volume=0:enable='{_ranges(mutes)}'"
         labels = []
-        if n == 1:
+        if plan:
+            g.append(chain + f",asplit={n}" + "".join(f"[as{k}_{i}]" for i in range(n)))
+            for i, (a, b, sp) in enumerate(segs):
+                g.append(",".join([f"[as{k}_{i}]atrim=start={a - h_in[i] * sp:.4f}:end={b + h_out[i] * sp:.4f},asetpts=PTS-STARTPTS",
+                                   *_atempo(sp)]) + f"[a{k}_{i}]")
+            acc = f"[a{k}_0]"
+            for i in range(1, n):  # crossfade the sound over each transition, using the same handles
+                lab = f"[a{k}_j{i}]" if i < n - 1 else f"[ac{k}]"
+                if i - 1 in after:
+                    g.append(f"{acc}[a{k}_{i}]acrossfade=d={after[i - 1]['d']:.4f}:c1=tri:c2=tri{lab}")
+                else:
+                    g.append(f"{acc}[a{k}_{i}]concat=n=2:v=0:a=1{lab}")
+                acc = lab
+        elif n == 1:
             a, b, sp = segs[0]
             g.append(",".join([f"{chain},atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS", *_atempo(sp)]) + f"[a{k}_0]")
         else:
@@ -143,7 +233,9 @@ def build(ff, src, info, project, workdir, encoder, assets):
     m = len(active)
 
     # ---------------------------------------------------------------- join pieces
-    if fmt == "mp3":
+    if plan:
+        pass  # video and each audio track were joined above
+    elif fmt == "mp3":
         if m:
             joined = "".join("".join(f"[a{k}_{i}]" for k in active) for i in range(n))
             g.append(f"{joined}concat=n={n}:v=0:a={m}" + "".join(f"[ac{k}]" for k in active))
@@ -152,36 +244,13 @@ def build(ff, src, info, project, workdir, encoder, assets):
         g.append(f"{joined}concat=n={n}:v=1:a={m}[vcat]" + "".join(f"[ac{k}]" for k in active))
 
     # ---------------------------------------------------------------- picture
-    w, h = int(info.get("width") or 1920), int(info.get("height") or 1080)
+    w, h = gw, gh
     res = str(ex.get("resolution", "source"))
     target_h = int(res) if res.isdigit() else None
+    fps = str(ex.get("fps", "source"))
     if fmt != "mp3":
-        post = []
-        aspect = ex.get("aspect", "original")
-        if aspect in ASPECTS:
-            rw, rh = ASPECTS[aspect]
-            if w * rh > h * rw:  # source is wider: crop the sides
-                cw, ch = int(h * rw / rh) // 2 * 2, h // 2 * 2
-            else:
-                cw, ch = w // 2 * 2, int(w * rh / rw) // 2 * 2
-            cx = min(max(float(ex.get("crop_x", 0.5)), 0), 1)
-            cy = min(max(float(ex.get("crop_y", 0.5)), 0), 1)
-            post.append(f"crop={cw}:{ch}:{int((w - cw) * cx)}:{int((h - ch) * cy)}")
-            w, h = cw, ch
-            if target_h:  # "1080" means the short side for vertical/portrait/square
-                short = min(target_h, min(w, h))
-                if w <= h:
-                    nw, nh = short // 2 * 2, int(short * h / w) // 2 * 2
-                else:
-                    nh, nw = short // 2 * 2, int(short * w / h) // 2 * 2
-                post.append(f"scale={nw}:{nh}:flags=lanczos")
-                w, h = nw, nh
-        elif target_h and target_h < h:
-            nw = int(w * target_h / h) // 2 * 2
-            post.append(f"scale={nw}:{target_h}:flags=lanczos")
-            w, h = nw, target_h
-        fps = str(ex.get("fps", "source"))
-        if fps.isdigit():
+        post = [] if plan else list(geo)
+        if fps.isdigit() and not plan:
             post.append(f"fps={fps}")
         color = ex.get("color") or {}
         preset = COLOR_PRESETS.get(color.get("preset", "none"), "")
@@ -464,7 +533,7 @@ class Exporter:
                 self.app.sounds.play("error")
             self.app.emit("export", self.public(job))
 
-    def _run_ffmpeg(self, job, cmd, out, out_dur, cwd=None):
+    def _run_ffmpeg(self, job, cmd, out, out_dur, cwd=None, p0=0.0):
         proc = subprocess.Popen(cmd + [str(out)], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **no_window())
         job["proc"] = proc
         errors = []
@@ -474,7 +543,7 @@ class Exporter:
             line = line.decode(errors="ignore").strip()
             if line.startswith("out_time_us=") and line[12:].lstrip("-").isdigit():
                 done = int(line[12:]) / 1e6
-                job["progress"] = min(0.99, max(0.0, done / max(out_dur, 0.01)))
+                job["progress"] = p0 + (1 - p0) * min(0.99, max(0.0, done / max(out_dur, 0.01)))
                 spent = time.time() - job["started"]
                 if job["progress"] > 0.02:
                     job["eta"] = round(spent / job["progress"] - spent)
@@ -507,12 +576,15 @@ class Exporter:
         ex = project.get("export", {})
         workdir = Path(tempfile.mkdtemp(prefix="waver_export_"))
         try:
+            p0 = self._render_transitions(job, src, info, project, workdir)
+            if job["state"] == "cancelled":
+                return
             encoder = ff.file_encoder(self.app.settings["encoder"], "h264")
             target = float(ex.get("target_mb") or 0)
             for attempt in (encoder, "x264"):
                 cmd, out_dur, ext = build(ff, src, info, project, workdir, attempt, self.app.assets)
                 out = unique_path(src.parent / f"{safe_name(job['title'])}{ext}")
-                code, err = self._run_ffmpeg(job, cmd, out, out_dur, cwd=workdir)
+                code, err = self._run_ffmpeg(job, cmd, out, out_dur, cwd=workdir, p0=p0)
                 if job["state"] == "cancelled":
                     out.unlink(missing_ok=True)
                     return
@@ -522,7 +594,7 @@ class Exporter:
                     project = dict(project, export=dict(ex, target_mb=target * ratio))
                     out.unlink(missing_ok=True)
                     cmd, out_dur, ext = build(ff, src, info, project, workdir, attempt, self.app.assets)
-                    code, err = self._run_ffmpeg(job, cmd, out, out_dur, cwd=workdir)
+                    code, err = self._run_ffmpeg(job, cmd, out, out_dur, cwd=workdir, p0=p0)
                 if code == 0:
                     mixed = ex.get("audio", "mix") == "mix"
                     names = ["Mixed audio"] if mixed else [t for t in (project.get("track_names") or [])]
@@ -536,6 +608,41 @@ class Exporter:
                 job["progress"] = 0.0  # GPU encoder refused; retry on the CPU
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    def _render_transitions(self, job, src, info, project, workdir):
+        """Render every transition to a short lossless clip before the main encode. Returns the progress share used."""
+        ff = self.app.ff
+        segs, _, plan, fps = transition_plan(info, project)
+        if not plan:
+            return 0.0
+        geo, w, h = _geometry(info, project.get("export", {}))
+        lossless = (["-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv444p"]
+                    if ff.has_encoder("libx264") else ["-c:v", "ffv1", "-pix_fmt", "yuv444p"])
+        total = sum(x["frames"] for x in plan)
+        share = 0.45  # of the progress bar
+        done = 0
+        job["phase"] = "Rendering transitions"
+        for item in plan:
+            k = item["k"]
+            (a0, b0, s0), (a1, b1, s1) = segs[k], segs[k + 1]
+            half = item["d"] / 2
+
+            def prog(f, base=done, n=item["frames"]):
+                job["progress"] = share * (base + f * n) / total
+                self.app.emit("export", self.public(job))
+            try:
+                transitions.render_clip(ff.path, src, item, b0 - half * s0, s0, a1 - half * s1, s1, f"{fps:g}", ",".join(geo),
+                                        w, h, transition_file(workdir, k), lossless, progress=prog,
+                                        cancelled=lambda: job["state"] == "cancelled")
+            except InterruptedError:
+                return share
+            except Exception:
+                log.exception("transition %s at cut %d", item["id"], k)
+                transition_file(workdir, k).unlink(missing_ok=True)  # that cut exports as a plain cut
+                self.app.notify("warning", "A transition couldn't be rendered", "That cut was exported without it.")
+            done += item["frames"]
+        job.pop("phase", None)
+        return share
 
     def _run_trim(self, job):
         lib, ff = self.app.library, self.app.ff

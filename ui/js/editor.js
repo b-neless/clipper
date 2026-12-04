@@ -26,6 +26,7 @@ async function openEditor(id) {
   Ed.id = id;
   Ed.a = null; Ed.pieces = []; Ed.D = 0; Ed.wantPlay = false;
   Ed.pz = 1; Ed.px = 0; Ed.py = 0; applyPreviewZoom();
+  TR.reset(); TR.load();
   setLoading(true, id);
   put($("#tl-canvas"), h("div", { class: "loading", style: { height: "180px" } }));
   put($("#tl-heads"));
@@ -83,6 +84,7 @@ Ed.close = function () {
   Ed.audios.forEach((au) => { au.pause(); au.removeAttribute("src"); au.load(); });
   Object.values(Ed.sfxPlayers).forEach((au) => au.pause());
   Ed.audios = []; Ed.gains = []; Ed.sfxPlayers = {};
+  TR.reset();
   if (Ed.ctx) { Ed.ctx.close().catch(() => {}); Ed.ctx = null; }
   video.removeAttribute("src"); video.load();
 };
@@ -109,6 +111,7 @@ function edit(fn, opts = {}) {
 }
 function changed() {
   scheduleSave();
+  TR.invalidate();
   renderTL();
   if (!$("#insp").contains(document.activeElement) || document.activeElement.tagName === "BUTTON") renderInspector();
   updateTools();
@@ -116,16 +119,19 @@ function changed() {
 function undo() { if (!Ed.hist.length) return; Ed.fut.push(Ed.snapshot()); Ed.restore(Ed.hist.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); toast("Undone", null, { kind: "info", ms: 1200 }); }
 function redo() { if (!Ed.fut.length) return; Ed.hist.push(Ed.snapshot()); Ed.restore(Ed.fut.pop()); Ed.sel = null; Ed.multi = []; changed(); buildHeads(); toast("Redone", null, { kind: "info", ms: 1200 }); }
 
+/* The parts that play, in order. Neighbouring pieces at the same speed join up unless there's a transition between
+   them; p is the last piece of each part (where the transition into the next part lives). */
 function keptSegs() {
   const out = [];
-  for (const p of Ed.pieces) {
-    if (p.off) continue;
+  Ed.pieces.forEach((p, i) => {
+    if (p.off) return;
     const a = Math.max(p.a, Ed.inT), b = Math.min(p.b, Ed.outT);
     if (b - a > 0.04) {
       const last = out[out.length - 1];
-      if (last && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1)) last.b = b; else out.push({ a, b, speed: p.speed || 1 });
+      if (last && !last.tr && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1)) { last.b = b; last.p = i; last.tr = p.tr || null; }
+      else out.push({ a, b, speed: p.speed || 1, p: i, tr: p.tr || null });
     }
-  }
+  });
   return out;
 }
 const finalLength = () => keptSegs().reduce((s, x) => s + (x.b - x.a) / x.speed, 0);
@@ -159,23 +165,36 @@ async function play() {
   try { await video.play(); } catch { /* interrupted */ }
   Ed.audios.forEach((au) => { au.currentTime = video.currentTime; au.play().catch(() => {}); });
 }
-function pause() { Ed.playing = false; video.pause(); Ed.audios.forEach((au) => au.pause()); Object.values(Ed.sfxPlayers).forEach((au) => au.pause()); setPlayIcon(); }
+function pause() {
+  const lt = TR.stop();
+  Ed.playing = false; video.pause(); Ed.audios.forEach((au) => au.pause()); Object.values(Ed.sfxPlayers).forEach((au) => au.pause()); setPlayIcon();
+  if (lt != null) seek(lt);
+}
 function setPlayIcon() { $("#tp-play-icon").innerHTML = Ed.playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>'; }
 
 function frame(gen) {
   if (!Ed.active || gen !== Ed.gen) return;
   let t = video.currentTime;
   if (Ed.playing) {
-    const segs = keptSegs();
-    let cur = segs.find((s) => t >= s.a - 0.02 && t < s.b);
-    if (!cur) {
-      const next = segs.find((s) => s.a > t);
-      if (next) { seek(next.a); t = next.a; cur = next; }
-      else if (Ed.loop && segs.length) { seek(segs[0].a); t = segs[0].a; cur = segs[0]; }
-      else { pause(); t = Math.min(t, Ed.outT); seek(t); }
+    const prate = +$("#tp-rate").value || 1;
+    if (TR.ending) t = TR.endingTick();              // a transition just finished: the main video is catching up
+    else if (TR.active) t = TR.tick(t, prate);      // mid-transition: both videos through the shader
+    else {
+      const segs = keptSegs();
+      let cur = segs.find((s) => t >= s.a - 0.02 && t < s.b);
+      if (!cur) {
+        const next = segs.find((s) => s.a > t);
+        if (next) { seek(next.a); t = next.a; cur = next; }
+        else if (Ed.loop && segs.length) { seek(segs[0].a); t = segs[0].a; cur = segs[0]; }
+        else { pause(); t = Math.min(t, Ed.outT); seek(t); }
+      }
+      const rate = (cur?.speed || 1) * prate;
+      if (Math.abs(video.playbackRate - rate) > 0.001) video.playbackRate = rate;
+      if (Ed.playing) TR.check(t, prate);
     }
-    const rate = (cur?.speed || 1) * (+$("#tp-rate").value || 1);
-    if (Math.abs(video.playbackRate - rate) > 0.001) { video.playbackRate = rate; Ed.audios.forEach((au) => (au.playbackRate = rate)); }
+    const arate = (segAt(t)?.speed || 1) * prate;
+    Ed.audios.forEach((au) => { if (Math.abs(au.playbackRate - arate) > 0.001) au.playbackRate = arate; });
+    if (TR.previewUntil != null && t >= TR.previewUntil) { pause(); t = video.currentTime; }
     for (const fx of Ed.sfx) {  // sound effects fire when the playhead crosses them
       if (Ed.lastT < fx.start && t >= fx.start && t - fx.start < 0.25) {
         const au = (Ed.sfxPlayers[fx.id] = Ed.sfxPlayers[fx.id] || new Audio(`${BASE}asset/${fx.asset}`));
@@ -202,6 +221,7 @@ function drawPlayhead(t) {
   if (ph) ph.style.left = xOf(t) + "px";
   $("#ed-veil").hidden = !!segAt(t) || !Ed.a;
   renderTextLayer(t); renderOverlayLayer(t);
+  if (!Ed.playing) TR.still(t);
   if (Ed.playing) { const sc = $("#tl-scroll"), x = xOf(t); if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
 }
 
@@ -420,7 +440,7 @@ function renderTL() {
   const sel = Ed.sel;
   put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
     style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } }, (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
-    Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })));
+    Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline());
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : ""), "data-blk": type, "data-id": item.id,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null);
@@ -447,7 +467,7 @@ function renderTL() {
 function updateTools() {
   const s = Ed.sel, p = s?.type === "piece" ? Ed.pieces[s.i] : null;
   const n = selection().length;
-  $("#t-delete-label").textContent = n > 1 ? `Delete ${n}` : p?.off ? "Restore part" : s?.type === "piece" ? "Cut part" : s?.type === "mute" ? "Unmute part" : s ? "Delete" : "Cut part";
+  $("#t-delete-label").textContent = n > 1 ? `Delete ${n}` : p?.off ? "Restore part" : s?.type === "piece" ? "Cut part" : s?.type === "mute" ? "Unmute part" : s?.type === "cut" ? "Remove transition" : s ? "Delete" : "Cut part";
   $("#t-delete").disabled = !s || s.type === "track";
   $("#t-undo").disabled = !Ed.hist.length; $("#t-redo").disabled = !Ed.fut.length;
 }
@@ -464,6 +484,13 @@ function wireTimeline() {
   $("#tl-canvas").onmousedown = (e) => {
     if (e.button !== 0) return;
     const x = canvasX(e), t = tOf(x);
+    const chip = e.target.closest("[data-cut]");
+    if (chip) {
+      e.preventDefault();
+      Ed.sel = { type: "cut", id: +chip.dataset.cut }; Ed.multi = [];
+      renderTL(); updateTools(); renderInspector("trans");
+      return;
+    }
     const trim = e.target.closest("[data-trim]"), blk = e.target.closest("[data-blk]"), muteEl = e.target.closest("[data-mute]"), lane = e.target.closest(".lane"), mk = e.target.closest("[data-marker]");
     if (mk) { seek(+mk.dataset.marker); return; }
     if (trim) {
@@ -531,7 +558,7 @@ function wireTimeline() {
 function splitAt(t) {
   const i = Ed.pieces.findIndex((p) => t > p.a + 0.08 && t < p.b - 0.08);
   if (i < 0) return toast("Can't split here", "Move the playhead inside a part, away from its edges.", { kind: "error", ms: 3000 });
-  edit(() => { const p = Ed.pieces[i]; Ed.pieces.splice(i, 1, { ...p, b: t }, { ...p, a: t }); Ed.sel = { type: "piece", i: i + 1 }; });
+  edit(() => { const p = Ed.pieces[i]; Ed.pieces.splice(i, 1, { ...p, b: t, tr: null }, { ...p, a: t }); Ed.sel = { type: "piece", i: i + 1 }; });
 }
 /* Selection: Ed.sel is the item the inspector shows; Shift/Ctrl-click adds more to Ed.multi. */
 const selKey = (s) => (s.type === "piece" ? `piece:${s.i}` : s.type === "mute" ? `mute:${s.t}:${s.i}` : `${s.type}:${s.id}`);
@@ -559,6 +586,7 @@ function deleteSel() {
       return toast("Keep at least one part", "Leave one part of the clip uncut.", { kind: "error" });
     edit(() => {
       pieces.forEach((p) => (p.off = !restore));
+      sel.filter((x) => x.type === "cut").forEach((x) => { if (Ed.pieces[x.id]) Ed.pieces[x.id].tr = null; });
       for (const [type, key] of [["text", "texts"], ["img", "overlays"], ["sfx", "sfx"]]) {
         const ids = new Set(sel.filter((x) => x.type === type).map((x) => x.id));
         if (ids.size) Ed[key] = Ed[key].filter((x) => !ids.has(x.id));
@@ -567,6 +595,7 @@ function deleteSel() {
     });
     return;
   }
+  if (s.type === "cut") { edit(() => { if (Ed.pieces[s.id]) Ed.pieces[s.id].tr = null; }); renderInspector(); return; }
   if (s.type === "piece") {
     const p = Ed.pieces[s.i];
     if (!p.off && Ed.pieces.filter((x) => !x.off).length === 1) return toast("Keep at least one part", "Split the clip first (S), then cut the part you don't want.", { kind: "error" });
@@ -765,6 +794,8 @@ function renderInspector(tab) {
       slider(c, "saturation", 0, 2, 0.01, "Saturation", (v) => Math.round(v * 100) + "%"),
       h("button", { class: "btn ghost", onclick: () => { edit(() => (e.color = defaultExport().color)); renderInspector(); } }, "Reset look"),
       h("div", { class: "hint" }, "The preview is a close match; the export uses FFmpeg's colour filters.")];
+  } else if (Ed.tab === "trans") {
+    parts = renderTransitionsPanel(field, seg);
   } else if (Ed.tab === "info") {
     const entry = S.lib.items.find((x) => x.id === Ed.id) || {};
     parts = [h("table", { class: "list" }, [["Game", entry.game], ["Recorded", entry.created && new Date(entry.created).toLocaleString()], ["Length", fmtDur(Ed.D)],
@@ -813,7 +844,7 @@ const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← 
   ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
   ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Export"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"],
-  ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
+  ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
     [h("button", { class: "btn primary", onclick: closeLayer }, "Done")], { wide: true });

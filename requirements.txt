@@ -5,3 +5,4 @@ pyaudiowpatch>=0.2.12; sys_platform == "win32"
 pystray>=0.19; sys_platform == "win32"
 Pillow>=10.0; sys_platform == "win32"
 psutil>=5.9
+numpy>=1.26  # renders transitions for export

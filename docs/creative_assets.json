@@ -1,0 +1,3512 @@
+{
+ "generated_by": "docs/make_register.py",
+ "assets": [
+  {
+   "id": "transition.dissolve",
+   "category": "Transition",
+   "subcategory": "Basic",
+   "name": "Dissolve",
+   "description": "A clean crossfade from one shot to the next.",
+   "purpose": "The everyday transition: soft, invisible, works on anything.",
+   "tags": [
+    "crossfade",
+    "fade",
+    "smooth",
+    "soft",
+    "blend"
+   ],
+   "algorithm": "Linear blend of A and B by eased progress.",
+   "parameters": [],
+   "duration": {
+    "default": 0.6,
+    "min": 0.1,
+    "max": 3.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.dip",
+   "category": "Transition",
+   "subcategory": "Basic",
+   "name": "Dip to colour",
+   "description": "Fades out to a colour, holds, then fades in.",
+   "purpose": "Marks a change of scene or time; black for drama, white for a flash of memory.",
+   "tags": [
+    "fade to black",
+    "fade through white",
+    "blackout",
+    "colour fade"
+   ],
+   "algorithm": "Two eased fades meeting at a solid colour, with an adjustable hold in the middle.",
+   "parameters": [
+    {
+     "id": "color",
+     "name": "Colour",
+     "kind": "color",
+     "default": "#000000",
+     "simple": true
+    },
+    {
+     "id": "hold",
+     "name": "Hold",
+     "kind": "range",
+     "min": 0,
+     "max": 0.6,
+     "step": 0.01,
+     "default": 0.1,
+     "simple": true,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.8,
+    "min": 0.2,
+    "max": 3.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.luma",
+   "category": "Transition",
+   "subcategory": "Cinematic",
+   "name": "Luminance dissolve",
+   "description": "The next shot appears through the bright parts first (or the dark parts).",
+   "purpose": "A filmic dissolve that follows the light in the picture instead of fading everything at once.",
+   "tags": [
+    "luma",
+    "light dissolve",
+    "threshold",
+    "burn through",
+    "cinematic"
+   ],
+   "algorithm": "Per-pixel threshold on the outgoing picture's luma, with a soft feathered edge.",
+   "parameters": [
+    {
+     "id": "mode",
+     "name": "Order",
+     "kind": "enum",
+     "options": [
+      [
+       "bright",
+       "Bright first"
+      ],
+      [
+       "dark",
+       "Dark first"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "soft",
+     "name": "Softness",
+     "kind": "range",
+     "min": 0.02,
+     "max": 0.6,
+     "step": 0.01,
+     "default": 0.18,
+     "simple": true,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 1.0,
+    "min": 0.3,
+    "max": 3.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.dream",
+   "category": "Transition",
+   "subcategory": "Cinematic",
+   "name": "Dream dissolve",
+   "description": "A soft-focus crossfade with a gentle bloom on the highlights.",
+   "purpose": "Flashbacks, calm moments, music edits: softer and warmer than a plain dissolve.",
+   "tags": [
+    "dreamy",
+    "soft focus",
+    "bloom",
+    "glow",
+    "memory",
+    "flashback"
+   ],
+   "algorithm": "Four-tap defocus on both shots that peaks mid-way, crossfade, plus additive glow from the highlights.",
+   "parameters": [
+    {
+     "id": "blur",
+     "name": "Softness",
+     "kind": "range",
+     "min": 0,
+     "max": 0.03,
+     "step": 0.001,
+     "default": 0.012,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "glow",
+     "name": "Glow",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "tint",
+     "name": "Glow colour",
+     "kind": "color",
+     "default": "#dce8ff",
+     "simple": false
+    }
+   ],
+   "duration": {
+    "default": 1.0,
+    "min": 0.4,
+    "max": 3.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.leak",
+   "category": "Transition",
+   "subcategory": "Cinematic",
+   "name": "Light leak",
+   "description": "A warm streak of light sweeps across and hides the cut.",
+   "purpose": "Adds warmth and energy between shots without a hard flash; great for vlogs and montages.",
+   "tags": [
+    "light leak",
+    "flare",
+    "warm",
+    "glow",
+    "film",
+    "sweep"
+   ],
+   "algorithm": "Two moving Gaussian bands of additive light along a direction; the shots switch under the brightest moment.",
+   "parameters": [
+    {
+     "id": "color",
+     "name": "Colour",
+     "kind": "color",
+     "default": "#ffb06b",
+     "simple": true
+    },
+    {
+     "id": "angle",
+     "name": "Direction",
+     "kind": "range",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "default": 25,
+     "simple": true,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "intensity",
+     "name": "Strength",
+     "kind": "range",
+     "min": 0,
+     "max": 1.5,
+     "step": 0.01,
+     "default": 0.9,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "width",
+     "name": "Width",
+     "kind": "range",
+     "min": 0.1,
+     "max": 0.8,
+     "step": 0.01,
+     "default": 0.35,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.9,
+    "min": 0.3,
+    "max": 2.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.burn",
+   "category": "Transition",
+   "subcategory": "Cinematic",
+   "name": "Film burn",
+   "description": "The frame burns through from one side with glowing, ragged edges.",
+   "purpose": "Retro and cinematic: a celluloid burn that reveals the next scene.",
+   "tags": [
+    "film burn",
+    "burn",
+    "fire",
+    "retro",
+    "vintage",
+    "film"
+   ],
+   "algorithm": "Noise-shaped burn front along a direction; overexposed glowing edge, warm additive light.",
+   "parameters": [
+    {
+     "id": "color",
+     "name": "Colour",
+     "kind": "color",
+     "default": "#ff7a2e",
+     "simple": true
+    },
+    {
+     "id": "angle",
+     "name": "Direction",
+     "kind": "range",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "default": 0,
+     "simple": true,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "exposure",
+     "name": "Exposure",
+     "kind": "range",
+     "min": 0,
+     "max": 2,
+     "step": 0.01,
+     "default": 1.2,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "texture",
+     "name": "Texture size",
+     "kind": "range",
+     "min": 1,
+     "max": 8,
+     "step": 0.1,
+     "default": 3,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "soft",
+     "name": "Edge softness",
+     "kind": "range",
+     "min": 0.08,
+     "max": 0.5,
+     "step": 0.01,
+     "default": 0.22,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 1.0,
+    "min": 0.4,
+    "max": 2.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.whip",
+   "category": "Transition",
+   "subcategory": "Motion",
+   "name": "Whip pan",
+   "description": "A fast camera whip with motion blur between the shots.",
+   "purpose": "Energetic cuts in montages and travel edits; the blur hides the switch.",
+   "tags": [
+    "whip",
+    "swish",
+    "pan",
+    "fast",
+    "motion blur",
+    "swipe"
+   ],
+   "algorithm": "Outgoing shot accelerates away and incoming decelerates in (cubic), 5-tap directional blur, mirrored edges.",
+   "parameters": [
+    {
+     "id": "direction",
+     "name": "Direction",
+     "kind": "enum",
+     "options": [
+      [
+       "left",
+       "Left"
+      ],
+      [
+       "right",
+       "Right"
+      ],
+      [
+       "up",
+       "Up"
+      ],
+      [
+       "down",
+       "Down"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "blur",
+     "name": "Blur",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.7,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "travel",
+     "name": "Travel",
+     "kind": "range",
+     "min": 0.5,
+     "max": 2,
+     "step": 0.01,
+     "default": 1.2,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.35,
+    "min": 0.15,
+    "max": 0.8
+   },
+   "eased": false,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.slide",
+   "category": "Transition",
+   "subcategory": "Motion",
+   "name": "Slide",
+   "description": "Push the shot out, slide the next one over it, or pull it away to reveal.",
+   "purpose": "Clean, graphic movement between shots; elastic adds a playful bounce.",
+   "tags": [
+    "push",
+    "slide",
+    "cover",
+    "reveal",
+    "move",
+    "elastic",
+    "bounce"
+   ],
+   "algorithm": "Translation with an optional overshoot term and an edge shadow for cover/reveal.",
+   "parameters": [
+    {
+     "id": "mode",
+     "name": "Style",
+     "kind": "enum",
+     "options": [
+      [
+       "push",
+       "Push"
+      ],
+      [
+       "cover",
+       "Cover"
+      ],
+      [
+       "reveal",
+       "Reveal"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "direction",
+     "name": "Direction",
+     "kind": "enum",
+     "options": [
+      [
+       "left",
+       "Left"
+      ],
+      [
+       "right",
+       "Right"
+      ],
+      [
+       "up",
+       "Up"
+      ],
+      [
+       "down",
+       "Down"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "elastic",
+     "name": "Bounce",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "shadow",
+     "name": "Shadow",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.35,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.5,
+    "min": 0.15,
+    "max": 1.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.zoom",
+   "category": "Transition",
+   "subcategory": "Motion",
+   "name": "Crash zoom",
+   "description": "Slams into a point of the shot and back out on the next one.",
+   "purpose": "Hype moments and reactions; aim the focus at the action.",
+   "tags": [
+    "zoom",
+    "crash zoom",
+    "punch",
+    "zoom in",
+    "impact",
+    "fast"
+   ],
+   "algorithm": "Scale about the focus point (cubic in, cubic out) with a twist and a 4-tap radial blur.",
+   "parameters": [
+    {
+     "id": "strength",
+     "name": "Zoom",
+     "kind": "range",
+     "min": 1.5,
+     "max": 6,
+     "step": 0.1,
+     "default": 3.2,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "focus_x",
+     "name": "Focus (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "focus_y",
+     "name": "Focus (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "rotation",
+     "name": "Twist",
+     "kind": "range",
+     "min": -45,
+     "max": 45,
+     "step": 1,
+     "default": 0,
+     "simple": false,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "blur",
+     "name": "Blur",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.6,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.4,
+    "min": 0.15,
+    "max": 1.0
+   },
+   "eased": false,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.roll",
+   "category": "Transition",
+   "subcategory": "Motion",
+   "name": "Camera roll",
+   "description": "The camera rolls through the cut and lands level on the next shot.",
+   "purpose": "Dynamic montage moments; the frame is enlarged as it turns so no black corners show.",
+   "tags": [
+    "roll",
+    "rotate",
+    "spin",
+    "turn",
+    "camera"
+   ],
+   "algorithm": "Rotation about the centre (accelerate, then decelerate), edge-safe scaling, 3-tap angular blur.",
+   "parameters": [
+    {
+     "id": "angle",
+     "name": "Angle",
+     "kind": "range",
+     "min": 90,
+     "max": 360,
+     "step": 5,
+     "default": 180,
+     "simple": true,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "direction",
+     "name": "Direction",
+     "kind": "enum",
+     "options": [
+      [
+       "cw",
+       "Clockwise"
+      ],
+      [
+       "ccw",
+       "Anticlockwise"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "blur",
+     "name": "Blur",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.5,
+    "min": 0.2,
+    "max": 1.2
+   },
+   "eased": false,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.shake",
+   "category": "Transition",
+   "subcategory": "Motion",
+   "name": "Impact shake",
+   "description": "A hard cut hit with a camera shake that settles.",
+   "purpose": "Hits, explosions, bass drops: the cut feels physical.",
+   "tags": [
+    "shake",
+    "impact",
+    "hit",
+    "earthquake",
+    "bass",
+    "drop",
+    "rumble"
+   ],
+   "algorithm": "Deterministic two-frequency shake around the cut, scaled up to hide edges, with an optional flash.",
+   "parameters": [
+    {
+     "id": "intensity",
+     "name": "Strength",
+     "kind": "range",
+     "min": 0,
+     "max": 0.1,
+     "step": 0.001,
+     "default": 0.035,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "frequency",
+     "name": "Speed",
+     "kind": "range",
+     "min": 4,
+     "max": 30,
+     "step": 0.5,
+     "default": 14,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "decay",
+     "name": "Settle",
+     "kind": "range",
+     "min": 1,
+     "max": 10,
+     "step": 0.1,
+     "default": 5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "flash",
+     "name": "Flash",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.25,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "seed",
+     "name": "Variation",
+     "kind": "range",
+     "min": 0,
+     "max": 99,
+     "step": 1,
+     "default": 7,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.5,
+    "min": 0.2,
+    "max": 1.2
+   },
+   "eased": false,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": true,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.rgb",
+   "category": "Transition",
+   "subcategory": "Glitch",
+   "name": "RGB fracture",
+   "description": "The colour channels split apart at the cut while bands of the picture jump.",
+   "purpose": "Gaming and electronic edits: a digital glitch that stays readable.",
+   "tags": [
+    "glitch",
+    "rgb split",
+    "chromatic",
+    "aberration",
+    "digital",
+    "split"
+   ],
+   "algorithm": "Channel offsets that peak at the cut; jittered horizontal bands that switch shots at slightly different times.",
+   "parameters": [
+    {
+     "id": "separation",
+     "name": "Split",
+     "kind": "range",
+     "min": 0,
+     "max": 0.08,
+     "step": 0.001,
+     "default": 0.025,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "angle",
+     "name": "Angle",
+     "kind": "range",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "default": 0,
+     "simple": true,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "noise",
+     "name": "Jitter",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.6,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "seed",
+     "name": "Variation",
+     "kind": "range",
+     "min": 0,
+     "max": 99,
+     "step": 1,
+     "default": 7,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.4,
+    "min": 0.15,
+    "max": 1.0
+   },
+   "eased": false,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.tear",
+   "category": "Transition",
+   "subcategory": "Glitch",
+   "name": "Digital tear",
+   "description": "The picture tears into bands that slip sideways and flip to the next shot.",
+   "purpose": "A rougher glitch for chaotic or funny moments.",
+   "tags": [
+    "tear",
+    "glitch",
+    "bands",
+    "displace",
+    "datamosh",
+    "broken"
+   ],
+   "algorithm": "Seeded per-band slip and per-band switch time; the slip flickers at a set rate.",
+   "parameters": [
+    {
+     "id": "bands",
+     "name": "Bands",
+     "kind": "range",
+     "min": 4,
+     "max": 40,
+     "step": 1,
+     "default": 14,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "displacement",
+     "name": "Slip",
+     "kind": "range",
+     "min": 0,
+     "max": 0.5,
+     "step": 0.01,
+     "default": 0.22,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "speed",
+     "name": "Flicker",
+     "kind": "range",
+     "min": 4,
+     "max": 30,
+     "step": 1,
+     "default": 12,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "seed",
+     "name": "Variation",
+     "kind": "range",
+     "min": 0,
+     "max": 99,
+     "step": 1,
+     "default": 7,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.45,
+    "min": 0.15,
+    "max": 1.2
+   },
+   "eased": false,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.pixel",
+   "category": "Transition",
+   "subcategory": "Glitch",
+   "name": "Pixel collapse",
+   "description": "The shot breaks into big pixels and rebuilds as the next one.",
+   "purpose": "Retro games and 8-bit moments.",
+   "tags": [
+    "pixelate",
+    "mosaic",
+    "8-bit",
+    "retro",
+    "blocks",
+    "pixel"
+   ],
+   "algorithm": "Quantised sampling whose cell size peaks mid-way; optional round dots.",
+   "parameters": [
+    {
+     "id": "size",
+     "name": "Pixel size",
+     "kind": "range",
+     "min": 0.005,
+     "max": 0.12,
+     "step": 0.001,
+     "default": 0.04,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "shape",
+     "name": "Shape",
+     "kind": "enum",
+     "options": [
+      [
+       "square",
+       "Square"
+      ],
+      [
+       "round",
+       "Dots"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    }
+   ],
+   "duration": {
+    "default": 0.6,
+    "min": 0.2,
+    "max": 1.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.blocks",
+   "category": "Transition",
+   "subcategory": "Glitch",
+   "name": "Block corruption",
+   "description": "Blocks of the picture corrupt and get replaced by the next shot.",
+   "purpose": "A data-corruption look for gaming clips and tech edits.",
+   "tags": [
+    "blocks",
+    "corrupt",
+    "glitch",
+    "squares",
+    "digital",
+    "broken"
+   ],
+   "algorithm": "Seeded reveal order per block; each block glitches with a displaced copy just before it switches.",
+   "parameters": [
+    {
+     "id": "size",
+     "name": "Block size",
+     "kind": "range",
+     "min": 0.02,
+     "max": 0.2,
+     "step": 0.005,
+     "default": 0.07,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "displacement",
+     "name": "Scatter",
+     "kind": "range",
+     "min": 0,
+     "max": 0.3,
+     "step": 0.01,
+     "default": 0.12,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "seed",
+     "name": "Variation",
+     "kind": "range",
+     "min": 0,
+     "max": 99,
+     "step": 1,
+     "default": 7,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.6,
+    "min": 0.2,
+    "max": 1.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "heavy",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.signature",
+   "category": "Transition",
+   "subcategory": "Liquid",
+   "name": "Waver wave",
+   "description": "A rolling wave washes the next shot in, with a cool glow on its crest.",
+   "purpose": "Waver's own transition: smooth and watery, for anything you're proud of.",
+   "tags": [
+    "waver",
+    "wave",
+    "water",
+    "ocean",
+    "liquid",
+    "wash",
+    "signature",
+    "tide"
+   ],
+   "algorithm": "Two-harmonic sine front travelling along a direction; water refraction and icy additive glow at the crest.",
+   "parameters": [
+    {
+     "id": "height",
+     "name": "Wave height",
+     "kind": "range",
+     "min": 0,
+     "max": 0.2,
+     "step": 0.005,
+     "default": 0.07,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "frequency",
+     "name": "Waves",
+     "kind": "range",
+     "min": 0.5,
+     "max": 5,
+     "step": 0.1,
+     "default": 1.8,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "angle",
+     "name": "Direction",
+     "kind": "range",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "default": 0,
+     "simple": true,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "glow",
+     "name": "Edge glow",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.6,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "distortion",
+     "name": "Ripple",
+     "kind": "range",
+     "min": 0,
+     "max": 0.06,
+     "step": 0.001,
+     "default": 0.018,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "speed",
+     "name": "Flow",
+     "kind": "range",
+     "min": 0,
+     "max": 4,
+     "step": 0.1,
+     "default": 1.2,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "color",
+     "name": "Glow colour",
+     "kind": "color",
+     "default": "#8fd3ff",
+     "simple": false
+    }
+   ],
+   "duration": {
+    "default": 0.9,
+    "min": 0.4,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.ripple",
+   "category": "Transition",
+   "subcategory": "Liquid",
+   "name": "Water ripple",
+   "description": "Rings spread from a point and the next shot flows out with them.",
+   "purpose": "Calm, dreamy changes; a drop into the next moment.",
+   "tags": [
+    "ripple",
+    "water",
+    "drop",
+    "rings",
+    "pond",
+    "liquid"
+   ],
+   "algorithm": "Radial sinusoidal displacement from a point; the incoming shot grows outward with a soft edge.",
+   "parameters": [
+    {
+     "id": "focus_x",
+     "name": "Centre (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "focus_y",
+     "name": "Centre (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "amplitude",
+     "name": "Ripple",
+     "kind": "range",
+     "min": 0,
+     "max": 0.05,
+     "step": 0.001,
+     "default": 0.02,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "rings",
+     "name": "Rings",
+     "kind": "range",
+     "min": 5,
+     "max": 60,
+     "step": 1,
+     "default": 24,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "soft",
+     "name": "Softness",
+     "kind": "range",
+     "min": 0.05,
+     "max": 0.5,
+     "step": 0.01,
+     "default": 0.2,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 1.0,
+    "min": 0.4,
+    "max": 2.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.shockwave",
+   "category": "Transition",
+   "subcategory": "Liquid",
+   "name": "Shockwave",
+   "description": "A ring of force bursts out from a point and pushes the next shot in.",
+   "purpose": "Impacts and power moves; aim it at the hit.",
+   "tags": [
+    "shockwave",
+    "blast",
+    "impact",
+    "ring",
+    "explosion",
+    "power"
+   ],
+   "algorithm": "An expanding refracting band (sine profile) with a glow; inside the ring is the incoming shot.",
+   "parameters": [
+    {
+     "id": "focus_x",
+     "name": "Centre (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "focus_y",
+     "name": "Centre (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "width",
+     "name": "Ring width",
+     "kind": "range",
+     "min": 0.02,
+     "max": 0.4,
+     "step": 0.005,
+     "default": 0.12,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "strength",
+     "name": "Push",
+     "kind": "range",
+     "min": 0,
+     "max": 0.12,
+     "step": 0.001,
+     "default": 0.05,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "glow",
+     "name": "Glow",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.3,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "color",
+     "name": "Glow colour",
+     "kind": "color",
+     "default": "#ffffff",
+     "simple": false
+    }
+   ],
+   "duration": {
+    "default": 0.6,
+    "min": 0.2,
+    "max": 1.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.melt",
+   "category": "Transition",
+   "subcategory": "Liquid",
+   "name": "Liquid melt",
+   "description": "The shot melts away in drips, revealing the next one underneath.",
+   "purpose": "Funny or surreal moments; slow it down for a trippy feel.",
+   "tags": [
+    "melt",
+    "drip",
+    "liquid",
+    "paint",
+    "slime",
+    "surreal"
+   ],
+   "algorithm": "Per-column smooth noise sets each drip's speed; the outgoing shot slides off, with a darker lip at the front.",
+   "parameters": [
+    {
+     "id": "columns",
+     "name": "Drips",
+     "kind": "range",
+     "min": 4,
+     "max": 40,
+     "step": 1,
+     "default": 20,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "irregularity",
+     "name": "Irregularity",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.6,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "direction",
+     "name": "Direction",
+     "kind": "enum",
+     "options": [
+      [
+       "down",
+       "Down"
+      ],
+      [
+       "up",
+       "Up"
+      ]
+     ],
+     "default": 0,
+     "simple": false
+    },
+    {
+     "id": "seed",
+     "name": "Variation",
+     "kind": "range",
+     "min": 0,
+     "max": 99,
+     "step": 1,
+     "default": 7,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 1.0,
+    "min": 0.3,
+    "max": 2.5
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.wipe",
+   "category": "Transition",
+   "subcategory": "Shapes",
+   "name": "Wipe",
+   "description": "A straight edge sweeps across at any angle.",
+   "purpose": "Clean, classic and readable; feather it for something softer.",
+   "tags": [
+    "wipe",
+    "linear",
+    "edge",
+    "sweep",
+    "line"
+   ],
+   "algorithm": "Projected position along a direction against eased progress, with a feathered edge and optional line.",
+   "parameters": [
+    {
+     "id": "angle",
+     "name": "Direction",
+     "kind": "range",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "default": 0,
+     "simple": true,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "feather",
+     "name": "Feather",
+     "kind": "range",
+     "min": 0,
+     "max": 0.5,
+     "step": 0.005,
+     "default": 0.06,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "edge",
+     "name": "Edge line",
+     "kind": "range",
+     "min": 0,
+     "max": 0.02,
+     "step": 0.001,
+     "default": 0,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "color",
+     "name": "Edge colour",
+     "kind": "color",
+     "default": "#ffffff",
+     "simple": false
+    }
+   ],
+   "duration": {
+    "default": 0.6,
+    "min": 0.15,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.shape",
+   "category": "Transition",
+   "subcategory": "Shapes",
+   "name": "Shape reveal",
+   "description": "The next shot opens out of a circle, diamond, square or star.",
+   "purpose": "Spotlight a subject or close in on a detail; set the centre on the action.",
+   "tags": [
+    "iris",
+    "circle",
+    "diamond",
+    "star",
+    "spotlight",
+    "shape",
+    "reveal"
+   ],
+   "algorithm": "Signed distance to a rotated shape, compared with a radius that grows to cover the farthest corner.",
+   "parameters": [
+    {
+     "id": "shape",
+     "name": "Shape",
+     "kind": "enum",
+     "options": [
+      [
+       "circle",
+       "Circle"
+      ],
+      [
+       "diamond",
+       "Diamond"
+      ],
+      [
+       "square",
+       "Square"
+      ],
+      [
+       "star",
+       "Star"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "mode",
+     "name": "Way",
+     "kind": "enum",
+     "options": [
+      [
+       "open",
+       "Open out"
+      ],
+      [
+       "close",
+       "Close in"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "focus_x",
+     "name": "Centre (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "focus_y",
+     "name": "Centre (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "feather",
+     "name": "Feather",
+     "kind": "range",
+     "min": 0.002,
+     "max": 0.3,
+     "step": 0.002,
+     "default": 0.03,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "rotation",
+     "name": "Rotation",
+     "kind": "range",
+     "min": -180,
+     "max": 180,
+     "step": 1,
+     "default": 0,
+     "simple": false,
+     "unit": "\u00b0"
+    }
+   ],
+   "duration": {
+    "default": 0.7,
+    "min": 0.2,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.clock",
+   "category": "Transition",
+   "subcategory": "Shapes",
+   "name": "Clock wipe",
+   "description": "A hand sweeps round like a clock and uncovers the next shot.",
+   "purpose": "Time skips, countdowns and recaps.",
+   "tags": [
+    "clock",
+    "radial",
+    "sweep",
+    "time",
+    "countdown",
+    "pie"
+   ],
+   "algorithm": "Angle around a pivot from the start angle, against eased progress.",
+   "parameters": [
+    {
+     "id": "direction",
+     "name": "Direction",
+     "kind": "enum",
+     "options": [
+      [
+       "cw",
+       "Clockwise"
+      ],
+      [
+       "ccw",
+       "Anticlockwise"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "start",
+     "name": "Start angle",
+     "kind": "range",
+     "min": 0,
+     "max": 360,
+     "step": 1,
+     "default": 0,
+     "simple": true,
+     "unit": "\u00b0"
+    },
+    {
+     "id": "pivot_x",
+     "name": "Centre (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "pivot_y",
+     "name": "Centre (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "feather",
+     "name": "Feather",
+     "kind": "range",
+     "min": 0.002,
+     "max": 0.2,
+     "step": 0.001,
+     "default": 0.015,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.8,
+    "min": 0.2,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.blinds",
+   "category": "Transition",
+   "subcategory": "Shapes",
+   "name": "Shutter",
+   "description": "Slats open across the frame, one after another.",
+   "purpose": "Rhythmic, graphic changes that sit well on a beat.",
+   "tags": [
+    "blinds",
+    "shutter",
+    "slats",
+    "venetian",
+    "strips",
+    "stripes"
+   ],
+   "algorithm": "Each slat opens from its centre; slats start one after another by the stagger.",
+   "parameters": [
+    {
+     "id": "count",
+     "name": "Slats",
+     "kind": "range",
+     "min": 3,
+     "max": 40,
+     "step": 1,
+     "default": 9,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "orientation",
+     "name": "Slats run",
+     "kind": "enum",
+     "options": [
+      [
+       "vertical",
+       "Up and down"
+      ],
+      [
+       "horizontal",
+       "Across"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "stagger",
+     "name": "Stagger",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.7,
+    "min": 0.2,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.mosaic",
+   "category": "Transition",
+   "subcategory": "Shapes",
+   "name": "Grid mosaic",
+   "description": "Tiles flip from one shot to the next in a sweep, from the centre or at random.",
+   "purpose": "Playful, techy changes; random order for a scattered feel.",
+   "tags": [
+    "grid",
+    "tiles",
+    "mosaic",
+    "squares",
+    "checker"
+   ],
+   "algorithm": "Each tile grows the incoming shot from its centre, starting at a time set by the order.",
+   "parameters": [
+    {
+     "id": "tiles",
+     "name": "Tiles across",
+     "kind": "range",
+     "min": 3,
+     "max": 30,
+     "step": 1,
+     "default": 10,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "order",
+     "name": "Order",
+     "kind": "enum",
+     "options": [
+      [
+       "sweep",
+       "Sweep"
+      ],
+      [
+       "radial",
+       "From the centre"
+      ],
+      [
+       "random",
+       "Random"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "seed",
+     "name": "Variation",
+     "kind": "range",
+     "min": 0,
+     "max": 99,
+     "step": 1,
+     "default": 7,
+     "simple": false,
+     "unit": ""
+    }
+   ],
+   "duration": {
+    "default": 0.8,
+    "min": 0.3,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "light",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.cube",
+   "category": "Transition",
+   "subcategory": "3D",
+   "name": "Cube",
+   "description": "The shots sit on two sides of a cube that turns.",
+   "purpose": "A polished 3D move for intros, chapters and product shots.",
+   "tags": [
+    "cube",
+    "3d",
+    "rotate",
+    "box",
+    "turn",
+    "perspective"
+   ],
+   "algorithm": "Two faces of a box under perspective, solved per pixel; faces darken as they turn away.",
+   "parameters": [
+    {
+     "id": "direction",
+     "name": "Direction",
+     "kind": "enum",
+     "options": [
+      [
+       "left",
+       "Left"
+      ],
+      [
+       "right",
+       "Right"
+      ],
+      [
+       "up",
+       "Up"
+      ],
+      [
+       "down",
+       "Down"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "perspective",
+     "name": "Perspective",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.6,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "light",
+     "name": "Shading",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.45,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "background",
+     "name": "Background",
+     "kind": "color",
+     "default": "#000000",
+     "simple": false
+    }
+   ],
+   "duration": {
+    "default": 0.8,
+    "min": 0.3,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.flip",
+   "category": "Transition",
+   "subcategory": "3D",
+   "name": "Card flip",
+   "description": "The frame flips over like a card, with the next shot on the back.",
+   "purpose": "Reveals, before-and-after, and switching sides.",
+   "tags": [
+    "flip",
+    "card",
+    "turn over",
+    "3d",
+    "rotate"
+   ],
+   "algorithm": "A plane rotating 180\u00b0 under perspective; the back face shows the incoming shot the right way round.",
+   "parameters": [
+    {
+     "id": "axis",
+     "name": "Flip",
+     "kind": "enum",
+     "options": [
+      [
+       "horizontal",
+       "Sideways"
+      ],
+      [
+       "vertical",
+       "Over the top"
+      ]
+     ],
+     "default": 0,
+     "simple": true
+    },
+    {
+     "id": "perspective",
+     "name": "Perspective",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "zoom",
+     "name": "Pull back",
+     "kind": "range",
+     "min": 0,
+     "max": 0.5,
+     "step": 0.01,
+     "default": 0.15,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "background",
+     "name": "Background",
+     "kind": "color",
+     "default": "#000000",
+     "simple": false
+    }
+   ],
+   "duration": {
+    "default": 0.7,
+    "min": 0.3,
+    "max": 2.0
+   },
+   "eased": true,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": false,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "transition.impact",
+   "category": "Transition",
+   "subcategory": "Gaming",
+   "name": "Anime impact",
+   "description": "Speed lines burst from the action with a punch-in and a flash.",
+   "purpose": "Kills, clutches and big plays: an anime-style impact frame.",
+   "tags": [
+    "anime",
+    "speed lines",
+    "impact",
+    "manga",
+    "punch",
+    "hype"
+   ],
+   "algorithm": "Seeded radial line pattern outside an inner clear zone, punch-in zoom and a flash at the cut.",
+   "parameters": [
+    {
+     "id": "focus_x",
+     "name": "Centre (left to right)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "focus_y",
+     "name": "Centre (top to bottom)",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.5,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "lines",
+     "name": "Speed lines",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.7,
+     "simple": true,
+     "unit": ""
+    },
+    {
+     "id": "punch",
+     "name": "Punch-in",
+     "kind": "range",
+     "min": 0,
+     "max": 0.4,
+     "step": 0.01,
+     "default": 0.15,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "flash",
+     "name": "Flash",
+     "kind": "range",
+     "min": 0,
+     "max": 1,
+     "step": 0.01,
+     "default": 0.35,
+     "simple": false,
+     "unit": ""
+    },
+    {
+     "id": "color",
+     "name": "Line colour",
+     "kind": "color",
+     "default": "#ffffff",
+     "simple": false
+    }
+   ],
+   "duration": {
+    "default": 0.45,
+    "min": 0.15,
+    "max": 1.0
+   },
+   "eased": false,
+   "timing": "Centred on the cut; uses footage beyond it on both sides",
+   "media": [
+    "video",
+    "image"
+   ],
+   "preview": "WebGL 2 shader (editor)",
+   "export": "numpy renderer, same formula (lossless intermediate)",
+   "thumbnail": "Rendered live from the shader on two built-in pictures",
+   "performance": "medium",
+   "flashing": true,
+   "dependencies": [
+    "numpy (export)",
+    "WebGL 2 (preview)"
+   ],
+   "licence": "Original (Waver)",
+   "version": 1,
+   "status": "Export verified",
+   "evidence": "tests/transitions_test.py (WebGL vs numpy, 5 progress points, default and changed settings); tests/backend_test.py export"
+  },
+  {
+   "id": "clip_sound.tide",
+   "category": "Clip sound",
+   "subcategory": "Waver",
+   "name": "Tide",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.tide-low",
+   "category": "Clip sound",
+   "subcategory": "Waver",
+   "name": "Tide Low",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.marimba-tap",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Marimba Tap",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.marimba-double",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Marimba Double",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.marimba-rise",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Marimba Rise",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.vibes",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Vibes",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.vibes-fifth",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Vibes Fifth",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.kalimba",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Kalimba",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.kalimba-pair",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Kalimba Pair",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.steel-pan",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Steel Pan",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.music-box",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Music Box",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.wood-tap",
+   "category": "Clip sound",
+   "subcategory": "Mallets",
+   "name": "Wood Tap",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.glass",
+   "category": "Clip sound",
+   "subcategory": "Bells",
+   "name": "Glass",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.glass-pair",
+   "category": "Clip sound",
+   "subcategory": "Bells",
+   "name": "Glass Pair",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.soft-bell",
+   "category": "Clip sound",
+   "subcategory": "Bells",
+   "name": "Soft Bell",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.bell-keys",
+   "category": "Clip sound",
+   "subcategory": "Bells",
+   "name": "Bell Keys",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.wind-chime",
+   "category": "Clip sound",
+   "subcategory": "Bells",
+   "name": "Wind Chime",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.gentle-ding",
+   "category": "Clip sound",
+   "subcategory": "Bells",
+   "name": "Gentle Ding",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.soft-keys",
+   "category": "Clip sound",
+   "subcategory": "Keys",
+   "name": "Soft Keys",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.keys-chord",
+   "category": "Clip sound",
+   "subcategory": "Keys",
+   "name": "Keys Chord",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.keys-rise",
+   "category": "Clip sound",
+   "subcategory": "Keys",
+   "name": "Keys Rise",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.keys-fifth",
+   "category": "Clip sound",
+   "subcategory": "Keys",
+   "name": "Keys Fifth",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.soft-pluck",
+   "category": "Clip sound",
+   "subcategory": "Strings",
+   "name": "Soft Pluck",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.pluck-duo",
+   "category": "Clip sound",
+   "subcategory": "Strings",
+   "name": "Pluck Duo",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.harp-up",
+   "category": "Clip sound",
+   "subcategory": "Strings",
+   "name": "Harp Up",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.bright-pluck",
+   "category": "Clip sound",
+   "subcategory": "Strings",
+   "name": "Bright Pluck",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.pop",
+   "category": "Clip sound",
+   "subcategory": "Pops",
+   "name": "Pop",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.bubble",
+   "category": "Clip sound",
+   "subcategory": "Pops",
+   "name": "Bubble",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.double-pop",
+   "category": "Clip sound",
+   "subcategory": "Pops",
+   "name": "Double Pop",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.droplet",
+   "category": "Clip sound",
+   "subcategory": "Pops",
+   "name": "Droplet",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.cork",
+   "category": "Clip sound",
+   "subcategory": "Pops",
+   "name": "Cork",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.two-tone",
+   "category": "Clip sound",
+   "subcategory": "Tones",
+   "name": "Two Tone",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.three-tone",
+   "category": "Clip sound",
+   "subcategory": "Tones",
+   "name": "Three Tone",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.octave",
+   "category": "Clip sound",
+   "subcategory": "Tones",
+   "name": "Octave",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.glide-up",
+   "category": "Clip sound",
+   "subcategory": "Tones",
+   "name": "Glide Up",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.soft-confirm",
+   "category": "Clip sound",
+   "subcategory": "Tones",
+   "name": "Soft Confirm",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.air-swish",
+   "category": "Clip sound",
+   "subcategory": "Motion",
+   "name": "Air Swish",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.whoosh-in",
+   "category": "Clip sound",
+   "subcategory": "Motion",
+   "name": "Whoosh In",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.swish-glass",
+   "category": "Clip sound",
+   "subcategory": "Motion",
+   "name": "Swish Glass",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.riser",
+   "category": "Clip sound",
+   "subcategory": "Motion",
+   "name": "Riser",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.shutter",
+   "category": "Clip sound",
+   "subcategory": "Camera",
+   "name": "Shutter",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.soft-shutter",
+   "category": "Clip sound",
+   "subcategory": "Camera",
+   "name": "Soft Shutter",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.snap-ding",
+   "category": "Clip sound",
+   "subcategory": "Camera",
+   "name": "Snap Ding",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.deep-pop",
+   "category": "Clip sound",
+   "subcategory": "Percussion",
+   "name": "Deep Pop",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.thock",
+   "category": "Clip sound",
+   "subcategory": "Percussion",
+   "name": "Thock",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.tick-tock",
+   "category": "Clip sound",
+   "subcategory": "Percussion",
+   "name": "Tick Tock",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.coin",
+   "category": "Clip sound",
+   "subcategory": "Game",
+   "name": "Coin",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.level-up",
+   "category": "Clip sound",
+   "subcategory": "Game",
+   "name": "Level Up",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.reward",
+   "category": "Clip sound",
+   "subcategory": "Game",
+   "name": "Reward",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.power-chime",
+   "category": "Clip sound",
+   "subcategory": "Game",
+   "name": "Power Chime",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-single-drop",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Single Drop",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-drop-pair",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Drop Pair",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-cave-drip",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Cave Drip",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-drip-plink",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Drip Plink",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-rain-tap",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Rain Tap",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-drop-scale",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Drop Scale",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-leaf-drip",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Leaf Drip",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-deep-drop",
+   "category": "Clip sound",
+   "subcategory": "Drops",
+   "name": "Deep Drop",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-bubble-rise",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Bubble Rise",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-bubble-burst",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Bubble Burst",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-little-bubble",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Little Bubble",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-big-bubble",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Big Bubble",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-bubble-chime",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Bubble Chime",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-fizz",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Fizz",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-bubble-chord",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Bubble Chord",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-bubble-trail",
+   "category": "Clip sound",
+   "subcategory": "Bubbles",
+   "name": "Bubble Trail",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-small-wave",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Small Wave",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-wave-swell",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Wave Swell",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-shore-wash",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Shore Wash",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-surf-hit",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Surf Hit",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-wave-ding",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Wave Ding",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-tide-pull",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Tide Pull",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-crest",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Crest",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-gentle-lap",
+   "category": "Clip sound",
+   "subcategory": "Waves",
+   "name": "Gentle Lap",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-submerge",
+   "category": "Clip sound",
+   "subcategory": "Underwater",
+   "name": "Submerge",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-deep-ping",
+   "category": "Clip sound",
+   "subcategory": "Underwater",
+   "name": "Deep Ping",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-muffled-chime",
+   "category": "Clip sound",
+   "subcategory": "Underwater",
+   "name": "Muffled Chime",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-pressure",
+   "category": "Clip sound",
+   "subcategory": "Underwater",
+   "name": "Pressure",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-underwater-pop",
+   "category": "Clip sound",
+   "subcategory": "Underwater",
+   "name": "Underwater Pop",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-diver-bubbles",
+   "category": "Clip sound",
+   "subcategory": "Underwater",
+   "name": "Diver Bubbles",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-abyss",
+   "category": "Clip sound",
+   "subcategory": "Underwater",
+   "name": "Abyss",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-sonar-ping",
+   "category": "Clip sound",
+   "subcategory": "Sonar",
+   "name": "Sonar Ping",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-sonar-double",
+   "category": "Clip sound",
+   "subcategory": "Sonar",
+   "name": "Sonar Double",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-sonar-echo",
+   "category": "Clip sound",
+   "subcategory": "Sonar",
+   "name": "Sonar Echo",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-sonar-sweep",
+   "category": "Clip sound",
+   "subcategory": "Sonar",
+   "name": "Sonar Sweep",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-echo-locate",
+   "category": "Clip sound",
+   "subcategory": "Sonar",
+   "name": "Echo Locate",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-ripple-chime",
+   "category": "Clip sound",
+   "subcategory": "Ripples",
+   "name": "Ripple Chime",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-ripple-glass",
+   "category": "Clip sound",
+   "subcategory": "Ripples",
+   "name": "Ripple Glass",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-ripple-rise",
+   "category": "Clip sound",
+   "subcategory": "Ripples",
+   "name": "Ripple Rise",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-water-glass",
+   "category": "Clip sound",
+   "subcategory": "Ripples",
+   "name": "Water Glass",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-ripple-keys",
+   "category": "Clip sound",
+   "subcategory": "Ripples",
+   "name": "Ripple Keys",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-liquid-pluck",
+   "category": "Clip sound",
+   "subcategory": "Ripples",
+   "name": "Liquid Pluck",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-whale-call",
+   "category": "Clip sound",
+   "subcategory": "Sea life",
+   "name": "Whale Call",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-dolphin-chirp",
+   "category": "Clip sound",
+   "subcategory": "Sea life",
+   "name": "Dolphin Chirp",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-shell-hum",
+   "category": "Clip sound",
+   "subcategory": "Sea life",
+   "name": "Shell Hum",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-siren-song",
+   "category": "Clip sound",
+   "subcategory": "Sea life",
+   "name": "Siren Song",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-tide-rise-2",
+   "category": "Clip sound",
+   "subcategory": "Tide",
+   "name": "Tide Rise",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-moon-tide",
+   "category": "Clip sound",
+   "subcategory": "Tide",
+   "name": "Moon Tide",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-low-tide",
+   "category": "Clip sound",
+   "subcategory": "Tide",
+   "name": "Low Tide",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  },
+  {
+   "id": "clip_sound.ocean-riptide",
+   "category": "Clip sound",
+   "subcategory": "Tide",
+   "name": "Riptide",
+   "algorithm": "Synthesised in Python (modal/FM/Karplus-Strong voices), stereo convolution reverb, levelled",
+   "licence": "Original (Waver)",
+   "version": 2,
+   "status": "Implemented",
+   "evidence": "Rendered and measured (peak, stereo correlation, spectral centroid); heard by the owner"
+  }
+ ]
+}

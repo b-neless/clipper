@@ -39,7 +39,7 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "numpy", "matplotlib", "pytest", "IPython", "webview.platforms.gtk",
+    excludes=["tkinter", "matplotlib", "pytest", "IPython", "webview.platforms.gtk",
               "webview.platforms.qt", "webview.platforms.cocoa", "webview.platforms.android"],
     noarchive=False,
 )

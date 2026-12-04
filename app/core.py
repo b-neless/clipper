@@ -14,7 +14,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import clip_sounds, APP_NAME, BUILD, COMMIT, VERSION, audio, ffmpeg_tools, hardware, selftest, updater, win32
+from . import clip_sounds, APP_NAME, BUILD, COMMIT, VERSION, audio, ffmpeg_tools, hardware, selftest, updater, win32, transitions
 from .assets import Assets
 from .editor import Exporter
 from .games import GameDetector
@@ -911,6 +911,14 @@ class Api:
     def quit(self):
         threading.Timer(0.3, self.app.request_exit, args=(0,)).start()
         return True
+
+    _transitions = None
+
+    def transitions(self):
+        """Every transition: metadata, parameters and its preview shader (the export runs the same formulas)."""
+        if Api._transitions is None:
+            Api._transitions = transitions.catalogue()
+        return Api._transitions
 
     def show_window(self, show=True):
         """Another launch of the same version hands over to this one (it brings the window up)."""

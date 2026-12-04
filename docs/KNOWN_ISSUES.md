@@ -27,6 +27,12 @@ Capture restarts keep what's already recorded, but footage in a different format
 ## Resizing on the graphics card is NVIDIA-only for now
 With NVIDIA, a screen recorded smaller than it is gets resized on the graphics card. With AMD, Intel and the CPU encoder, resizing still happens on the processor, which costs performance. Capture setup says when that's happening and offers full resolution instead.
 
+## Transitions take a while to export
+Transitions are rendered on the processor, frame by frame, before the rest of the export. On the 2-core test machine a
+1080p frame takes 0.04 s (Dissolve, Wipe) to 2 s (Dream dissolve, Whip pan, RGB fracture); a gaming PC with more cores is
+several times faster, and only the frames inside transitions pay this. The export's progress bar includes it.
+In the preview the sound switches at the middle of a transition; the export crossfades it.
+
 ## Other limits
 - **The clip card can't show over exclusive full-screen games.** It's a normal always-on-top window, so it appears over borderless and windowed games (most games' default) but not over exclusive full screen. ShadowPlay and similar tools draw inside the game with an injected overlay; Waver doesn't inject into games (anti-cheat). The clip sound still plays.
 - **Waver starts with Windows by default (in the tray).** It uses a little memory and keeps the replay buffer running from sign-in. Turn it off in *Settings → General → Open Waver when Windows starts*, or in Windows' *Startup apps*.

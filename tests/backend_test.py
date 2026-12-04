@@ -78,6 +78,11 @@ for fmt, extra in (("gif", {}), ("mp3", {}), ("webm", {}), ("mp4", {"target_mb":
 print("fast trim:", run_job(api("export_trim", id=clip["id"], a=1, b=4)))
 vids = [e["id"] for e in api("library")["items"] if e["kind"] == "clip"][:3]
 print("montage:", run_job(api("export_montage", ids=vids, opts={"resolution": "720"})))
+proj_tr = {"clip_id": clip["id"], "segments": [{"a": 0.3, "b": 2.0, "speed": 1, "tr": {"id": "whip", "dur": 0.4}},
+           {"a": 3.0, "b": 5.0, "speed": 1, "tr": {"id": "signature", "dur": 0.6, "params": {"angle": 90}}}, {"a": 5.0, "b": 5.8, "speed": 1}],
+           "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+           "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Transitions"}}
+print("edit transitions:", run_job(api("export", project=proj_tr)), "expected dur", round(1.7 + 2.0 + 0.8, 2))
 print("export history:", len(api("exports")["history"]))
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

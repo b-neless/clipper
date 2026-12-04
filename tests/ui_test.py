@@ -40,7 +40,7 @@ def wait_js(pg, expr, timeout=60):
 
 try:
     with sync_playwright() as p:
-        b = p.chromium.launch(executable_path=CHROME, args=["--autoplay-policy=no-user-gesture-required"])
+        b = p.chromium.launch(executable_path=CHROME, args=["--autoplay-policy=no-user-gesture-required", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         pg = b.new_page(viewport={"width": 1440, "height": 900})
         pg.on("console", lambda m: errors.append(f"{m.type}: {m.text}") if m.type in ("error", "warning") else None)
         pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
@@ -135,6 +135,11 @@ try:
         pg.click(".tabs [data-tab=look]"); time.sleep(0.3)
         pg.click("#insp .seg button:has-text('Cinematic')"); time.sleep(0.3)
         shot(pg, "editor_look")
+        pg.click(".cut-chip >> nth=0"); time.sleep(1.5)
+        pg.click('.tr-tile[data-tr="whip"] >> nth=0'); time.sleep(0.6)
+        shot(pg, "editor_transitions")
+        pg.evaluate("seek(keptSegs()[0].b - 0.05)"); time.sleep(1.5)
+        print("transition:", pg.evaluate("JSON.stringify(trPlan().map(x => [x.tr.id, +x.d.toFixed(3)]))"), "preview drawn:", pg.evaluate("!!(TR.canvas && !TR.canvas.hidden)"))
         # mute a range on the first audio track by dragging
         lane = pg.query_selector(".lane.audio").bounding_box()
         pg.mouse.move(x(5), lane["y"] + 20); pg.mouse.down(); pg.mouse.move(x(6.5), lane["y"] + 20, steps=6); pg.mouse.up()

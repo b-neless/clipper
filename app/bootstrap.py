@@ -14,11 +14,11 @@ log = logging.getLogger("bootstrap")
 
 REQUIREMENTS = APP_DIR / "requirements.txt"
 MODULES = {"pywebview": "webview", "pyaudiowpatch": "pyaudiowpatch", "pystray": "pystray", "Pillow": "PIL",
-           "psutil": "psutil"}
+           "psutil": "psutil", "numpy": "numpy"}
 
 
 def _missing():
-    names = ["pywebview", "psutil"] + (["pyaudiowpatch", "pystray", "Pillow"] if IS_WIN else [])
+    names = ["pywebview", "psutil", "numpy"] + (["pyaudiowpatch", "pystray", "Pillow"] if IS_WIN else [])
     return [n for n in names if importlib.util.find_spec(MODULES[n]) is None]
 
 

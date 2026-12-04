@@ -57,6 +57,7 @@ Every item has one status:
 |---|---|---|
 | Library (folders, favourites, notes, trash, cleanup, smart search, storage) | Functional | `tests/backend_test.py`, `tests/ui_test.py` |
 | Editor and exports (all formats in [FEATURE_MATRIX](FEATURE_MATRIX.md)) | Functional | Output files probed for size, duration and streams |
+| Transitions (27; preview and export from the same formulas) | Functional | `tests/transitions_test.py`, `backend_test`, `ui_test`. The packaged app's self-test renders a transition frame on the Windows runner; preview on a real GPU and export speed on a gaming PC not yet seen |
 
 ## Not started (needs a backend, accounts and your authorisation)
 Everything in the PROJECT WAVER ecosystem sections that needs servers: accounts, profiles, cloud clips and share links, messaging, voice, communities, streaming, mobile apps, AI features that need a hosted model, and moderation. None of it is shown in the app. See [ROADMAP](ROADMAP.md).
