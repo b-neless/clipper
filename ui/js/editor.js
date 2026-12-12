@@ -206,6 +206,7 @@ function setPlayIcon() { $("#tp-play-icon").innerHTML = Ed.playing ? '<path d="M
 
 function frame(gen) {
   if (!Ed.active || gen !== Ed.gen) return;
+  try {
   let t = video.currentTime;
   if (Ed.playing) {
     const prate = +$("#tp-rate").value || 1;
@@ -249,7 +250,11 @@ function frame(gen) {
   const fi = Ed.exp.fade_in, fo = Ed.exp.fade_out;
   video.style.opacity = fi && o < fi ? Math.max(0.05, o / fi) : fo && o > F - fo ? Math.max(0.05, (F - o) / fo) : 1;
   drawPlayhead(t);
-  requestAnimationFrame(() => frame(gen));
+  } catch (e) {
+    console.warn("preview frame", e);   // never let one bad frame kill the loop (that froze the preview on resize)
+  } finally {
+    if (Ed.active && gen === Ed.gen) requestAnimationFrame(() => frame(gen));
+  }
 }
 function drawPlayhead(t) {
   $("#tp-time").textContent = fmt(t);
@@ -261,8 +266,8 @@ function drawPlayhead(t) {
   renderTextLayer(t); renderOverlayLayer(t);
   if (!Ed.playing) TR.still(t);
   AN.update(t);
-  FX.update(t);
-  COL.draw();
+  try { FX.update(t); } catch (e) { console.warn("fx draw", e); }   // a GL throw here used to kill the whole loop
+  try { COL.draw(); } catch (e) { console.warn("colour draw", e); }
   if (Ed.playing) { const sc = $("#tl-scroll"), x = xOf(t); if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
 }
 
@@ -610,7 +615,7 @@ function drag(e, onMove, onUp) {
   const up = (ev) => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); onUp(ev, moved); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 }
-function findItem(type, id) { return { text: Ed.texts, img: Ed.overlays, sfx: Ed.sfx, fx: Ed.effects }[type].find((x) => x.id === id); }
+function findItem(type, id) { return ({ text: Ed.texts, img: Ed.overlays, sfx: Ed.sfx, fx: Ed.effects }[type] || []).find((x) => x.id === id); }
 function wireTimeline() {
   $("#tl-canvas").onmousedown = (e) => {
     if (e.button !== 0) return;
@@ -648,6 +653,7 @@ function wireTimeline() {
     if (blk && Ed.multi.length && isSelected({ type: blk.dataset.blk, id: blk.dataset.id })) {
       const items = selection().filter((x) => x.type !== "piece").map((x) => findItem(x.type, x.id)).filter(Boolean);
       const starts = items.map((o) => o.start), before = Ed.snapshot();
+      const keys0 = items.map((o) => (o.keys ? o.keys.map((k) => ({ ...k })) : null));  // shift keyframes with the block
       const lo = Math.min(...starts), hi = Math.max(...items.map((o) => o.end ?? o.start + (o.dur || 1)));
       return drag(e, (ev, dx) => {
         let dt = clamp(dtOf(dx), -lo, Ed.D - hi), guideX = null;
@@ -656,7 +662,7 @@ function wireTimeline() {
           if (sl.x != null && (sh.x == null || Math.abs(sl.x - xOf(lo + dt)) <= Math.abs(sh.x - xOf(hi + dt)))) { dt = clamp(sl.t - lo, -lo, Ed.D - hi); guideX = xOf(lo + dt); }
           else if (sh.x != null) { dt = clamp(sh.t - hi, -lo, Ed.D - hi); guideX = xOf(hi + dt); }
         }
-        items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; o.start = starts[k] + dt; if (o.end != null) o.end = o.start + len; });
+        items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; o.start = starts[k] + dt; if (o.end != null) o.end = o.start + len; if (keys0[k]) o.keys = keys0[k].map((kf) => ({ ...kf, t: +(kf.t + dt).toFixed(3) })); });
         renderTL();
         guideX == null ? hideGuide() : showGuide(guideX);
       }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); else seek(t); });

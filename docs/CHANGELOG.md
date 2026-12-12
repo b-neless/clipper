@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased: editor resize-freeze + capture reliability + clip sound
+
+**Fixed**
+- **The preview no longer freezes (the "resize doesn't resize — you still see how it used to be" bug).** The editor preview is driven by a 60fps loop that repaints the video, text, overlays, effects and colour every frame. The loop only rescheduled itself on its last line, *after* drawing — so if a WebGL draw threw once (a transient bad video frame, a GPU/context hiccup), the exception skipped the reschedule and the whole loop died, leaving the preview frozen on the old frame while edits appeared to do nothing. The two effect/colour draws weren't guarded, unlike the transition and animation draws which already were. Now the frame loop always reschedules even if a frame throws (try/finally), and the effects (`FX.update`) and colour (`COL.draw`) draws are each wrapped so one failing can't kill the loop or skip the other. (`ui/js/editor.js` `frame`/`drawPlayhead`.)
+- **Dragging several selected items at once now moves their keyframes too.** A multi-select drag repositioned the blocks but left their animation keyframes at the old times (single-block drag, duplicate, paste and move-to-playhead already shifted them) — so a keyframed item's motion stayed anchored at the wrong place after a group move. (`ui/js/editor.js` group-drag.)
+- **A clip is no longer lost if you stop or close Waver right after pressing clip.** `stop()` only waited for an in-flight save during its "fill" phase; a fully-buffered clip's snapshot+remux ran unguarded, so tearing down capture a split-second after clipping could delete the buffer segments mid-save. `stop()` now always waits for any in-flight save to finish before deleting the buffer. (`app/recorder.py` `stop`.)
+- **The clip sound no longer gets cut off on a partial multi-source save.** When some sources saved and one failed, Waver played the "clip" chime and the "error" chime back-to-back; Windows' async sound has one slot, so the error chime cancelled the clip chime — the likely cause of "the clip sound sometimes doesn't play," and more common now that multi-monitor "record all" makes multi-source saves normal. The error chime now plays only when nothing saved; a partial failure still shows as a notification. The selected clip sound is also pre-rendered at boot so the first clip's chime isn't late. (`app/recorder.py` save path, `app/core.py` boot.)
+
 ## Unreleased: clip card has no white, without WebView2 transparency
 
 **Fixed**

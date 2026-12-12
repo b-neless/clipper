@@ -201,6 +201,18 @@ try:
         if end_after > 6.0: errors.append(f"resize did not shorten block: end={end_after}")
         if blk_n != 1: errors.append(f"stale timeline block after resize: {blk_n}")
         if vis_before != 1 or vis_after != 0: errors.append(f"preview not updated after resize: before={vis_before} after={vis_after} (expected 1 then 0)")
+
+        # the preview loop must survive a throwing WebGL draw. A GL exception in FX.update used to skip the RAF
+        # reschedule and freeze the preview on the old frame -> "resize doesn't resize, you still see how it used to be".
+        pg.evaluate("""() => { window.__rt = 0; window.__rtOld = renderTextLayer;
+            renderTextLayer = (t) => { window.__rt++; return window.__rtOld(t); };
+            window.__fxOld = FX.update; FX.update = () => { throw new Error('boom'); }; }""")
+        time.sleep(0.5)
+        rt = pg.evaluate("window.__rt")
+        pg.evaluate("renderTextLayer = window.__rtOld; FX.update = window.__fxOld;")
+        print("preview frames after FX.update throws (0.5s):", rt)
+        if rt < 3: errors.append(f"preview loop stalled when FX.update threw: only {rt} frames in 0.5s (resize-freeze bug)")
+
         pg.evaluate("Ed.texts=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
         pg.click(".tabs [data-tab=media]"); time.sleep(1)
         shot(pg, "editor_media")
