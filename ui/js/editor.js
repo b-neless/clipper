@@ -154,9 +154,13 @@ function redo() { if (!Ed.fut.length) return; Ed.hist.push(Ed.snapshot()); Ed.re
 /* The parts that play, in order. Neighbouring pieces at the same speed join up unless there's a transition between
    them; p is the last piece of each part (where the transition into the next part lives). */
 function keptSegs() {
+  // Kept parts in OUTPUT order. By default that's array order (p.order unset -> the index), so this is unchanged for
+  // every existing project; "Move earlier/later" sets p.order to play parts in a different order (preview and export
+  // both follow this list, so they stay in lockstep).
+  const kept = Ed.pieces.map((p, i) => ({ p, i })).filter(({ p }) => !p.off)
+    .sort((A, B) => (A.p.order ?? A.i) - (B.p.order ?? B.i) || A.i - B.i);
   const out = [];
-  Ed.pieces.forEach((p, i) => {
-    if (p.off) return;
+  kept.forEach(({ p, i }) => {
     const a = Math.max(p.a, Ed.inT), b = Math.min(p.b, Ed.outT);
     if (b - a > 0.04) {
       const last = out[out.length - 1];
@@ -168,7 +172,26 @@ function keptSegs() {
 }
 const finalLength = () => keptSegs().reduce((s, x) => s + (x.b - x.a) / x.speed, 0);
 const segAt = (t) => keptSegs().find((x) => t >= x.a && t < x.b);
-function outTime(t) { let o = 0; for (const s of keptSegs()) { if (t < s.a) return o; if (t <= s.b) return o + (t - s.a) / s.speed; o += (s.b - s.a) / s.speed; } return o; }
+function outTime(t) {
+  // Map a source time to its position in the output, summing durations in OUTPUT (keptSegs) order so it stays correct
+  // when parts are reordered. For the default order this is identical to the old source-sorted sum.
+  const segs = keptSegs(); let o = 0;
+  for (const s of segs) { if (t >= s.a && t <= s.b) return o + (t - s.a) / s.speed; o += (s.b - s.a) / s.speed; }
+  let before = 0; for (const s of segs) if (s.b <= t) before += (s.b - s.a) / s.speed; return before;  // in a gap/trimmed: best effort
+}
+const keptParts = () => Ed.pieces.map((p, idx) => ({ p, idx })).filter(({ p }) => !p.off)
+  .sort((A, B) => (A.p.order ?? A.idx) - (B.p.order ?? B.idx) || A.idx - B.idx);
+function partOutPos(i) { const k = keptParts(); return { pos: k.findIndex((x) => x.idx === i), n: k.length }; }
+function movePart(i, dir) {  // reorder a video part in the OUTPUT sequence (-1 earlier, +1 later); preview and export both follow it
+  edit(() => {
+    const kept = keptParts();
+    kept.forEach((k, seq) => { k.p.order = seq; });   // make every kept part's order explicit, then swap two neighbours
+    const pos = kept.findIndex((k) => k.idx === i), swap = pos + dir;
+    if (pos < 0 || swap < 0 || swap >= kept.length) return;
+    const t = kept[pos].p.order; kept[pos].p.order = kept[swap].p.order; kept[swap].p.order = t;
+  });
+  TR.invalidate(); redrawAll();
+}
 
 /* ---------------------------------------------------------------- playback */
 function ensureAudio() {
@@ -180,6 +203,8 @@ function setGain(i, g) { if (Ed.previewMuted) g = 0; if (Ed.gains[i]) Ed.gains[i
 function seek(t) {
   if (!Ed.a) return;
   t = clamp(t, 0, Ed.D);
+  const si = keptSegs().findIndex((s) => t >= s.a - 0.02 && t < s.b);  // keep output playback position in sync with a manual seek
+  if (si >= 0) Ed.playIdx = si;
   video.currentTime = t;
   Ed.audios.forEach((au) => { try { au.currentTime = t; } catch { /* loading */ } });
   Ed.lastT = t;
@@ -214,11 +239,13 @@ function frame(gen) {
     else if (TR.active) t = TR.tick(t, prate);      // mid-transition: both videos through the shader
     else {
       const segs = keptSegs();
-      let cur = segs.find((s) => t >= s.a - 0.02 && t < s.b);
+      const idx = segs.findIndex((s) => t >= s.a - 0.02 && t < s.b);
+      if (idx >= 0) Ed.playIdx = idx;      // remember which output part we're playing, so the next one follows output order
+      let cur = segs[idx];
       if (!cur) {
-        const next = segs.find((s) => s.a > t);
-        if (next) { seek(next.a); t = next.a; cur = next; }
-        else if (Ed.loop && segs.length) { seek(segs[0].a); t = segs[0].a; cur = segs[0]; }
+        const next = segs[(Ed.playIdx ?? -1) + 1];  // the next part in OUTPUT order (not the next by source time)
+        if (next) { Ed.playIdx = (Ed.playIdx ?? -1) + 1; seek(next.a); t = next.a; cur = next; }
+        else if (Ed.loop && segs.length) { Ed.playIdx = 0; seek(segs[0].a); t = segs[0].a; cur = segs[0]; }
         else { pause(); t = Math.min(t, Ed.outT); seek(t); }
       }
       const rate = (cur?.speed || 1) * prate;
@@ -568,8 +595,13 @@ function renderTL() {
     return buildTimeline();   // a track was added or removed: rebuild the lane stack (which calls renderTL again)
   }
   const sel = Ed.sel;
+  const _kept = keptParts(), _src = [..._kept].sort((A, B) => A.idx - B.idx);
+  const _reordered = _kept.some((k, s) => k.idx !== _src[s].idx);          // parts play in a different order than the source
+  const _outPos = new Map(_kept.map((k, s) => [k.idx, s + 1]));
   put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
-    style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } }, (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
+    style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } },
+    _reordered && !p.off ? h("span", { class: "ord", "data-tip": `Plays ${_outPos.get(i)}${_outPos.get(i) === 1 ? "st" : _outPos.get(i) === 2 ? "nd" : _outPos.get(i) === 3 ? "rd" : "th"} - right-click to move` }, _outPos.get(i)) : null,
+    (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
     Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline(), animTimeline());
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px",

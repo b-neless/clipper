@@ -233,6 +233,17 @@ try:
         if tk != 1: errors.append(f"Ctrl+ArrowUp did not move the overlay up a track: track={tk}")
 
         pg.evaluate("Ed.texts=[]; Ed.overlays=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
+
+        # reorder: on two parts (different speeds so they don't merge), move the first later -> output order swaps.
+        # Save and restore the real piece state so the later transition/animation tests still see the earlier splits.
+        pg.evaluate("window.__svPieces = JSON.stringify({p: Ed.pieces, i: Ed.inT, o: Ed.outT})")
+        pg.evaluate("(() => { const D = Ed.D; Ed.pieces = [{a:0,b:D/2,speed:1},{a:D/2,b:D,speed:2}]; Ed.inT = 0; Ed.outT = D; Ed.sel = null; changed(); buildTimeline(); })()")
+        time.sleep(0.2)
+        reorder = json.loads(pg.evaluate("(() => { const r = (v) => Math.round(v*100)/100; const b4 = keptSegs().map(s=>r(s.a)); movePart(0,1); const af = keptSegs().map(s=>r(s.a)); return JSON.stringify({b4, af, half: r(Ed.D/2)}); })()"))
+        print("reorder keptSegs a-values before:", reorder["b4"], "after:", reorder["af"])
+        if not (len(reorder["af"]) == 2 and reorder["af"][0] == reorder["half"] and reorder["af"][1] == 0):
+            errors.append(f"movePart did not reorder the output: {reorder}")
+        pg.evaluate("(() => { const s = JSON.parse(window.__svPieces); Ed.pieces = s.p; Ed.inT = s.i; Ed.outT = s.o; Ed.sel = null; changed(); buildTimeline(); })()"); time.sleep(0.2)
         pg.click(".tabs [data-tab=media]"); time.sleep(1)
         shot(pg, "editor_media")
         # the Media panel search filters the asset lists (CapCut-style browsable panel)

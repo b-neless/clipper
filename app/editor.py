@@ -97,7 +97,9 @@ def _segments(project, dur):
         sp = min(max(float(sp or 1), 0.25), 4.0)
         if b - a >= 0.05:
             items.append(((a, b, sp), tr if isinstance(tr, dict) else None, flip_filters(flip), anim))
-    items.sort(key=lambda x: x[0])
+    # Keep the editor's given order: it sends segments in output order (keptSegs), which the preview plays in the same
+    # order. For an un-reordered project that order is already source-ascending, so this changes nothing; when parts are
+    # reordered it is what keeps the export matching the preview. (Do NOT re-sort by source time here.)
     if not items:
         raise ValueError("Nothing left to export - every part is cut out")
     return [x[0] for x in items], [x[1] for x in items], [x[2] for x in items], [x[3] for x in items]

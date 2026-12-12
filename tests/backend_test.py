@@ -332,6 +332,16 @@ print("volume expr:", volume_expr(duck_proj["tracks"][0]["vk"])[:60], "...")
 print("ducked track dB start vs middle:", ends, mid)
 assert djob["state"] == "done" and ends is not None and mid is not None and ends - mid > 8, (ends, mid)
 
+# --- reorder: the export must play parts in the order the editor sends (keptSegs), not re-sorted by source time ---
+from app.editor import _segments
+# default (already source-ascending) is unchanged
+d_segs, _, _, _ = _segments({"segments": [{"a": 0, "b": 4, "speed": 1}, {"a": 4, "b": 8, "speed": 1}]}, 8)
+# reordered: second source half sent first -> must come out first (no re-sort)
+r_segs, _, _, _ = _segments({"segments": [{"a": 4, "b": 8, "speed": 1}, {"a": 0, "b": 4, "speed": 1}]}, 8)
+print("export order default:", [s[0] for s in d_segs], "| reordered:", [s[0] for s in r_segs])
+assert [s[0] for s in d_segs] == [0.0, 4.0], d_segs
+assert [s[0] for s in r_segs] == [4.0, 0.0], ("export re-sorted segments and broke reorder", r_segs)
+
 # --- regression: a clip must never include footage from an earlier session or an un-pruned old segment ---
 # Root cause (fixed): capture used one fixed temp folder (waver_buffer) and the only guard against stale footage
 # was an in-place rmtree with ignore_errors=True on each fresh start. If that delete failed (a .ts still held open
