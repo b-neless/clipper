@@ -332,5 +332,51 @@ print("volume expr:", volume_expr(duck_proj["tracks"][0]["vk"])[:60], "...")
 print("ducked track dB start vs middle:", ends, mid)
 assert djob["state"] == "done" and ends is not None and mid is not None and ends - mid > 8, (ends, mid)
 
+# --- regression: a clip must never include footage from an earlier session or an un-pruned old segment ---
+# Root cause (fixed): capture used one fixed temp folder (waver_buffer) and the only guard against stale footage
+# was an in-place rmtree with ignore_errors=True on each fresh start. If that delete failed (a .ts still held open
+# by a just-killed FFmpeg or antivirus on Windows), the leftover run folders - which carry no session identity -
+# were treated as the current session's own earlier runs and joined into a clip. Capture now records into a
+# per-session folder, so nothing recorded before a fresh start is ever reachable, even when the old folder survives.
+import app.recorder as _recmod
+print("--- stale-buffer isolation ---")
+app.recorder.stop(); wait(lambda: not app.recorder.running, 10)
+reg_base = Path(tmp) / "reg_buffer"
+app.recorder.buffer_base = reg_base
+app.recorder.buffer_dir = reg_base
+app.recorder.session_id = None
+# A "previous session" left a finished run straight under the base, in the very place/format a new session would use.
+stale = reg_base / "screen-0" / "g00001"
+stale.mkdir(parents=True)
+for n in range(3):
+    (stale / f"seg{n:06d}.ts").write_bytes(b"STALE-FOOTAGE-FROM-A-PREVIOUS-SESSION" * 64)
+(stale / "segments.csv").write_text("".join(f"seg{n:06d}.ts,{n}.000000,{n+1}.000000\n" for n in range(3)))
+(stale / "run.json").write_text(json.dumps({"signature": "x", "t0": time.time() - 999}))
+stale_segs = sorted(stale.glob("seg*.ts"))
+# Simulate the documented failure: deleting the old buffer doesn't actually remove it (locked file on Windows).
+_orig_rmtree = _recmod.shutil.rmtree
+_recmod.shutil.rmtree = lambda *a, **k: None
+try:
+    app.recorder.start()
+finally:
+    _recmod.shutil.rmtree = _orig_rmtree
+assert app.recorder.running and all(p.exists() for p in stale_segs), "setup: stale segments should still be on disk"
+screen_runner = next(r for r in app.recorder.runners if r.spec.kind == "screen")
+gens = [f for _, f in screen_runner._generations()]
+print("stale folder visible to the new session:", stale in gens, "| new session dir:", app.recorder.buffer_dir.name)
+assert stale not in gens, "stale run from a previous session is visible to the new capture session"
+assert app.recorder.buffer_dir != reg_base and reg_base == app.recorder.buffer_dir.parent, app.recorder.buffer_dir
+assert stale not in app.recorder.buffer_dir.parents and app.recorder.buffer_dir not in stale.parents
+# capture still works and a clip from the new session pulls only new footage (nothing from before the start)
+wait(lambda: screen_runner.state == "recording" and screen_runner.buffered_seconds() >= app.settings["clip_seconds"], 20)
+assert screen_runner.prior == 0.0, ("new session must start with no reachable prior footage", screen_runner.prior)
+snap = app.recorder.buffer_dir / "regtest.ts"
+assert screen_runner.snapshot(app.settings["clip_seconds"] + 5, snap), "snapshot of the new session failed"
+assert b"STALE-FOOTAGE" not in snap.read_bytes(), "a clip pulled in bytes from the previous session"
+before = len([e for e in api("library")["items"] if e["kind"] == "clip"])
+api("clip_now"); wait(lambda: len([e for e in api("library")["items"] if e["kind"] == "clip"]) > before, 30)
+print("clip saved from the fresh session:", len([e for e in api("library")["items"] if e["kind"] == "clip"]) - before,
+      "| stale bytes in snapshot: no | prior reachable:", screen_runner.prior, "s")
+
 print("events seen:", sorted(set(events)))
 app.shutdown(); print("TMP", tmp)

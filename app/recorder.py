@@ -1,4 +1,7 @@
-"""The capture engine: replay buffer, recordings, bookmarks and screenshots.
+"""The capture engine: the rolling capture buffer, recordings, bookmarks and screenshots.
+
+Capture runs whenever a screen or window target is available; there is no user-facing "replay buffer" to
+enable. A clip simply copies the newest N seconds out of the rolling buffer.
 
 One FFmpeg process per video source (so a closed game window can't stop screen recording).
 Each process gets every audio track as a separate input, timed against the same wall clock,
@@ -595,7 +598,7 @@ class Recording:
         st = {"path": path, "fh": open(path, "ab"), "gen": runner.generation, "offset": offset, "part": part}
         path.with_suffix(".json").write_text(json.dumps(self._meta(runner, part)))
         self.parts[runner] = st
-        if include and self.preroll > 0:  # start with what's already in the replay buffer
+        if include and self.preroll > 0:  # start with what's already in the rolling buffer
             self._copy(runner, st, names[-math.ceil(self.preroll / SEGMENT_SECONDS):])
         elif old is not None:  # a new part after FFmpeg restarted: keep everything it has recorded so far
             self._copy(runner, st, names)
@@ -649,7 +652,13 @@ class Recorder:
         self.app = app
         self.settings = app.settings
         self.ff = app.ff
-        self.buffer_dir = Path(tempfile.gettempdir()) / "waver_buffer"
+        # Each capture session gets its own folder under buffer_base (buffer_base/<session_id>/<source>/g*/). A fresh
+        # start opens a brand-new session folder and never reads the previous one, so a clip can never pull in footage
+        # from an earlier session or a crash's leftovers - even if deleting the old folder fails (a .ts still held open
+        # by a just-killed FFmpeg or antivirus on Windows). See _reset_buffer / _purge_old_sessions.
+        self.buffer_base = Path(tempfile.gettempdir()) / "waver_buffer"
+        self.session_id = None
+        self.buffer_dir = self.buffer_base      # replaced with the per-session folder on the first start()
         self.runners = []
         self.audio_sources = []
         self.recording = None
@@ -722,12 +731,37 @@ class Recorder:
             specs.append(VideoSpec("window", name or w["exe"], exe=w["exe"], title=w["title"]))
         return specs
 
+    def _reset_buffer(self):
+        """Open a brand-new, empty buffer folder for a fresh capture session.
+
+        Correctness, not housekeeping: by capturing into a folder that didn't exist a moment ago, nothing recorded
+        before this instant - a previous session, or temp segments a crash left behind - can be reached by a clip,
+        because SourceRunner only ever reads under self.buffer_dir. Old folders are deleted too, but that's just to
+        reclaim space: if one can't be removed (a file still open on Windows), it is simply never read.
+        """
+        self.session_id = f"{int(time.time())}-{uuid.uuid4().hex[:8]}"
+        self.buffer_dir = self.buffer_base / self.session_id
+        self.buffer_dir.mkdir(parents=True, exist_ok=True)
+        self._purge_old_sessions()
+
+    def _purge_old_sessions(self):
+        """Delete buffer folders left by other sessions (best effort; never touches the current one)."""
+        try:
+            entries = list(self.buffer_base.iterdir())
+        except OSError:
+            return
+        for p in entries:
+            if p.name != self.session_id:
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+
     def start(self, keep_buffer=False):
         with self._lock:
             if self.runners or not self.ff.ok:
                 return
-            if not keep_buffer:  # a fresh start: nothing from an earlier session (or a crash) belongs in a clip
-                shutil.rmtree(self.buffer_dir, ignore_errors=True)
+            # A fresh start moves capture into a new session folder so no earlier footage can be read into a clip.
+            # keep_buffer (a settings change, restart) stays in the same folder so same-format runs still join.
+            if not keep_buffer or not self.session_id:
+                self._reset_buffer()
             self.failed_encoders = set()
             key = (self.settings["encoder"], self.settings["codec"], self.settings["resolution"], self.settings["fps"],
                    len(self.video_specs()))
@@ -764,6 +798,7 @@ class Recorder:
                 a.stop()
         if not keep_buffer:
             shutil.rmtree(self.buffer_dir, ignore_errors=True)
+            self.session_id = None  # the next start opens a brand-new session folder
         self.app.emit("status", self.status())
 
     def restart(self):

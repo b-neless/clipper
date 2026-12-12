@@ -111,8 +111,7 @@ class App:
                 self.setup_message = "Checking for unsaved recordings..."
                 self.recorder.recover()
                 self.games.run()
-                if self.settings["record_on_start"] and self.settings["buffer_mode"] == "always":
-                    self.recorder.start()
+                self.recorder.start()  # capture runs from launch so a clip can always grab the last few minutes
                 self._auto_cleanup()
                 self.share.apply()
         except Exception:
@@ -132,7 +131,6 @@ class App:
     def status(self):
         st = self.recorder.status()
         st["game"] = self.games.current
-        st["buffer_mode"] = self.settings["buffer_mode"]
         st["exports_running"] = sum(1 for j in self.exporter.jobs.values() if j["state"] in ("queued", "running"))
         return st
 
@@ -271,19 +269,17 @@ class App:
 
     def _game_changed(self, old, new):
         log.info("game: %s -> %s", old and old["name"], new and new["name"])
-        if new and self.settings["buffer_mode"] == "games" and not self.recorder.running:
-            self.recorder.start()
+        if new and not self.recorder.running:
+            self.recorder.start()  # capture should always be running; start it if it somehow isn't
         if new and self.settings["record_mode"] == "sessions":
             def later():
-                time.sleep(4)  # give the buffer a moment to start
+                time.sleep(4)  # give capture a moment to attach
                 if self.games.current and not self.recorder.recording:
                     self.recorder.start_recording("session", game=new["name"])
             threading.Thread(target=later, daemon=True).start()
         if not new and old:
             if self.recorder.recording and self.recorder.recording.reason == "session":
                 self.recorder.stop_recording()
-            if self.settings["buffer_mode"] == "games" and not self.recorder.recording:
-                threading.Thread(target=self.recorder.stop, daemon=True).start()  # finishes a clip being saved first
         self.emit("status", self.status())
 
     def _auto_cleanup(self):
@@ -315,13 +311,25 @@ class App:
             size = self.ff.grab_frame(src, out, hw=hw)
             if not size:
                 break
-            screens.append({"index": i, "label": f"Screen {i + 1}", "width": size[0], "height": size[1]})
+            screens.append({"index": i, "label": f"Screen {i + 1}", "width": size[0], "height": size[1],
+                            "primary": i == 0})
         if IS_WIN and not screens:  # Desktop Duplication can't run here: list monitors for GDI capture instead
             for i, rect in enumerate(win32.monitor_rects()):
                 out = self.live_dir / f"screen{i}.jpg"
                 if self.ff.grab_frame(ffmpeg_tools.gdi_source(rect, 10), out, hw=False):
-                    screens.append({"index": i, "label": f"Screen {i + 1}", "width": rect["w"], "height": rect["h"], "compat": True})
+                    screens.append({"index": i, "label": f"Screen {i + 1}", "width": rect["w"], "height": rect["h"],
+                                    "x": rect["x"], "y": rect["y"], "primary": bool(rect.get("primary")), "compat": True})
                     self.recorder.compat_screens.add(i)
+        if IS_WIN:
+            # Attach each monitor's desktop position and which one is primary, from the Win32 enumeration
+            # (win32.monitor_rects orders them the same way Desktop Duplication indexes them: primary first,
+            # then left to right). NOTE: this geometry/primary mapping hasn't been run on a real multi-monitor PC.
+            rects = win32.monitor_rects()
+            for sc in screens:
+                r = rects[sc["index"]] if sc["index"] < len(rects) else None
+                if r:
+                    sc["x"], sc["y"] = r["x"], r["y"]
+                    sc["primary"] = bool(r.get("primary"))
         self.screens = screens
         return screens
 
@@ -425,10 +433,8 @@ class App:
                  "" if free > 2e9 else "Free some space or pick another drive in Settings → Storage")
         except OSError as e:
             step("Clips folder", "fail", f"Can't write to {clips}: {e}", "Pick another clips folder in Settings → Storage")
-        started_here = False
         if not self.recorder.running:
             self.recorder.start()
-            started_here = True
         if not self.recorder.runners:
             step("Capture sources", "fail", "Nothing is selected to record", "Pick a screen or window in Capture setup")
             return self._doctor_result(steps)
@@ -441,8 +447,7 @@ class App:
                 self._doctor_source(r, tmp, step)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-            if started_here and self.settings["buffer_mode"] != "always":
-                threading.Thread(target=self.recorder.stop, daemon=True).start()
+            # Capture is meant to run continuously, so the doctor leaves it running whether or not it started it.
         result = self._doctor_result(steps)
         if result["ok"]:
             keep = {k: self.settings[k] for k in CAPTURE_KEYS}
@@ -617,9 +622,6 @@ class Api:
             a.ff.detect_encoders(a.settings["codec"])
         if "sounds" in changed:
             a.sounds.play("clip")
-        if "buffer_mode" in changed and a.booted:
-            if a.settings["buffer_mode"] == "always" and not a.recorder.running:
-                threading.Thread(target=a.recorder.start, daemon=True).start()
         if "auto_share" in changed:
             a.share.apply()
         if changed & CAPTURE_KEYS and a.booted:
@@ -858,7 +860,7 @@ class Api:
 
     # ----------------------------------------------------------- storage
     def storage(self):
-        return self.app.library.stats(self.app.recorder.buffer_dir)
+        return self.app.library.stats(self.app.recorder.buffer_base)
 
     def cleanup_plan(self, max_gb=0, max_age_days=0):
         return self.app.library.cleanup_plan(float(max_gb or 0), int(max_age_days or 0))

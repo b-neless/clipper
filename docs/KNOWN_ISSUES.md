@@ -1,5 +1,14 @@
 # Known issues
 
+## Fixed: a clip could include footage from a previous session (stale buffer)
+Reported symptom: clipping or recording sometimes captured old footage, as if old buffer/temp segment files weren't being deleted.
+
+**Root cause.** The rolling buffer lived in one fixed temp folder, `%TEMP%\waver_buffer\<source>\g00001, g00002, ...` (`recorder.py`). The *only* thing that kept a new clip free of old footage was `Recorder.start()` deleting that whole folder on a fresh (not format-change) start, with `shutil.rmtree(self.buffer_dir, ignore_errors=True)`. Two weaknesses combined:
+1. `ignore_errors=True` silently swallowed a failed delete. On Windows a `.ts`/`.log` still held open by a just-killed FFmpeg, by antivirus, or by a leftover Waver instance means the old run folders survive the "wipe".
+2. Nothing tied a run folder to the session that made it. `SourceRunner.__init__` recovers its generation number from whatever folders are on disk (`max(self._generations())`), and `_signature()` carries no session/time marker, so any surviving folder with the same capture settings looked like the current session's own earlier run. `_forget_incompatible()` kept it (signature matched) and `snapshot()` joined it into the clip. Result: a clip that silently included footage from a previous session (or a crash's leftovers).
+
+**Fix.** Capture now records into a per-session folder: `%TEMP%\waver_buffer\<session-id>\<source>\g*\` (`Recorder._reset_buffer`). A fresh start allocates a new session id and a new folder and only ever reads under it, so footage recorded before that instant is physically outside the tree a clip reads and can never be joined in — even when deleting the old folder fails. Old session folders are still removed on start (`_purge_old_sessions`), but only to reclaim disk; a folder that can't be removed is simply never read. Reproduced and guarded by a regression test in `tests/backend_test.py` (plants a previous session's run, simulates the locked-file delete failure, and checks the stale run is invisible to the new session and absent from the clip). Verified in preview on Linux; the Windows locked-file case that triggered it in the wild has not been reproduced on Windows.
+
 ## Real game capture isn't confirmed yet
 Every release is installed and tested on a Windows machine by GitHub Actions, but that machine is a virtual server with no graphics card. It proves the app installs, starts, finds its built-in FFmpeg, encodes video and opens system audio. It can't prove that screen or game capture works on a gaming PC. The first run on a real PC may turn up bugs. Run *Test my recording* (Capture setup, or Ctrl+K) and, if it fails, *Settings → About & help → Save diagnostics* and send the zip.
 
@@ -27,8 +36,8 @@ With CPU encoding, Waver steps down to a lighter preset by itself in the first m
 - **Logo rights.** The wave logo was supplied by the owner. Confirm you hold the rights to it (or that it's original) before selling or widely distributing Waver.
 - **FFmpeg is GPL.** The installer ships a GPL build of FFmpeg (BtbN, pinned in `packaging/ffmpeg.lock.json`). Distributing it means following the GPL: the licence and a source link are in `ffmpeg\LICENSE.txt` and `ffmpeg\SOURCE.json` inside the install folder, and in [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md). A closed-source commercial Waver would need an LGPL FFmpeg build instead, which drops libx264 (CPU encoding would then need another encoder).
 
-## Changing the recording format starts the buffer again
-Capture restarts keep what's already recorded, but footage in a different format can't be joined into one clip without re-encoding. So changing resolution, frame rate, encoder, codec or which audio tracks are recorded starts the buffer from zero (clips right after still come out full length, recorded partly after the key press). Changing bitrate, quality, microphone or clip length keeps everything. A window that's resized or reopened also counts as a new format.
+## Changing the recording format restarts capture
+Capture restarts keep what's already recorded, but footage in a different format can't be joined into one clip without re-encoding. So changing resolution, frame rate, encoder, codec or which audio tracks are recorded starts fresh (clips right after still come out full length, recorded partly after the key press). Changing bitrate, quality, microphone or clip length keeps everything. A window that's resized or reopened also counts as a new format. A format change keeps the same per-session buffer folder, so same-format runs still join across the restart; only a brand-new session (relaunch, or capture stopped and started) opens a new folder.
 
 ## Resizing on the graphics card is NVIDIA-only for now
 With NVIDIA, a screen recorded smaller than it is gets resized on the graphics card. With AMD, Intel and the CPU encoder, resizing still happens on the processor, which costs performance. Capture setup says when that's happening and offers full resolution instead.
@@ -45,7 +54,7 @@ In the preview the sound switches at the middle of a transition; the export cros
 - **"Suppress during competitive games" from the spec isn't there.** Waver can't tell which games are competitive; *Hide over full-screen apps* and *Sound only* cover it for now.
 - **Captions** are managed in the Captions tab and burned/exported as files, but they aren't shown as blocks on the timeline yet, and automatic (speech-to-text) captioning isn't built — you type the lines. VTT import isn't supported.
 - **Export: , colour-space choice or image sequences yet** (there are no captions in the editor yet). The size estimate is the target bitrate times the length; software H.264 often comes in under it on simple footage.
-- **Waver starts with Windows by default (in the tray).** It uses a little memory and keeps the replay buffer running from sign-in. Turn it off in *Settings → General → Open Waver when Windows starts*, or in Windows' *Startup apps*.
+- **Waver starts with Windows by default (in the tray).** It uses a little memory and keeps capture running from sign-in, so the clip key always has the last few minutes ready. Turn it off in *Settings → General → Open Waver when Windows starts*, or in Windows' *Startup apps*.
 - **The custom title bar (Settings → Labs) is experimental.** It hasn't been tested on Windows. The default uses the native title bar tinted to match.
 - **Some anti-cheat games block window capture.** Record the screen instead. Waver doesn't try to get around anti-cheat.
 - **Per-app audio needs Windows 10 version 2004+.** On older builds Discord can't be split out.

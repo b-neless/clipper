@@ -35,7 +35,7 @@ function recLabel(st) {
   if (!st) return ["", "-"];
   if (st.session) return ["session live", fmtDur(st.session.elapsed)];
   const live = st.recording && st.sources.some((s) => s.state === "recording");
-  if (!live) return ["", st.recording ? "..." : "Off"];
+  if (!live) return ["", st.recording ? "..." : "Starting"];
   if (st.filling) return ["live filling", fmtDur(st.filling.left)];  // a clip recording its remaining seconds
   return ["live", fmtDur(st.clip_seconds || 30)];  // the clip the key saves, not how long Waver has been running
 }
@@ -51,7 +51,7 @@ function renderPill() {
   $("#rec-pill-meter").style.width = `${Math.min(100, Math.max(0, fill) * 100)}%`;
   pill.dataset.tip = st?.session ? `Recording ${st.session.game} (${st.session.markers} bookmarks)`
     : st?.filling ? `Saving a ${fmtLen(st.filling.seconds)} clip: ${fmtDur(st.filling.left)} left to record`
-    : st?.recording ? clipTip(st, buf) : "Replay buffer is off";
+    : st?.recording ? clipTip(st, buf) : "Capture is getting ready";
   const running = st?.exports_running || 0;
   $("#exports-badge").hidden = !running; $("#exports-badge").textContent = running;
 }
@@ -109,7 +109,6 @@ function captureMenu(x, y) {
       : { label: "Start recording", icon: "record", k: prettyKey(hk.record), run: () => api("record", { on: true }) },
     { label: "Add bookmark", icon: "bookmark", k: prettyKey(hk.bookmark), run: () => api("bookmark"), disabled: !st.session },
     "-",
-    { label: st.recording ? "Pause replay buffer" : "Start replay buffer", icon: st.recording ? "stop" : "record", run: () => api("set_recording", { on: !st.recording }) },
     { label: "Capture setup", icon: "capture", run: () => go("capture") },
   ]);
 }
@@ -135,7 +134,6 @@ function commands() {
     ["Take screenshot", "shot", () => api("screenshot"), "screenshot capture image"],
     [st.session ? "Stop recording" : "Start recording", "record", () => api("record", { on: !st.session }), "record session manual"],
     ["Add bookmark", "bookmark", () => api("bookmark"), "marker bookmark"],
-    [st.recording ? "Pause replay buffer" : "Start replay buffer", "stop", () => api("set_recording", { on: !st.recording }), "buffer pause resume"],
     ["Import videos", "upload", () => api("import_dialog").then(loadLibrary), "import add files"],
     ["Open clips folder", "folder", () => api("show_in_folder"), "explorer folder"],
     ["Export diagnostics", "info", () => api("diagnostics").then((p) => toast("Diagnostics saved", p)), "logs help bug"],

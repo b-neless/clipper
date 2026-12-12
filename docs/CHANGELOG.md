@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: always-on capture, multi-monitor picker, stale-buffer fix
+
+**Fixed**
+- **A clip could include footage from a previous session (stale buffer).** Capture wrote every session into one fixed temp folder (`waver_buffer`), and the only thing stopping old footage from leaking into a new clip was an in-place delete of that folder on each fresh start — done with `shutil.rmtree(..., ignore_errors=True)`. When that delete failed (a `.ts` piece still held open by a just-killed FFmpeg, antivirus, or a leftover process from a previous Waver instance on Windows), the leftover run folders survived. They carried no session identity, so `SourceRunner._generations()` treated them as the current session's own earlier runs and `snapshot()` joined them into a clip — a clip that silently included old footage. Capture now records into a **per-session folder** (`waver_buffer/<session-id>/<source>/g*/`): a fresh start opens a brand-new folder and only ever reads under it, so nothing recorded before that moment — a previous session, or temp segments a crash left behind — can ever reach a clip, *even if deleting the old folder fails*. Old folders are still deleted to reclaim space, but that is now housekeeping, not the correctness guarantee. Regression test in `tests/backend_test.py` reproduces the locked-file case and checks the stale run is invisible to the new session and absent from a clip. (`recorder.py`.)
+
+**Changed**
+- **No more "replay buffer" to turn on.** Recording just records the screen: capture runs the whole time Waver is open (from launch, and from sign-in when "Open Waver when Windows starts" is on), so the clip key always grabs the last few minutes — the only gap is the first second or two after launch while capture attaches to a screen or window. Removed the *Replay buffer* (Always on / Only while playing) control, the *Start the replay buffer when Waver opens* toggle, and the Start/Pause replay-buffer buttons and menu items. The *Keep what just happened* recording option stays (reworded to "Start with the lead-up"). (`settings.py`, `core.py`, `recorder.py`, `pages.js`, `shell.js`, `index.html`.)
+- **Monitor picker.** Capture setup's Screens section is now a clear **Monitors** picker: each monitor shows its resolution and a Primary badge, there's a *Record all* shortcut, and monitor geometry/primary come from the Win32 enumeration (`win32.monitor_rects`). Each selected monitor is still saved as its own video and every clip/recording uses the chosen monitors. (The Win32 monitor geometry/primary mapping hasn't been run on a real multi-monitor PC — see IMPLEMENTATION_STATUS.) (`core.py`, `win32.py`, `pages.js`, `style.css`.)
+
 ## 2.1 (2026-12-03): Waver is an app
 Releases are numbered `2.1.<build>`; each push to `main` that changes the app makes a new build.
 

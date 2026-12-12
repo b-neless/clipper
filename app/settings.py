@@ -50,9 +50,8 @@ DEFAULTS = {
     "audio_mic": True,
     "mic_device": "",           # "" = Windows default mic
     "audio_apps": [],           # extra per-app tracks [{"exe": "Spotify.exe", "name": "Spotify"}]
-    "buffer_mode": "always",    # "always" or "games" (replay buffer only while a game runs)
     "record_mode": "manual",    # "manual" or "sessions" (record whole game sessions automatically)
-    "record_include_buffer": True,
+    "record_include_buffer": True,  # a recording starts with the lead-up (the seconds already captured before you pressed record)
     "games": [],                # extra games [{"exe": "...", "name": "..."}]
     "ignored_exes": [],         # never treat these as games
     "clips_dir": str(Path.home() / "Videos" / "Waver"),
@@ -67,7 +66,6 @@ DEFAULTS = {
                    "limit_mb": 10,           # keep each upload under this (Discord's limit; 0 = use discord_limit_mb)
                    "only_while_gaming": True, # only send while a game is detected
                    "username": "Waver"},     # name the webhook message is posted under ("" = the webhook's own)
-    "record_on_start": True,
     "start_with_windows": True,   # opens quietly in the tray at sign-in
     "close_to_tray": True,
     "auto_update": True,
@@ -150,8 +148,6 @@ def _clean(key, value):
         return [{"exe": str(a["exe"]), "name": str(a.get("name") or a["exe"])} for a in value][:50]
     if key == "ignored_exes":
         return [str(x) for x in value][:200]
-    if key == "buffer_mode":
-        return value if value in ("always", "games") else "always"
     if key == "record_mode":
         return value if value in ("manual", "sessions") else "manual"
     if key == "screenshot_format":

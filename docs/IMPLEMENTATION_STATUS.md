@@ -37,7 +37,9 @@ Every item has one status:
 ## Capture
 | Item | Status | Evidence |
 |---|---|---|
-| Replay buffer, clips, long clips, post-roll, recordings, bookmarks, screenshots, crash recovery | Functional | `tests/backend_test.py` |
+| Always-on capture buffer (per-session folder), clips, long clips, post-roll, recordings, bookmarks, screenshots, crash recovery | Functional | `tests/backend_test.py`, including a regression that plants a previous session's run, simulates the old folder failing to delete, and checks it stays invisible to the new session and absent from the clip |
+| No user-facing "replay buffer": capture runs from launch whenever a screen/window target is available; the clip key always pulls the trailing duration (the only gap is the first second or two while capture attaches) | Functional | `core.boot` starts capture unconditionally; `settings.py` no longer has `buffer_mode`/`record_on_start`; preview test saves a full-length clip |
+| Multiple monitors: enumerate, pick which to capture/clip (each its own video), switch the active ones, Primary badge | Functional (preview) | Preview picks between two test monitors; clips use the chosen monitors. **Win32 monitor geometry and which monitor is primary (`win32.monitor_rects`) have not been run on a real multi-monitor PC** |
 | Buffer kept across capture restarts (joined runs) | Functional | Preview: FFmpeg killed mid-buffer, settings change with the same format, format change, fresh start; joined clip decodes with 0 errors, 3 audio tracks, no timestamp gaps |
 | Resizing on the graphics card (NVENC + scale_d3d11), tested at start-up | Functional | Filter present in the bundled FFmpeg; real result only on a PC with an NVIDIA GPU (the runner has none) |
 | Clips always the chosen length; clip length changes keep the buffer | Functional | Preview test: 20 s clip pressed after 6 s saved 20.2 s; length change kept the same FFmpeg run |

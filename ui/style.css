@@ -366,8 +366,9 @@ kbd.big { font: 700 .8em/1 var(--font); padding: .28em .5em .32em; border-radius
 .screen { border: 1.5px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 7px; cursor: pointer; text-align: left; width: 100%; transition: border-color var(--dur); }
 .screen:hover { border-color: var(--faint); }
 .screen.on { border-color: var(--accent); }
-.screen .shot { aspect-ratio: 16/9; border-radius: var(--r-sm); overflow: hidden; background: var(--surface); }
+.screen .shot { position: relative; aspect-ratio: 16/9; border-radius: var(--r-sm); overflow: hidden; background: var(--surface); }
 .screen .shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.screen .shot .tag { position: absolute; top: 6px; left: 6px; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--bg); background: var(--accent); }
 .screen .row { display: flex; align-items: center; gap: 9px; padding: 8px 3px 2px; }
 .screen .row b { font-weight: 600; white-space: nowrap; }
 .screen .row .res { color: var(--faint); font-size: 12px; white-space: nowrap; }

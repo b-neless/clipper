@@ -65,8 +65,8 @@ function homeStatus() {
   else if (broken.length) { dot = "bad"; text = `${broken[0].label} isn't recording`; action = h("button", { class: "btn small", onclick: () => go("capture") }, "Fix"); }
   else if (st.session) { dot = "live"; text = `Recording ${st.session.game}, ${fmtDur(st.session.elapsed)}`; }
   else if (live) { dot = "live"; text = `Recording ${names}`; }
-  else if (s.booted && !st.recording) { text = s.settings?.buffer_mode === "games" ? "Waiting for a game" : "Replay buffer is off"; }
-  else text = "Replay buffer";
+  else if (!s.booted) { text = "Starting up"; }
+  else { const waiting = srcs.find((x) => x.state === "waiting"); text = waiting ? (waiting.detail || "Waiting for the window") : "Getting capture ready"; }
   const game = st.game?.name;
   put($("#home-status"), h("span", { class: "dot " + dot }), h("span", {}, text), game && live ? h("span", { class: "game" }, ic("gamepad"), game) : null, action);
   const title = $("#home-title");
@@ -79,8 +79,7 @@ function homeStatus() {
     const on = st.recording || live;
     put(acts,
       st.filling ? h("button", { class: "btn primary", onclick: () => api("save_now") }, "Save now")
-        : on ? h("button", { class: "btn primary", onclick: () => api("clip_now") }, ic("film"), "Save clip")
-        : h("button", { class: "btn primary", disabled: !s.ffmpeg?.found, onclick: () => api("set_recording", { on: true }) }, ic("record"), "Start replay buffer"),
+        : h("button", { class: "btn primary", disabled: !s.ffmpeg?.found, onclick: () => api("clip_now") }, ic("film"), "Save clip"),
       st.session ? h("button", { class: "btn rec", onclick: () => api("record", { on: false }) }, ic("stop"), "Stop recording")
         : h("button", { class: "btn", disabled: !on, onclick: () => api("record", { on: true }) }, ic("record"), "Record"),
       h("button", { class: "btn", disabled: !on, onclick: () => api("screenshot") }, ic("shot"), "Screenshot"),
@@ -165,16 +164,18 @@ function renderCapture() {
     h("div", { class: "page-title" }, h("h1", {}, "Capture setup"), h("span", { class: "sub" }, "What Waver records, and how")),
     ready,
     notes,
-    h("div", { class: "section" }, h("header", {}, h("h2", {}, "Screens"), h("button", { class: "btn ghost", onclick: async () => { await api("screens", { refresh: true }); loadState(); } }, ic("refresh"), "Refresh")),
-      h("p", { class: "hint" }, "Pick one or more. Each screen is saved as its own video."),
+    h("div", { class: "section" }, h("header", {}, h("h2", {}, "Monitors"),
+      screens.length > 1 && screens.some((sc) => !s.screens.includes(sc.index)) ? h("button", { class: "btn ghost", onclick: () => saveSettings({ screens: screens.map((sc) => sc.index) }) }, "Record all") : null,
+      h("button", { class: "btn ghost", onclick: async () => { await api("screens", { refresh: true }); loadState(); } }, ic("refresh"), "Refresh")),
+      h("p", { class: "hint" }, screens.length > 1 ? "Pick the monitors to capture. Each one is saved as its own video, and every clip grabs the last few minutes of each." : "Each monitor is saved as its own video. Add more monitors to pick between them."),
       h("div", { class: "screens" }, screens.map((sc) => {
         const on = s.screens.includes(sc.index);
         return h("button", { class: "screen" + (on ? " on" : ""), "data-screen": sc.index, "aria-pressed": on, onclick: () => {
             const next = on ? s.screens.filter((i) => i !== sc.index) : [...s.screens, sc.index];
-            if (!next.length && !s.windows.length) return toast("Keep at least one screen or window", "Waver needs something to record.", { kind: "error" });
+            if (!next.length && !s.windows.length) return toast("Keep at least one monitor or window", "Waver needs something to record.", { kind: "error" });
             saveSettings({ screens: next });
           } },
-          h("div", { class: "shot" }, h("img", { src: `${BASE}live/screen/${sc.index}.jpg?t=${Date.now()}`, alt: "" })),
+          h("div", { class: "shot" }, h("img", { src: `${BASE}live/screen/${sc.index}.jpg?t=${Date.now()}`, alt: "" }), sc.primary ? h("span", { class: "tag" }, "Primary") : null),
           h("div", { class: "row" }, h("span", { class: "check" + (on ? " on" : ""), html: icon("check") }), h("b", {}, sc.label), sc.width ? h("span", { class: "res" }, `${sc.width}×${sc.height}`) : null,
             h("span", { class: "rec-state", "data-state": `screen-${sc.index}` })));
       }))),
@@ -193,13 +194,12 @@ function renderCapture() {
         st.per_app_audio ? track("discord", "Discord", "Voice chat and sounds from Discord", "audio_discord") : null,
         track("mic", "Mic", "Your microphone", "audio_mic", micSel),
         s.audio_apps.map((a, i) => track("app:" + a.exe, a.name, `Only sound from ${a.exe}`, null, h("button", { class: "icon-btn", "data-tip": "Remove track", onclick: () => saveSettings({ audio_apps: s.audio_apps.filter((x) => x.exe !== a.exe) }) }, ic("x")), i)))),
-    h("div", { class: "section" }, h("header", {}, h("h2", {}, "When to record")),
-      h("div", { class: "set-row" }, h("div", { class: "lbl" }, "Replay buffer", h("small", {}, "Always ready, or only while a game is running (saves power and disk)")),
-        h("div", { class: "ctl" }, segc([["always", "Always on"], ["games", "Only while playing"]], s.buffer_mode, (v) => saveSettings({ buffer_mode: v })))),
+    h("div", { class: "section" }, h("header", {}, h("h2", {}, "Recording")),
+      h("p", { class: "hint" }, "Capture runs the whole time Waver is open, so the clip key always grabs the last few minutes. Full recordings are the longer videos you start and stop yourself."),
       h("div", { class: "set-row" }, h("div", { class: "lbl" }, "Full recordings", h("small", {}, "Record whole sessions automatically when a game starts, or only when you press the record key")),
         h("div", { class: "ctl" }, segc([["manual", "When I press record"], ["sessions", "Every game session"]], s.record_mode, (v) => saveSettings({ record_mode: v })))),
-      h("div", { class: "set-row" }, h("div", { class: "lbl" }, "Keep what just happened", h("small", {}, "A new recording starts with the footage already in the replay buffer")),
-        h("div", { class: "ctl" }, sw(s.record_include_buffer, (v) => saveSettings({ record_include_buffer: v }), { label: "Include buffer" })))));
+      h("div", { class: "set-row" }, h("div", { class: "lbl" }, "Start with the lead-up", h("small", {}, "A full recording begins with the seconds already captured before you pressed record")),
+        h("div", { class: "ctl" }, sw(s.record_include_buffer, (v) => saveSettings({ record_include_buffer: v }), { label: "Include the lead-up" })))));
   captureLive();
   clearInterval(captureTimer);
   captureTimer = setInterval(() => { if (!isPage("capture")) return clearInterval(captureTimer); $$(".screen .shot img").forEach((img) => { img.src = `${BASE}live/screen/${img.closest("[data-screen]").dataset.screen}.jpg?t=${Date.now()}`; }); }, 4000);
@@ -286,7 +286,7 @@ async function renderStorage() {
     h("div", { class: "section panel" }, h("h3", {}, "Other storage"), h("div", { class: "bars" },
       h("div", { class: "barrow" }, h("span", {}, "Recently deleted"), h("span", { class: "hint" }, `Kept ${s.trash_days} days`), h("span", { class: "v" }, fmtBytes(st.trash))),
       h("div", { class: "barrow" }, h("span", {}, "Thumbnails and editor cache"), h("button", { class: "btn small", style: { justifySelf: "start" }, onclick: () => api("clear_cache").then(() => { toast("Cache cleared"); renderStorage(); }) }, "Clear"), h("span", { class: "v" }, fmtBytes(st.cache))),
-      h("div", { class: "barrow" }, h("span", {}, "Replay buffer (temporary)"), h("span", { class: "hint" }, "Rolls over automatically"), h("span", { class: "v" }, fmtBytes(st.buffer))))));
+      h("div", { class: "barrow" }, h("span", {}, "Capture buffer (temporary)"), h("span", { class: "hint" }, "Rolls over automatically"), h("span", { class: "v" }, fmtBytes(st.buffer))))));
 }
 async function previewCleanup(gb, days) {
   const plan = await api("cleanup_plan", { max_gb: gb, max_age_days: days }).catch(errorToast);
@@ -320,7 +320,7 @@ async function renderPerf() {
             metric("Dropped frames", s.drop ?? 0, null, h("div", { class: "hint" }, `${s.dup ?? 0} repeated (normal when the screen is still)`)),
             metric("Bitrate", s.kbps ? (s.kbps / 1000).toFixed(1) : "-", `/ ${s.bitrate_target || "-"} Mbps`, h("div", { class: "hint" }, `${s.encoder || ""} ${s.codec ? s.codec.toUpperCase() : ""}${s.preset ? `, ${s.preset} preset` : ""}${s.resize === "gpu" ? ", resized on the graphics card" : s.resize === "cpu" ? ", resized on the processor" : ""}`))),
           (s.warnings || []).map((w) => h("div", { class: "note", style: { marginTop: "10px" } }, h("span", {}, w))));
-      }) : h("div", { class: "note info" }, h("span", {}, "The recorder isn't running. Start the replay buffer to see live numbers.")),
+      }) : h("div", { class: "note info" }, h("span", {}, "Capture is still attaching to a screen or window. Live numbers appear once it does.")),
       h("div", { class: "section" }, h("header", {}, h("h2", {}, "This PC")),
         p.available ? h("div", { class: "cards3" }, metric("Waver CPU", p.app_cpu.toFixed(1), "%", h("div", { class: "hint" }, `${p.processes} processes, including FFmpeg`)),
           metric("Waver memory", fmtBytes(p.app_ram)), metric("Total CPU", p.system_cpu.toFixed(0), "%"), metric("Total memory", p.system_ram.toFixed(0), "%"),
@@ -356,7 +356,6 @@ function renderSettings(arg) {
       h("button", { class: "btn small ghost", "data-tip": "Use your own WAV file", onclick: () => api("sound_import", { event: k === "record" ? "record_start" : k }).then((ok) => ok && toast("Custom sound set")) }, "Custom...")));
   const sections = [
     group("general",
-      row("general", "record_on_start", "Start the replay buffer when Waver opens", null, sw(s.record_on_start, (v) => saveSettings({ record_on_start: v }))),
       row("general", "start_with_windows", "Open Waver when Windows starts", "Opens quietly in the tray", sw(s.start_with_windows, (v) => saveSettings({ start_with_windows: v }), { disabled: st.platform !== "windows" })),
       row("general", "close_to_tray", "Keep recording when the window is closed", "Waver stays in the system tray. Right-click the tray icon to quit.", sw(s.close_to_tray, (v) => saveSettings({ close_to_tray: v }))),
       row("general", "onboarding", "Setup wizard", "Run the first-time setup again", h("button", { class: "btn", onclick: onboarding }, "Run setup"))),
@@ -367,7 +366,6 @@ function renderSettings(arg) {
       row("clips", "clip_fill", "Always save the full length", "", sw(s.clip_fill, (v) => saveSettings({ clip_fill: v }), { label: "Always save the full length" })),
       row("clips", "post_roll", "Keep recording after the key", "Adds the next few seconds to the clip, for when you press it early", segc([[0, "Off"], [3, "3s"], [5, "5s"], [10, "10s"]], s.post_roll, (v) => saveSettings({ post_roll: v }))),
       row("clips", "record_mode", "Full recordings", "Record whole game sessions automatically, or only with the record key", segc([["manual", "When I press record"], ["sessions", "Every game session"]], s.record_mode, (v) => saveSettings({ record_mode: v }))),
-      row("clips", "buffer_mode", "Replay buffer", null, segc([["always", "Always on"], ["games", "Only while playing"]], s.buffer_mode, (v) => saveSettings({ buffer_mode: v }))),
       row("clips", "screenshot_format", "Screenshot format", null, segc([["png", "PNG (lossless)"], ["jpg", "JPG (smaller)"]], s.screenshot_format, (v) => saveSettings({ screenshot_format: v })))),
     group("hotkeys", ...hkRows, h("p", { class: "hint", style: { marginTop: "10px" } }, "Backspace clears a key while recording it. Keys that another app already uses (NVIDIA overlay, Discord, OBS) can't be registered, and Waver tells you straight away.")),
     group("video", smartSetupRow(row, s),
@@ -435,7 +433,7 @@ function renderSettings(arg) {
       row("storage", "cleanup", "Automatic cleanup", s.cleanup.enabled ? `On: keep under ${s.cleanup.max_gb} GB` : "Off", h("button", { class: "btn", onclick: () => go("storage") }, "Open storage"))),
     group("sharing",
       row("sharing", "auto_share", "Auto-share to Discord",
-        "Every so often, send the last few minutes from the replay buffer to a Discord channel, with no key press. The clip is uploaded then deleted, so it doesn't use space here. Whatever is on screen goes to the channel, so keep the webhook private.",
+        "Every so often, send the last few minutes to a Discord channel, with no key press. The clip is uploaded then deleted, so it doesn't use space here. Whatever is on screen goes to the channel, so keep the webhook private.",
         sw(s.auto_share.enabled, (v) => saveSettings({ auto_share: { enabled: v } }))),
       row("sharing", "share_webhook", "Discord webhook URL", "Discord: Server settings -> Integrations -> Webhooks -> New webhook -> Copy URL. Kept only on this PC.",
         h("input", { type: "text", value: s.auto_share.webhook, placeholder: "https://discord.com/api/webhooks/...", spellcheck: false, autocomplete: "off", style: { width: "min(440px, 100%)" }, "aria-label": "Discord webhook URL", onchange: (e) => saveSettings({ auto_share: { webhook: e.target.value.trim() } }) }),

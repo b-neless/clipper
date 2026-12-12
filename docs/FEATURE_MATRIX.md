@@ -9,10 +9,11 @@ How each feature was checked:
 ## Capture
 | Feature | Where | Verified |
 |---|---|---|
-| Replay buffer, 1-second pieces, configurable length (5 s – 10 min + custom up to 30 min) | recorder.py | Auto |
+| Always-on capture buffer, 1-second pieces, configurable length (5 s – 10 min + custom up to 30 min); no user-facing on/off | recorder.py, settings.py | Auto |
+| Per-session buffer folder: a clip can never include footage from an earlier session or an un-pruned old segment, even when deleting the old folder fails | recorder.py | Auto: stale-buffer regression in backend_test (plants a previous session's run + a simulated locked-file delete failure; stale run stays invisible and out of the clip) |
 | Clips always the chosen length (records the rest after the key when the buffer is short), Save now, setting to turn it off | recorder.py, shell.js | Auto: a 20 s clip pressed 6 s after start saved 20.2 s; Save now and the off setting checked |
 | Changing clip length keeps the buffer (no capture restart) | recorder.py, settings.py | Auto (same FFmpeg run before and after) |
-| Buffer survives capture restarts; clips join runs of the same format | recorder.py | Auto (forced FFmpeg kill and settings restarts) |
+| Buffer survives capture restarts; clips join runs of the same format (same session folder) | recorder.py | Auto (forced FFmpeg kill and settings restarts) |
 | Editor opens in one audio pass; filmstrip from keyframes in the background; loading screen; Play while loading waits | library.py, editor.js | Auto (timed on a real 2-minute clip; browser test with a slowed load: no "Everything is cut", playback starts when ready) |
 | Ctrl + scroll zoom on the preview (25%–800%, pan, fit) and on the timeline | editor.js | Auto (browser test: 191% after 3 notches, pan, Ctrl + 0, zoom out to 25%; page zoom unchanged) |
 | Timeline measured in px/sec: zoom 0.3×–16×, canvas extends past the clip end (shaded trail + end marker) so you can scroll into empty room | editor.js | Auto: tests/ui_test.py (snap still lands on the playhead with the new px/sec extent) |
@@ -23,7 +24,7 @@ How each feature was checked:
 | Live audio meters ~30 updates/s while visible, dBFS scale | core.py, audio.py, shell.js | Auto (43 bar changes in 1 s on Home) |
 | Resize on the graphics card for NVENC; no resize when the screen is already that size; warning when the CPU resizes | ffmpeg_tools.py, recorder.py, pages.js | Command building: Auto. On a real NVIDIA PC: unrun |
 | Clip key, long-clip key, post-roll seconds, queued presses | recorder.py, win32.py | Auto (the save path). The global key itself is Windows-only, unrun |
-| Several screens, one video each | recorder.py | Auto (two test sources) |
+| Several monitors, one video each; Monitors picker (resolution + Primary badge, Record all); enumeration via Win32 | recorder.py, core.py, win32.py, pages.js | Auto (two test monitors; clips use the chosen monitors). Win32 monitor geometry + which is primary: **needs a real multi-monitor PC, unrun** |
 | Single app window via `gfxcapture`, wait and re-attach when the app closes | recorder.py | Filter present in the bundled FFmpeg: Windows runner. Capturing a real window: Windows-only, unrun |
 | Screen capture via `ddagrab` | ffmpeg_tools.py | Windows runner: fails with a clear message because there's no GPU (expected). Real capture: unrun |
 | Compatibility screen capture via `gdigrab` when `ddagrab` can't get the GPU | recorder.py, core.py, win32.py | Windows runner (2.1.4): recorded 960×720 at 27 FPS with three audio tracks |
@@ -36,7 +37,7 @@ How each feature was checked:
 | Automatic session recording per game | core.py, games.py | Logic only: Seen with the preview "Demo Game" |
 | Crash recovery of unfinished recordings | recorder.py | Auto |
 | Screenshot of every source (PNG/JPG), adds a marker while recording | recorder.py | Auto |
-| Game detection (≈90 known games plus store folders), buffer only while playing | games.py | Windows-only, unrun (preview fakes a game) |
+| Game detection (≈90 known games plus store folders), names clips after the game, optional session recording | games.py | Windows-only, unrun (preview fakes a game) |
 | Health: FPS, speed, drops, measured bitrate, warnings | recorder.py | Seen |
 | Auto-share: timer sends a buffer clip to a Discord webhook, compressed under the size limit, then deleted | share.py, core.py, pages.js | Clip build + size-fit + ffprobe verify: Auto (preview). Webhook URL validation: Auto. The actual POST to Discord: unrun (no outbound network in CI) |
 
