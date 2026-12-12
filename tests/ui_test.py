@@ -258,6 +258,10 @@ try:
         drag_af = pg.evaluate("keptSegs().map(s=>Math.round(s.a*100)/100)")
         print("mouse-drag reorder keptSegs a:", drag_b4, "->", drag_af)
         if drag_af == drag_b4: errors.append(f"mouse-drag reorder did not change output order: {drag_b4} -> {drag_af}")
+        pg.evaluate("undo()"); time.sleep(0.2)        # the drag is one undo step that restores the original order
+        drag_undo = pg.evaluate("keptSegs().map(s=>Math.round(s.a*100)/100)")
+        print("mouse-drag reorder after undo:", drag_undo)
+        if drag_undo != drag_b4: errors.append(f"undo did not restore order after drag reorder: {drag_undo} != {drag_b4}")
         dup = json.loads(pg.evaluate("(() => { const n0 = keptSegs().length; duplicatePart(0); const n1 = keptSegs().length; return JSON.stringify({n0, n1}); })()"))
         print("duplicate part keptSegs length:", dup["n0"], "->", dup["n1"])
         if dup["n1"] != dup["n0"] + 1: errors.append(f"duplicatePart did not add an output segment: {dup}")
