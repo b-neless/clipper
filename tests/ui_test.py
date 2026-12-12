@@ -249,6 +249,15 @@ try:
         print("reorder keptSegs a-values before:", reorder["b4"], "after:", reorder["af"])
         if not (len(reorder["af"]) == 2 and reorder["af"][0] == reorder["half"] and reorder["af"][1] == 0):
             errors.append(f"movePart did not reorder the output: {reorder}")
+        # mouse DRAG reorder (the real interaction): grab the first part and drop it past the second -> output order swaps
+        pg.evaluate("(() => { const D=Ed.D; Ed.pieces=[{a:0,b:D/2,speed:1},{a:D/2,b:D,speed:2}]; Ed.inT=0; Ed.outT=D; Ed.sel=null; changed(); buildTimeline(); })()"); time.sleep(0.3)
+        drag_b4 = pg.evaluate("keptSegs().map(s=>Math.round(s.a*100)/100)")
+        p0 = pg.query_selector('[data-piece="0"]').bounding_box(); p1 = pg.query_selector('[data-piece="1"]').bounding_box()
+        pg.mouse.move(p0["x"] + p0["width"] / 2, p0["y"] + p0["height"] / 2); pg.mouse.down()
+        pg.mouse.move(p1["x"] + p1["width"] - 4, p0["y"] + p0["height"] / 2, steps=16); pg.mouse.up(); time.sleep(0.3)
+        drag_af = pg.evaluate("keptSegs().map(s=>Math.round(s.a*100)/100)")
+        print("mouse-drag reorder keptSegs a:", drag_b4, "->", drag_af)
+        if drag_af == drag_b4: errors.append(f"mouse-drag reorder did not change output order: {drag_b4} -> {drag_af}")
         dup = json.loads(pg.evaluate("(() => { const n0 = keptSegs().length; duplicatePart(0); const n1 = keptSegs().length; return JSON.stringify({n0, n1}); })()"))
         print("duplicate part keptSegs length:", dup["n0"], "->", dup["n1"])
         if dup["n1"] != dup["n0"] + 1: errors.append(f"duplicatePart did not add an output segment: {dup}")
