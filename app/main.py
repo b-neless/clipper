@@ -330,8 +330,10 @@ def _make_pulse(webview, app, url):
         card = PulseCard(app, webview, url, 380, 104)
         app.pulse = card.event
         card._ensure()  # create it now, on the GUI thread, so it's loaded and ready for the first clip
+        return card
     except Exception:
         log.exception("pulse overlay")
+    return None
 
 
 class PulseCard:
@@ -508,6 +510,90 @@ class PulseCard:
                 log.exception("hiding the clip card")
 
 
+def _pulse_test(argv):
+    """Release-build check that the clip card really draws its page. Opens the real card window, shows a card and reads
+    its pixels: a card that's only its background colour (or white) has no text in it. The card shipped like that twice,
+    and nothing caught it because no check ever opened a real WebView2 window. Shows it once the old way (SetWindowPos
+    only) for comparison, then the app's way, and saves both pictures next to the JSON report."""
+    out = Path(argv[0]) if argv else data_dir() / "pulse_test.json"
+    report = {"ok": False, "stage": "start"}
+    app = None
+    try:
+        win32.dpi_aware()
+        app = App()
+        server = Server(app, RES_DIR / "ui")
+        app.server = server
+        server.start()
+        report["fullscreen_state"] = win32.fullscreen_state()
+        win32.fullscreen_state = lambda: "normal"   # the runner's own state shouldn't stop the card from showing
+        import webview
+        card = _make_pulse(webview, app, server.url)
+        if card is None:
+            raise RuntimeError("the clip card window couldn't be created")
+        look = app.settings["pulse"]   # a copy: change it for this check only, nothing is saved
+        look.update(enabled=True, style="card", animation="none", position="top-right", monitor="1",
+                    show_saving=True, streamer=False, show_thumb=True, show_duration=True, storage_warning=False)
+        card.cfg = lambda: look
+
+        def measure(tag):
+            from PIL import ImageGrab
+            time.sleep(1.8)
+            r = win32.window_rect(card.hwnd)
+            inset = 18  # stay inside the rounded corners, where the desktop shows through
+            box = (r["x"] + inset, r["y"] + inset, r["x"] + r["w"] - inset, r["y"] + r["h"] - inset)
+            img = ImageGrab.grab(bbox=box)
+            img.save(out.with_name(f"pulse_{tag}.png"))
+            px = list(img.convert("RGB").getdata())
+            bright = sum(1 for p in px if sum(p) > 450) / max(1, len(px))   # light text on the dark card
+            return {"rect": r, "bright": round(bright, 4), "colours": len(set(px)), "visible": bool(win32.user32.IsWindowVisible(card.hwnd))}
+
+        def drive():
+            try:
+                report["stage"] = "loading"
+                t0 = time.time()
+                while time.time() - t0 < 60 and not (card.pw is not None and card._hwnd()):
+                    time.sleep(0.5)
+                if not card.hwnd:
+                    raise RuntimeError("the clip card window never got a handle")
+                while time.time() - t0 < 60 and not server.has_clients():
+                    time.sleep(0.3)
+                report["page_connected"] = server.has_clients()
+                win32.allow_capture(card.hwnd)
+                clip = {"game": "Pulse Check", "entries": [{"id": "none", "duration": 42, "game": "Pulse Check"}], "failed": []}
+                report["stage"] = "old way"
+                real_show = win32.show_overlay
+                win32.show_overlay = win32.show_overlay_legacy
+                try:
+                    card.event("clip_saved", clip)
+                    report["old_way"] = measure("old")
+                finally:
+                    win32.show_overlay = real_show
+                card.hide()
+                time.sleep(0.8)
+                report["stage"] = "app way"
+                card.event("clip_saved", clip)
+                report["app_way"] = measure("app")
+                a = report["app_way"]
+                report["ok"] = a["visible"] and a["bright"] > 0.004 and a["colours"] > 12
+                report["stage"] = "done"
+            except Exception as e:
+                log.exception("clip card check")
+                report["error"] = f"{e.__class__.__name__}: {e}"
+            finally:
+                out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+                try:
+                    card.pw.destroy()
+                except Exception:
+                    pass
+
+        webview.start(drive, storage_path=str(data_dir() / "webview"), private_mode=False)
+    except Exception as e:
+        log.exception("clip card check")
+        report["error"] = f"{e.__class__.__name__}: {e}"
+        out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+    return 0 if report.get("ok") else 1
+
+
 def _headless_doctor(argv):
     """Boot the real app without a window, run Recording Doctor, write the report as JSON."""
     out = Path(argv[0]) if argv else data_dir() / "doctor.json"
@@ -545,6 +631,8 @@ def run():
     if "--self-test" in sys.argv:  # used by the release build to prove the packaged app works
         from .selftest import main as self_test
         return self_test(sys.argv[sys.argv.index("--self-test") + 1:])
+    if "--pulse-test" in sys.argv:  # release build: open the real clip card and prove it draws its text
+        return _pulse_test(sys.argv[sys.argv.index("--pulse-test") + 1:])
     if "--doctor" in sys.argv:  # headless Recording Doctor (used by the release build on a Windows runner)
         return _headless_doctor(sys.argv[sys.argv.index("--doctor") + 1:])
     if "--update-test" in sys.argv:  # release build: run an installer the way the Update button does

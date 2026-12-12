@@ -711,13 +711,40 @@ def display_affinity(hwnd):
 
 
 def show_overlay(hwnd, x, y, w, h):
-    """Show the card at a spot (real pixels) on top of everything, without activating it."""
+    """Show the card at a spot (real pixels) on top of everything, without activating it.
+
+    It has to be made visible with ShowWindow, not only SetWindowPos(SWP_SHOWWINDOW): the card is a Windows Forms window
+    (that's what pywebview builds), and Windows Forms only learns it's on screen from WM_SHOWWINDOW, which ShowWindow sends
+    and SetWindowPos does not. Until Windows Forms knows, it keeps the WebView2 inside marked invisible and WebView2 paints
+    nothing - the card came up as a plain coloured box with no text (a white box back when the window was transparent).
+    It's shown first where it's parked, off screen, and then moved into place, so it never flashes anywhere else."""
     if not IS_WIN or not hwnd:
         return False
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    if not user32.IsWindowVisible(hwnd):
+        user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE: visible, and the game keeps focus
     user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                     ctypes.c_int, wintypes.UINT]
     # HWND_TOPMOST; SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER
     return bool(user32.SetWindowPos(hwnd, wintypes.HWND(-1), int(x), int(y), int(w), int(h), 0x0010 | 0x0040 | 0x0200))
+
+
+def show_overlay_legacy(hwnd, x, y, w, h):
+    """How the card used to be shown (SetWindowPos only - see show_overlay). Never used by the app: the release build's
+    clip-card check shows it this way once, next to the real way, to prove the difference on a real Windows machine."""
+    if not IS_WIN or not hwnd:
+        return False
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, wintypes.UINT]
+    return bool(user32.SetWindowPos(hwnd, wintypes.HWND(-1), int(x), int(y), int(w), int(h), 0x0010 | 0x0040 | 0x0200))
+
+
+def allow_capture(hwnd):
+    """Undo the capture exclusion on one window (the release build's clip-card check needs to read the card's pixels)."""
+    if IS_WIN and hwnd:
+        user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+        return bool(user32.SetWindowDisplayAffinity(hwnd, 0))  # WDA_NONE
+    return False
 
 
 def hide_overlay(hwnd):
