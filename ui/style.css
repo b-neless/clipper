@@ -5,7 +5,7 @@
   --bg: #04080f; --panel: #091421; --surface: #0d1b2b; --raised: #12243a; --hover: #172c45; --line: #1b3048;
   --text: #edf8ff; --dim: #93a9c2; --faint: #7b93ad; --accent: #82bff0; --accent-2: #bbdfff; --on-accent: #04080f;
   --rec: #ff637d; --ok: #53d8ad; --warn: #e9b96e; --shadow: 0 18px 50px rgba(0,3,8,.65);
-  --t-game: #5ec8f2; --t-discord: #a5b4fc; --t-mic: #e9b96e; --t-app: #53d8ad; --t-app2: #f472b6; --t-text: #e9b96e; --t-sfx: #fb923c; --t-img: #c4a5fc;
+  --t-game: #5ec8f2; --t-discord: #a5b4fc; --t-mic: #e9b96e; --t-app: #53d8ad; --t-app2: #f472b6; --t-text: #e9b96e; --t-sfx: #fb923c; --t-img: #c4a5fc; --t-ov: #c4a5fc;
   color-scheme: dark;
 }
 [data-theme="tide"] {
@@ -15,7 +15,7 @@
   --bg: #090a0f; --panel: #101218; --surface: #161922; --raised: #1d2230; --hover: #232838; --line: #292e3b;
   --text: #f3f5fa; --dim: #929aaa; --faint: #7a8294; --accent: #818cf8; --accent-2: #67e8f9; --on-accent: #0b0d14;
   --rec: #ff5a6e; --ok: #34d399; --warn: #fbbf24; --shadow: 0 18px 50px rgba(0,0,0,.55);
-  --t-game: #67e8f9; --t-discord: #a5b4fc; --t-mic: #fbbf24; --t-app: #34d399; --t-app2: #f472b6; --t-text: #fbbf24; --t-sfx: #fb923c; --t-img: #c084fc;
+  --t-game: #67e8f9; --t-discord: #a5b4fc; --t-mic: #fbbf24; --t-app: #34d399; --t-app2: #f472b6; --t-text: #fbbf24; --t-sfx: #fb923c; --t-img: #c084fc; --t-ov: #c084fc;
   color-scheme: dark;
 }
 [data-theme="midnight"] { --bg:#0a0f1e; --panel:#0f1630; --surface:#151e3d; --raised:#1c2850; --hover:#22305e; --line:#2a3766; --dim:#97a3c4; --faint:#7a86aa; --accent:#7aa2ff; --accent-2:#5eead4; }
@@ -516,7 +516,10 @@ body.frameless.maxed .resize-edges { display: none; }
 .screen-wrap { position: relative; min-height: 0; display: grid; place-items: center; background: #05060a; border-radius: var(--r); overflow: hidden; }
 .video-box { position: relative; }
 .video-box video, .video-box img.still { display: block; }
-.text-layer, .ov-layer { position: absolute; top: 0; bottom: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+/* No z-index here on purpose: the layers must NOT form their own stacking contexts, so each text/image item's z-index
+   (set from the unified overlay order in gizmo.js) interleaves across both layers — a higher-track image can sit above a
+   lower-track text, matching the export. The gizmo below is lifted above every item's z. */
+.text-layer, .ov-layer { position: absolute; top: 0; bottom: 0; pointer-events: none; overflow: hidden; }
 .text-layer div { position: absolute; left: 4%; right: 4%; text-align: center; color: #fff; font-weight: 800; white-space: pre-wrap; line-height: 1.12; }
 .text-layer div.boxed span { background: rgba(0,0,0,.55); padding: .08em .25em; border-radius: .12em; }
 .text-layer div.free { left: auto; right: auto; white-space: pre; pointer-events: auto; cursor: move; transform-origin: 50% 50%; }
@@ -525,7 +528,7 @@ body.frameless.maxed .resize-edges { display: none; }
 .text-layer div.editing span { outline: none; caret-color: var(--accent); }
 .text-layer div:not(.free) span { pointer-events: auto; cursor: move; }
 .ov-layer img { transform-origin: 50% 50%; }
-.gizmo { position: absolute; pointer-events: none; z-index: 3; --gz: 1; }
+.gizmo { position: absolute; pointer-events: none; z-index: 1000; --gz: 1; }
 .gz-box { position: absolute; border: calc(1.5px * var(--gz)) solid #fff; box-shadow: 0 0 0 calc(1px * var(--gz)) rgba(0,0,0,.45); transform-origin: 50% 50%; }
 .gz-h, .gz-rot, .gz-del { position: absolute; pointer-events: auto; }
 .gz-h { width: 11px; height: 11px; margin: -6px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5); transform: scale(var(--gz)); }
@@ -665,6 +668,8 @@ body.frameless.maxed .resize-edges { display: none; }
 .lane.overlay { border-bottom: 1px solid var(--line); }
 .lane.phantom { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
 .lane.phantom.drop { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.lane.overlay.drop { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }  /* dropping an item onto an existing overlay track */
+.blk:active { cursor: grabbing; }
 .lane.phantom .ph-label { position: sticky; left: 8px; display: inline-block; padding: 1px 6px; font-size: 10.5px; color: var(--faint); border: 1px dashed var(--line); border-radius: 4px; margin: 4px 0 0 8px; pointer-events: none; white-space: nowrap; }
 .lane .wave { position: absolute; inset: 0; width: 100%; height: 100%; }
 .lane.muted .wave { opacity: .22; }

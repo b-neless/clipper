@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: unified CapCut-style overlay timeline
+
+**Changed**
+- **One unified overlay track stack (text, images, GIFs and stickers together).** The editor used to keep text and images in two *separate* track groups you couldn't mix. They are now a single stack of **Overlay** tracks: any text or image item can live on any track, and you can drag any item vertically into any other track (or onto the always-present "new track" lane to make a new one). Different types can share one track. A higher track is drawn on top; within one track images sit under text. This single order is honoured identically in the preview (per-item `z-index` from `computeOvZ()` in `editor.js`, with the two preview layers no longer forming isolating stacking contexts so the items interleave) and in the FFmpeg export (`app/editor.py` now composites images and texts in one pass in the same `(track, image-before-text, array-order)` order instead of all-images-then-all-text). Projects with everything on track 0 export byte-for-byte as before (images, then text on top). Based on CapCut's model where overlays/PiP/stickers/text share the video tracks above the main clip and "higher timeline tracks appear in front of lower tracks". (`editor.js`, `gizmo.js`, `editor.py`, `style.css`.)
+- **Dragging, resizing and snapping polish.** Dragging an overlay block along the timeline and between tracks is wired through the unified lanes with a drop-highlight on the target track; resizing a block's edge now updates the block, the underlying data, the preview and the export together with no stale leftover (guarded by a new `tests/ui_test.py` probe that shortens a text past the playhead and checks it vanishes from the preview). Snapping to cuts, markers, the playhead and other items' edges (hold Alt to bypass) is unchanged. The main **video** track stays a magnetic base — trimmed with the in/out handles and split with S, not dragged freely (as CapCut's main track is anchored).
+
+**Tests**
+- `tests/ui_test.py`: the multi-track probe now drives the unified `data-lane="ov"` stack — an image and a text share track 0, the image is dragged up to a new track, and the preview z-order (`computeOvZ`) is checked to match the export's composite order. Added a resize-updates-everything probe. `tests/backend_test.py` (overlay + text exports) and `tests/gizmo_test.py` (preview↔export placement, styles, keyframes, opacity) stay green — gizmo_test's two pre-existing flaky failures are unchanged by this work.
+
 ## Unreleased: always-on capture, multi-monitor picker, stale-buffer fix
 
 **Fixed**

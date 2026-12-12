@@ -37,8 +37,10 @@ function renderTextLayer(t) {
   Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
   const caps = (Ed.captions || []).filter((c) => t >= c.start && t < c.end && String(c.text || "").trim()).map(capText);
   const vis = [...Ed.texts.filter((x) => t >= x.start && t < x.end && x.text.trim() && !x.hidden), ...caps];
+  const Z = computeOvZ();
+  const zOf = (x) => Z.get(x.caption ? x.id : x) || 1;
   const effs = vis.map((x) => kfAt(x, t));
-  const key = JSON.stringify([r.w, r.h, effs, vis.map((v) => v.track | 0)]);
+  const key = JSON.stringify([r.w, r.h, effs, vis.map(zOf)]);
   if (layer.dataset.k !== key) {
     layer.dataset.k = key;
     put(layer, vis.map((x0, vi) => {
@@ -48,7 +50,7 @@ function renderTextLayer(t) {
         : x.pos === "top" ? { left: "4%", right: "4%", top: "7%" } : x.pos === "center" ? { left: "4%", right: "4%", top: "50%", transform: "translateY(-50%)" }
           : { left: "4%", right: "4%", bottom: "12%" };
       const el = h("div", { class: ((x.background && !x.bubble) ? "boxed " : "") + (x.x != null ? "free" : "") + (x.style?.fill2 ? " grad" : "") + (x.style?.o2 ? " o2" : "") + (x.caption ? " caption" : ""),
-        "data-id": x.id, "data-t": x.text, style: { ...pos, ...textStyle(x, size), opacity: x.opacity ?? 1, zIndex: x0.track | 0 } }, h("span", { style: bubbleStyle(x, size) }, x.text));
+        "data-id": x.id, "data-t": x.text, style: { ...pos, ...textStyle(x, size), opacity: x.opacity ?? 1, zIndex: zOf(x0) } }, h("span", { style: bubbleStyle(x, size) }, x.text));
       if (!x0.caption) {
         el.addEventListener("mousedown", (e) => startMove(e, "text", x0));
         el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x0); });
@@ -66,14 +68,15 @@ function renderOverlayLayer(t) {
   const r = frameRect();
   Object.assign(layer.style, { left: r.x + "px", width: r.w + "px", top: r.y + "px", height: r.h + "px" });
   const vis = Ed.overlays.filter((o) => t >= o.start && t < o.end && !o.hidden);
+  const Z = computeOvZ();
   const effs = vis.map((o) => kfAt(o, t));
-  const key = JSON.stringify([r.w, r.h, effs, vis.map((v) => v.track | 0)]);
+  const key = JSON.stringify([r.w, r.h, effs, vis.map((v) => Z.get(v) || 1)]);
   if (layer.dataset.k !== key) {
     layer.dataset.k = key;
     put(layer, vis.map((o0, vi) => {
       const o = effs[vi];
       const img = h("img", { src: `${BASE}asset/${o.asset}`, alt: "", draggable: "false", "data-id": o.id,
-        style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg) scale(${(o.flip || "").includes("h") ? -1 : 1}, ${(o.flip || "").includes("v") ? -1 : 1})`, opacity: o.opacity ?? 1, zIndex: o0.track | 0 } });
+        style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg) scale(${(o.flip || "").includes("h") ? -1 : 1}, ${(o.flip || "").includes("v") ? -1 : 1})`, opacity: o.opacity ?? 1, zIndex: Z.get(o0) || 1 } });
       img.addEventListener("mousedown", (e) => startMove(e, "img", o0));
       img.addEventListener("load", renderGizmo);
       return img;

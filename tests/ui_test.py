@@ -158,23 +158,50 @@ try:
         if abs(no_snap - 5.0) < 0.03: errors.append(f"Alt should bypass snap but start={no_snap}")
         pg.evaluate("Ed.texts=[]; Ed.sel=null; changed(); renderTL()"); time.sleep(0.2)
 
-        # multi-track overlays: two images on track 0 at different times; dragging one onto the empty "new track" lane makes a track
-        pg.evaluate("Ed.overlays=[{id:'o1',asset:'images/a.png',start:1,end:3,x:0.3,y:0.3,w:0.3,track:0},{id:'o2',asset:'images/b.png',start:5,end:7,x:0.6,y:0.6,w:0.3,track:0}]; Ed.texts=[]; Ed.sel=null; Ed.multi=[]; changed(); buildTimeline(); seek(0)")
+        # UNIFIED overlay timeline (CapCut-style): text and images share ONE stack of tracks. An image and a text both on
+        # track 0 -> a single overlay-lane stack (track 0 + a phantom "new track" lane on top), and both blocks share it.
+        pg.evaluate("Ed.overlays=[{id:'o1',asset:'images/a.png',start:1,end:3,x:0.3,y:0.3,w:0.3,track:0}]; Ed.texts=[{id:'t1',text:'TOP',start:5,end:7,x:0.5,y:0.5,scale:1,size:8,font:'impact',color:'#fff',track:0}]; Ed.sel=null; Ed.multi=[]; changed(); buildTimeline(); seek(2)")
         time.sleep(0.3)
-        img_lanes0 = pg.eval_on_selector_all('.lane[data-lane=img]', "els => els.length")
-        if img_lanes0 != 2: errors.append(f"expected 2 image lanes (track 0 + phantom), got {img_lanes0}")
+        ov_lanes0 = pg.eval_on_selector_all('.lane[data-lane=ov]', "els => els.length")
+        if ov_lanes0 != 2: errors.append(f"expected 2 overlay lanes (track 0 + phantom), got {ov_lanes0}")
+        mixed = pg.eval_on_selector('.lane[data-lane=ov][data-track="0"]', "l => !!l.querySelector('[data-blk=img][data-id=o1]') && !!l.querySelector('[data-blk=text][data-id=t1]')")
+        if not mixed: errors.append("image and text blocks should share the one track-0 overlay lane")
+        # drag the image up onto the phantom lane -> it gets its own higher track and a new phantom appears
         blk = pg.query_selector('[data-blk=img][data-id=o1]').bounding_box()
-        phantom = pg.query_selector('.lane[data-lane=img][data-track="1"]').bounding_box()
+        phantom = pg.query_selector('.lane[data-lane=ov][data-track="1"]').bounding_box()
         pg.mouse.move(blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2); pg.mouse.down()
         pg.mouse.move(blk["x"] + blk["width"] / 2 + 4, phantom["y"] + phantom["height"] / 2, steps=14); pg.mouse.up(); time.sleep(0.3)
         tr = pg.evaluate("Ed.overlays.find(o=>o.id==='o1').track")
-        img_lanes1 = pg.eval_on_selector_all('.lane[data-lane=img]', "els => els.length")
-        print("o1 track after drag to new lane:", tr, "| image lanes:", img_lanes0, "->", img_lanes1)
+        ov_lanes1 = pg.eval_on_selector_all('.lane[data-lane=ov]', "els => els.length")
+        print("o1 track after drag to new lane:", tr, "| overlay lanes:", ov_lanes0, "->", ov_lanes1)
         if tr != 1: errors.append(f"drag to new track failed: o1.track={tr} expected 1")
-        if img_lanes1 != 3: errors.append(f"expected 3 image lanes after a new track, got {img_lanes1}")   # tracks 0,1 + phantom
-        in_lane = pg.eval_on_selector('.lane[data-lane=img][data-track="1"]', "l => !!l.querySelector('[data-id=o1]')")
+        if ov_lanes1 != 3: errors.append(f"expected 3 overlay lanes after a new track, got {ov_lanes1}")   # tracks 0,1 + phantom
+        in_lane = pg.eval_on_selector('.lane[data-lane=ov][data-track="1"]', "l => !!l.querySelector('[data-id=o1]')")
         if not in_lane: errors.append("o1 block not placed in its new track lane")
-        pg.evaluate("Ed.overlays=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
+        # z-order parity: the image now on track 1 paints ABOVE the track-0 text in the preview (computeOvZ), and
+        # app/editor.py composites images/texts in that SAME unified order (track asc, image before text, array order).
+        zimg = pg.evaluate("(()=>{const Z=computeOvZ();return Z.get(Ed.overlays[0]);})()")
+        ztext = pg.evaluate("(()=>{const Z=computeOvZ();return Z.get(Ed.texts[0]);})()")
+        print("preview z image(track1) vs text(track0):", zimg, ztext)
+        if not (zimg and ztext and zimg > ztext): errors.append(f"higher-track image should have higher preview z: img={zimg} text={ztext}")
+        pg.evaluate("Ed.overlays=[]; Ed.texts=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
+
+        # resize a text block on the timeline: data, the timeline block AND the preview all update together (no stale).
+        # Playhead sits at 6.5s; the text ends at 7 (shown), then we drag its right edge so it ends before 6 (gone).
+        pg.evaluate("Ed.texts=[{id:'rz',text:'RSZ',start:1,end:7,x:0.5,y:0.5,scale:1,size:8,font:'impact',color:'#fff'}]; Ed.sel={type:'text',id:'rz'}; changed(); buildTimeline(); seek(6.5)")
+        time.sleep(0.3)
+        vis_before = pg.eval_on_selector_all('#ed-text-layer [data-id=rz]', "e=>e.length")
+        blk = pg.query_selector('[data-blk=text][data-id=rz]').bounding_box()
+        rx = blk["x"] + blk["width"] - 3; ry = blk["y"] + blk["height"] / 2
+        pg.mouse.move(rx, ry); pg.mouse.down(); pg.mouse.move(rx - 170, ry, steps=14); pg.mouse.up(); time.sleep(0.3)
+        end_after = pg.evaluate("Ed.texts[0].end")
+        vis_after = pg.eval_on_selector_all('#ed-text-layer [data-id=rz]', "e=>e.length")
+        blk_n = pg.eval_on_selector_all('[data-blk=text][data-id=rz]', "e=>e.length")
+        print("resize end:", round(end_after, 2), "| timeline blocks:", blk_n, "| preview @6.5 before/after:", vis_before, vis_after)
+        if end_after > 6.0: errors.append(f"resize did not shorten block: end={end_after}")
+        if blk_n != 1: errors.append(f"stale timeline block after resize: {blk_n}")
+        if vis_before != 1 or vis_after != 0: errors.append(f"preview not updated after resize: before={vis_before} after={vis_after} (expected 1 then 0)")
+        pg.evaluate("Ed.texts=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
         pg.click(".tabs [data-tab=media]"); time.sleep(1)
         shot(pg, "editor_media")
         pg.click("#insp .asset >> nth=0"); time.sleep(0.5)

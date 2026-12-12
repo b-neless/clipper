@@ -406,8 +406,10 @@ def _ranges(ranges):
 
 def build(ff, src, info, project, workdir, encoder, assets):
     """Return (ffmpeg args without the output path, output duration, file extension)."""
-    # Overlay tracks: items on a higher track sit on top. The export composites in array order (later = on top), so a
-    # stable sort by track puts lower tracks first. Stable means an all-on-track-0 project is byte-for-byte unchanged.
+    # Unified overlay tracks (CapCut-style): texts and images share one stack of tracks. The picture is composited in a
+    # single order that MUST match the editor's preview exactly (ui/js/editor.js computeOvZ / ovSorted): by track
+    # ascending, then images before texts on the same track, then array order. Later composited = nearer the viewer.
+    # A stable sort by track keeps an all-on-track-0 project byte-for-byte unchanged (images then texts, as before).
     project = dict(project)
     project["overlays"] = sorted(project.get("overlays") or [], key=lambda o: int(o.get("track", 0) or 0))
     project["texts"] = sorted(project.get("texts") or [], key=lambda t: int(t.get("track", 0) or 0))
@@ -580,12 +582,14 @@ def build(ff, src, info, project, workdir, encoder, assets):
         g.append("[vcat]" + (",".join(post).replace("@", "gp") if post else "null") + "[vb0]")
         base = "vb0"
 
-        # image / GIF / meme overlays
-        for j, ov in enumerate(project.get("overlays", [])):
+        # image / GIF / meme overlay j, applied on top of `base`; returns the new base label (unchanged if the asset is
+        # missing). Identical filters to before — only the call order changed, so it can be interleaved with texts.
+        def emit_image(base, j, ov):
+            nonlocal n_inputs, inputs
             try:
                 path = assets.path(ov["asset"])
             except KeyError:
-                continue
+                return base
             a = to_output_time(float(ov.get("start", 0)), segs)
             b = to_output_time(float(ov.get("end", out_dur)), segs)
             ow = max(8, int(w * min(max(float(ov.get("w", 0.3)), 0.02), 2.0)) // 2 * 2)
@@ -621,54 +625,52 @@ def build(ff, src, info, project, workdir, encoder, assets):
                          f":shortest=1:eof_action=pass[vb{j + 1}]")
             else:
                 g.append(f"[{base}]null[vb{j + 1}]")
-            base = f"vb{j + 1}"
+            return f"vb{j + 1}"
 
-        # texts placed, scaled or rotated on the preview: drawn like the preview's CSS into a PNG, centred on (x, y)
-        n_ov, drawn = len(project.get("overlays", [])), set()
-        for i, t in enumerate(project.get("texts", [])):
-            if t.get("x") is None or not str(t.get("text", "")).strip():
-                continue
-            font = next((f for f in FONTS.get(t.get("font"), FONTS["bold"]) if Path(f).exists()), None)
-            size = textrender.render(t, w, h, font, workdir / f"text{i}.png")
-            if not size:
-                continue
-            a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
-            x, y = float(t["x"]), float(t.get("y", 0.5))
-            k = n_ov + i + 1
-            windows, still = _text_windows(t, a, b)
-            anim_wins = windows
-            if t.get("keys"):  # keyframed: every frame of it is drawn, with any animation on top
-                windows, still = [(a, b, None, 1.5)], ""
-            for j, (w0, w1, anim_id, speed) in enumerate(windows):  # animated stretches: one full-frame PNG per frame
-                n = max(1, int(round((w1 - w0) * fps_out)))
-                d = workdir / f"text{i}_{j}"
-                for f in range(n):
-                    T_ = w0 + f / fps_out
-                    aid, pp, ts, spd = _anim_at(anim_wins, T_, a) if anim_id is None else (anim_id, f / n, T_ - a, speed)
-                    tt = keyframes.at(t, float(t.get("start", 0)) + (T_ - a)) if t.get("keys") else t
-                    textrender.render_frame(tt, w, h, font, aid, pp, ts, d / f"{f:04d}.png", speed=spd)
-                idx, n_inputs = n_inputs, n_inputs + 1
-                inputs += ["-framerate", f"{fps_out:g}", "-i", str(d / "%04d.png")]
-                g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{w0:.4f}/TB[tx{i}a{j}]")
-                g.append(f"[{base}][tx{i}a{j}]overlay=x=0:y=0:enable='between(t,{w0:.4f},{w1 - 0.5 / fps_out:.4f})'"
-                         f":eof_action=pass[vb{k}a{j}]")
-                base = f"vb{k}a{j}"
-            if still:
-                idx, n_inputs = n_inputs, n_inputs + 1
-                inputs += ["-loop", "1", "-framerate", "30", "-i", str(workdir / f"text{i}.png")]
-                g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[tx{i}]")
-                g.append(f"[{base}][tx{i}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='{still}'"
-                         f":shortest=1:eof_action=pass[vb{k}]")
-                base = f"vb{k}"
-            drawn.add(i)
+        n_ov = len(project.get("overlays", []))
 
-        post = []
-        for i, t in enumerate(project.get("texts", [])):
+        # text i, applied on top of `base`; returns the new base. Free/positioned or styled texts are drawn by Pillow
+        # (matching the preview's CSS); legacy slot texts (and Pillow failures) use drawtext. Each is its own step so it
+        # can sit between images in the unified z-order.
+        def emit_text(base, i, t):
+            nonlocal n_inputs, inputs
             text = str(t.get("text", "")).strip()
-            if not text or i in drawn:
-                continue
-            (workdir / f"text{i}.txt").write_text(text, encoding="utf-8")
+            if not text:
+                return base
             font = next((f for f in FONTS.get(t.get("font"), FONTS["bold"]) if Path(f).exists()), None)
+            if t.get("x") is not None:  # Pillow path: full-frame PNGs centred on (x, y), rotation and styles honoured
+                size = textrender.render(t, w, h, font, workdir / f"text{i}.png")
+                if size:
+                    a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+                    x, y = float(t["x"]), float(t.get("y", 0.5))
+                    k = n_ov + i + 1
+                    windows, still = _text_windows(t, a, b)
+                    anim_wins = windows
+                    if t.get("keys"):  # keyframed: every frame of it is drawn, with any animation on top
+                        windows, still = [(a, b, None, 1.5)], ""
+                    for j, (w0, w1, anim_id, speed) in enumerate(windows):  # animated stretches: one full-frame PNG per frame
+                        n = max(1, int(round((w1 - w0) * fps_out)))
+                        d = workdir / f"text{i}_{j}"
+                        for f in range(n):
+                            T_ = w0 + f / fps_out
+                            aid, pp, ts, spd = _anim_at(anim_wins, T_, a) if anim_id is None else (anim_id, f / n, T_ - a, speed)
+                            tt = keyframes.at(t, float(t.get("start", 0)) + (T_ - a)) if t.get("keys") else t
+                            textrender.render_frame(tt, w, h, font, aid, pp, ts, d / f"{f:04d}.png", speed=spd)
+                        idx, n_inputs = n_inputs, n_inputs + 1
+                        inputs += ["-framerate", f"{fps_out:g}", "-i", str(d / "%04d.png")]
+                        g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{w0:.4f}/TB[tx{i}a{j}]")
+                        g.append(f"[{base}][tx{i}a{j}]overlay=x=0:y=0:enable='between(t,{w0:.4f},{w1 - 0.5 / fps_out:.4f})'"
+                                 f":eof_action=pass[vb{k}a{j}]")
+                        base = f"vb{k}a{j}"
+                    if still:
+                        idx, n_inputs = n_inputs, n_inputs + 1
+                        inputs += ["-loop", "1", "-framerate", "30", "-i", str(workdir / f"text{i}.png")]
+                        g.append(f"[{idx}:v]format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[tx{i}]")
+                        g.append(f"[{base}][tx{i}]overlay=x={x:.4f}*W-w/2:y={y:.4f}*H-h/2:enable='{still}'"
+                                 f":shortest=1:eof_action=pass[vb{k}]")
+                        base = f"vb{k}"
+                    return base
+                # Pillow produced nothing: fall through to a positioned drawtext below
             if font:
                 shutil.copy(font, workdir / f"font{i}.ttf")
             if t.get("x") is not None:  # no Pillow: same place, without rotation
@@ -676,24 +678,38 @@ def build(ff, src, info, project, workdir, encoder, assets):
                 (workdir / f"text{i}.txt").write_text(str(t.get("text", "")), encoding="utf-8")
                 a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
                 color = str(t.get("color", "#ffffff")).lstrip("#")
-                post.append((f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
-                            + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={'0x' + color if len(color) == 6 else 'white'}"
-                            + f":borderw={max(1, round(max(2, size / 14) / 2))}:bordercolor=black@0.85"
-                            + f":x={float(t['x']):.4f}*w-text_w/2:y={float(t.get('y', 0.5)):.4f}*h-text_h/2"
-                            + f":enable='between(t,{a:.3f},{b:.3f})'")
-                continue
-            size = int(min(w, h) * float(t.get("size", 8)) / 100)
-            longest = max(len(line) for line in text.splitlines())
-            size = max(8, min(size, int(0.92 * w / (0.58 * max(longest, 1)))))
-            y = {"top": "h*0.07", "center": "(h-text_h)/2", "bottom": "h*0.88-text_h"}.get(t.get("pos"), "h*0.88-text_h")
-            a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
-            color = str(t.get("color", "#ffffff")).lstrip("#")
-            color = f"0x{color}" if len(color) == 6 else "white"
-            box = ":box=1:boxcolor=black@0.55:boxborderw={}".format(max(4, size // 4)) if t.get("background") else ""
-            post.append((f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
-                        + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={color}"
-                        + f":borderw={max(2, size // 14)}:bordercolor=black@0.85:x=(w-text_w)/2:y={y}{box}"
-                        + f":enable='between(t,{a:.3f},{b:.3f})'")
+                df = ((f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
+                      + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={'0x' + color if len(color) == 6 else 'white'}"
+                      + f":borderw={max(1, round(max(2, size / 14) / 2))}:bordercolor=black@0.85"
+                      + f":x={float(t['x']):.4f}*w-text_w/2:y={float(t.get('y', 0.5)):.4f}*h-text_h/2"
+                      + f":enable='between(t,{a:.3f},{b:.3f})'")
+            else:
+                (workdir / f"text{i}.txt").write_text(text, encoding="utf-8")
+                size = int(min(w, h) * float(t.get("size", 8)) / 100)
+                longest = max(len(line) for line in text.splitlines())
+                size = max(8, min(size, int(0.92 * w / (0.58 * max(longest, 1)))))
+                y = {"top": "h*0.07", "center": "(h-text_h)/2", "bottom": "h*0.88-text_h"}.get(t.get("pos"), "h*0.88-text_h")
+                a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+                color = str(t.get("color", "#ffffff")).lstrip("#")
+                color = f"0x{color}" if len(color) == 6 else "white"
+                box = ":box=1:boxcolor=black@0.55:boxborderw={}".format(max(4, size // 4)) if t.get("background") else ""
+                df = ((f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
+                      + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={color}"
+                      + f":borderw={max(2, size // 14)}:bordercolor=black@0.85:x=(w-text_w)/2:y={y}{box}"
+                      + f":enable='between(t,{a:.3f},{b:.3f})'")
+            g.append(f"[{base}]{df}[vbt{i}]")
+            return f"vbt{i}"
+
+        # Composite images and texts in ONE unified order: track ascending, images before texts on the same track, then
+        # array order. This is exactly the preview's ovSorted()/computeOvZ() order, so preview == export.
+        overlay_order = sorted(
+            [("img", j, ov) for j, ov in enumerate(project.get("overlays", []))]
+            + [("text", i, t) for i, t in enumerate(project.get("texts", []))],
+            key=lambda e: (int(e[2].get("track", 0) or 0), 0 if e[0] == "img" else 1, e[1]))
+        for kind, idx, obj in overlay_order:
+            base = emit_image(base, idx, obj) if kind == "img" else emit_text(base, idx, obj)
+
+        post = []
         fi, fo = float(ex.get("fade_in", 0)), float(ex.get("fade_out", 0))
         if fi > 0:
             post.append(f"fade=t=in:st=0:d={min(fi, out_dur / 2):.2f}")
