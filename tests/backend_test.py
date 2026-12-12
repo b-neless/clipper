@@ -346,7 +346,7 @@ _, _, rev_flips, _ = _segments({"segments": [{"a": 0, "b": 2, "speed": 1, "rev":
 print("reverse flips:", rev_flips)
 assert "reverse" in rev_flips[0] and "reverse" not in rev_flips[1], ("reverse not applied correctly", rev_flips)
 # end to end: a real export with parts out of source order and one reversed must complete with the right duration
-ror_proj = {"clip_id": clip["id"], "segments": [{"a": 3.0, "b": 5.0, "speed": 1, "rev": True}, {"a": 0.0, "b": 2.0, "speed": 1}],
+ror_proj = {"clip_id": clip["id"], "segments": [{"a": 3.0, "b": 5.0, "speed": 1, "rev": True, "tr": {"id": "whip", "dur": 0.4}}, {"a": 0.0, "b": 2.0, "speed": 1}],
             "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
             "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Reorder reverse"}}
 ror = run_job(api("export", project=ror_proj))
