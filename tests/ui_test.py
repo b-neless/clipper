@@ -246,6 +246,19 @@ try:
         dup = json.loads(pg.evaluate("(() => { const n0 = keptSegs().length; duplicatePart(0); const n1 = keptSegs().length; return JSON.stringify({n0, n1}); })()"))
         print("duplicate part keptSegs length:", dup["n0"], "->", dup["n1"])
         if dup["n1"] != dup["n0"] + 1: errors.append(f"duplicatePart did not add an output segment: {dup}")
+        # clean 2-part state for the reverse + keyboard-reorder checks
+        pg.evaluate("(() => { const D=Ed.D; Ed.pieces=[{a:0,b:D/2,speed:1},{a:D/2,b:D,speed:2}]; Ed.inT=0; Ed.outT=D; Ed.sel=null; changed(); buildTimeline(); })()"); time.sleep(0.2)
+        rev = json.loads(pg.evaluate("(() => { toggleReverse(0); return JSON.stringify({rev: !!Ed.pieces[0].rev, badge: !!document.querySelector('.piece .rev')}); })()"))
+        print("reverse part:", rev)
+        if not (rev["rev"] and rev["badge"]): errors.append(f"reverse did not flag the part / show a badge: {rev}")
+        pg.evaluate("toggleReverse(0)")  # back to forwards
+        # Ctrl+[ reorders the selected part earlier, through the global keyboard handler
+        pg.evaluate("Ed.sel = {type:'piece', i:1}; renderTL()"); time.sleep(0.1)
+        ord_before = pg.evaluate("keptSegs().map(s=>Math.round(s.a*100)/100)")
+        pg.keyboard.press("Control+["); time.sleep(0.2)
+        ord_after = pg.evaluate("keptSegs().map(s=>Math.round(s.a*100)/100)")
+        print("Ctrl+[ reorder:", ord_before, "->", ord_after)
+        if ord_before == ord_after: errors.append(f"Ctrl+[ did not reorder the selected part: {ord_before} -> {ord_after}")
         pg.evaluate("(() => { const s = JSON.parse(window.__svPieces); Ed.pieces = s.p; Ed.inT = s.i; Ed.outT = s.o; Ed.sel = null; changed(); buildTimeline(); })()"); time.sleep(0.2)
         pg.click(".tabs [data-tab=media]"); time.sleep(1)
         shot(pg, "editor_media")
