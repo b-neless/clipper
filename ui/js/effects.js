@@ -101,7 +101,7 @@ FX.update = (t) => {
 };
 function addEffect(def) {
   const id = "e" + Date.now().toString(36), t = video.currentTime;
-  edit(() => { Ed.effects.push({ id, effect: def.id, start: t, end: Math.min(Ed.D, t + 3), params: {} }); Ed.sel = { type: "fx", id }; });
+  edit(() => { Ed.effects.push({ id, track: trackAbove(t, t + 3), effect: def.id, start: t, end: Math.min(Ed.D, t + 3), params: {} }); Ed.sel = { type: "fx", id }; });
   renderTL(); updateTools(); renderInspector("fx");
 }
 /* The Effects panel: the selected effect's settings, then every effect (click one to add it at the playhead). */
@@ -116,7 +116,7 @@ function renderEffectsPanel(field, seg) {
     parts.push(h("div", { class: "split-2" },
       h("button", { class: "btn small" + (fxNearestKf(sel, now) ? " primary" : ""), onclick: () => { edit(() => fxEnsureKf(sel, now)); renderTL(); renderInspector(); toast("Keyframe added", "Move the playhead and change a setting to animate it.", { kind: "info", ms: 2200 }); } }, ic("sparkle"), keyed ? "Add keyframe here" : "Animate (add keyframe)"),
       keyed ? h("button", { class: "btn small ghost", onclick: () => { edit(() => { delete sel.pk; }); renderTL(); renderInspector(); } }, "Clear keyframes") : null));
-    if (keyed) parts.push(h("div", { class: "hint" }, `${sel.pk.length} keyframe${sel.pk.length > 1 ? "s" : ""}. Changing a setting adds or updates the one at the playhead; drag the diamonds on the Effects lane.`));
+    if (keyed) parts.push(h("div", { class: "hint" }, `${sel.pk.length} keyframe${sel.pk.length > 1 ? "s" : ""}. Changing a setting adds or updates the one at the playhead; drag the diamonds on its block in the timeline.`));
     for (const p of def.params) {
       if (p.id === "len") continue;
       if (p.kind === "range") {
@@ -156,7 +156,7 @@ function renderEffectsPanel(field, seg) {
     if (fxp.length) parts.push(h("b", {}, "My presets"), h("div", { class: "rows" }, fxp.map((pr) => h("div", { class: "pick simple", style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
       h("button", { class: "btn small ghost", style: { flex: 1, justifyContent: "flex-start" }, onclick: () => { edit(() => { sel.params = { ...(pr.params || {}) }; if (pr.pk) sel.pk = JSON.parse(JSON.stringify(pr.pk)); else delete sel.pk; }); FX.update(video.currentTime); renderTL(); renderInspector(); } }, pr.name),
       h("button", { class: "icon-btn", "aria-label": "Delete preset", html: icon("trash"), onclick: () => deleteFxPreset(pr.name) })))));
-  } else parts.push(h("div", { class: "hint" }, "Click an effect to add it at the playhead for 3 seconds. Drag its block on the Effects lane to move it or change its length."));
+  } else parts.push(h("div", { class: "hint" }, "Click an effect to add it at the playhead for 3 seconds. Drag its block in the timeline to move it, change its length, or put it on another track."));
   const fams = [...new Set(FX.cat.effects.map((e) => e.family))];
   for (const f of fams) parts.push(h("div", { class: "tr-fam" }, f), h("div", { class: "tr-grid" }, FX.cat.effects.filter((e) => e.family === f).map((e) => trTile({ ...e, duration: { default: 2 } }, sel?.effect === e.id, addEffect))));
   return parts;

@@ -120,11 +120,30 @@ try:
         wait_js(pg, "document.querySelectorAll('.lane.audio').length > 0", 60)
         time.sleep(2)
         shot(pg, "editor_open")
+        # the same save recorded several screens: the editor shows a switcher, and switching keeps the edit
+        scr = pg.eval_on_selector_all("#ed-screens .ed-scr", "e => e.map(b => [b.textContent, b.classList.contains('on'), b.dataset.screen])")
+        print("screen switcher:", [s[:2] for s in scr])
+        if len(scr) < 2: errors.append(f"a clip recorded on several screens should show a screen switcher, got {scr}")
+        else:
+            other = next(s[2] for s in scr if not s[1])
+            pg.evaluate("Ed.texts=[{id:'sw',text:'SWITCH',start:1,end:2,x:0.5,y:0.5,scale:1,size:8,font:'impact',color:'#fff'}]; changed()")
+            pg.click(f'#ed-screens [data-screen="{other}"]')
+            wait_js(pg, f"Ed.id === '{other}' && !!Ed.a", 60); time.sleep(1)
+            moved = pg.evaluate("JSON.stringify({id: Ed.id, texts: Ed.texts.map(t => t.text), on: document.querySelector('#ed-screens .ed-scr.on')?.dataset.screen})")
+            print("after switching screen:", moved)
+            if "SWITCH" not in moved or other not in moved: errors.append(f"switching screen should keep the edit and mark the new screen: {moved}")
+            pg.click(f'#ed-screens [data-screen="{clip_id}"]'); time.sleep(0.6)   # back: that one has its own edit, so it asks
+            asked = pg.query_selector("button:has-text('Bring this edit')")
+            if not asked: errors.append("switching to a screen that has its own edit should ask first")
+            else: asked.click()
+            wait_js(pg, f"Ed.id === '{clip_id}' && !!Ed.a", 60); time.sleep(1)
+            pg.evaluate("Ed.texts=[]; changed()")
+        canvas = pg.query_selector("#tl-canvas").bounding_box()
         canvas = pg.query_selector("#tl-canvas").bounding_box()
         W = canvas["width"]; D = pg.evaluate("Ed.D")
         x = lambda t: pg.query_selector("#tl-canvas").bounding_box()["x"] + pg.evaluate(f"xOf({t})")   # where source time t sits on the (play-order) timeline
         ry = canvas["y"] + 12
-        vy = canvas["y"] + 26 + 30
+        vb = pg.query_selector("#tl-video").bounding_box(); vy = vb["y"] + vb["height"] / 2   # the video track sits under the track stack
         pg.mouse.click(x(2), ry); pg.keyboard.press("s")
         pg.mouse.click(x(4), ry); pg.keyboard.press("s")
         pg.mouse.click(x(3), vy); pg.keyboard.press("Delete")
@@ -182,7 +201,7 @@ try:
         pg.evaluate("Ed.overlays=[{id:'o1',asset:'images/a.png',start:1,end:3,x:0.3,y:0.3,w:0.3,track:0}]; Ed.texts=[{id:'t1',text:'TOP',start:5,end:7,x:0.5,y:0.5,scale:1,size:8,font:'impact',color:'#fff',track:0}]; Ed.sel=null; Ed.multi=[]; changed(); buildTimeline(); seek(2)")
         time.sleep(0.3)
         ov_lanes0 = pg.eval_on_selector_all('.lane[data-lane=ov]', "els => els.length")
-        if ov_lanes0 != 2: errors.append(f"expected 2 overlay lanes (track 0 + phantom), got {ov_lanes0}")
+        if ov_lanes0 != 3: errors.append(f"there should always be at least 3 tracks, got {ov_lanes0}")
         mixed = pg.eval_on_selector('.lane[data-lane=ov][data-track="0"]', "l => !!l.querySelector('[data-blk=img][data-id=o1]') && !!l.querySelector('[data-blk=text][data-id=t1]')")
         if not mixed: errors.append("image and text blocks should share the one track-0 overlay lane")
         # drag the image up onto the phantom lane -> it gets its own higher track and a new phantom appears
@@ -194,7 +213,7 @@ try:
         ov_lanes1 = pg.eval_on_selector_all('.lane[data-lane=ov]', "els => els.length")
         print("o1 track after drag to new lane:", tr, "| overlay lanes:", ov_lanes0, "->", ov_lanes1)
         if tr != 1: errors.append(f"drag to new track failed: o1.track={tr} expected 1")
-        if ov_lanes1 != 3: errors.append(f"expected 3 overlay lanes after a new track, got {ov_lanes1}")   # tracks 0,1 + phantom
+        if ov_lanes1 != 3: errors.append(f"tracks 1-2 used plus an empty one on top = 3, got {ov_lanes1}")
         in_lane = pg.eval_on_selector('.lane[data-lane=ov][data-track="1"]', "l => !!l.querySelector('[data-id=o1]')")
         if not in_lane: errors.append("o1 block not placed in its new track lane")
         # z-order parity: the image now on track 1 paints ABOVE the track-0 text in the preview (computeOvZ), and
@@ -204,6 +223,39 @@ try:
         print("preview z image(track1) vs text(track0):", zimg, ztext)
         if not (zimg and ztext and zimg > ztext): errors.append(f"higher-track image should have higher preview z: img={zimg} text={ztext}")
         pg.evaluate("Ed.overlays=[]; Ed.texts=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
+        # dropping onto the empty top track makes another appear above it
+        pg.evaluate("Ed.overlays=[{id:'o1',asset:'images/a.png',start:1,end:3,x:0.3,y:0.3,w:0.3,track:1}]; Ed.texts=[{id:'t1',text:'TOP',start:5,end:7,x:0.5,y:0.5,scale:1,size:8,font:'impact',color:'#fff',track:0}]; Ed.sel=null; Ed.multi=[]; changed(); buildTimeline()"); time.sleep(0.3)
+        top = pg.query_selector('.lane[data-lane=ov][data-track="2"]').bounding_box()
+        blk = pg.query_selector('[data-blk=text][data-id=t1]').bounding_box()
+        pg.mouse.move(blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2); pg.mouse.down()
+        pg.mouse.move(blk["x"] + blk["width"] / 2 + 4, top["y"] + top["height"] / 2, steps=14); pg.mouse.up(); time.sleep(0.3)
+        t1_tr = pg.evaluate("Ed.texts.find(o=>o.id==='t1').track")
+        ov_lanes2 = pg.eval_on_selector_all('.lane[data-lane=ov]', "els => els.length")
+        print("text dragged to the top track:", t1_tr, "| tracks now:", ov_lanes2)
+        if t1_tr != 2 or ov_lanes2 != 4: errors.append(f"dropping on the top track should add one more: track={t1_tr} tracks={ov_lanes2}")
+        # effects and sounds live in the same tracks and can be moved between them too
+        pg.evaluate("Ed.overlays=[]; Ed.texts=[]; Ed.effects=[{id:'f1',effect:Object.keys(FX.byId)[0],start:1,end:3,params:{}}]; Ed.sfx=[{id:'s1',asset:'originals/none.wav',start:1,volume:1,dur:1}]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.3)
+        placed = pg.evaluate("JSON.stringify({f: Ed.effects[0].track, s: Ed.sfx[0].track, fl: !!document.querySelector('.lane[data-lane=ov] [data-blk=fx][data-id=f1]'), sl: !!document.querySelector('.lane[data-lane=ov] [data-blk=sfx][data-id=s1]')})")
+        print("effect + sound placed on tracks:", placed)
+        if '"fl":true' not in placed or '"sl":true' not in placed: errors.append(f"effects and sounds should sit in the shared tracks: {placed}")
+        blk = pg.query_selector('[data-blk=fx][data-id=f1]').bounding_box(); dest = pg.query_selector('.lane[data-lane=ov][data-track="2"]').bounding_box()
+        pg.mouse.move(blk["x"] + blk["width"] / 2, blk["y"] + blk["height"] / 2); pg.mouse.down()
+        pg.mouse.move(blk["x"] + blk["width"] / 2 + 3, dest["y"] + dest["height"] / 2, steps=12); pg.mouse.up(); time.sleep(0.3)
+        f_tr = pg.evaluate("Ed.effects[0].track")
+        print("effect dragged to track 3:", f_tr)
+        if f_tr != 2: errors.append(f"an effect should drag to another track like anything else, got track {f_tr}")
+        pg.evaluate("Ed.effects=[]; Ed.sfx=[]; changed(); buildTimeline()"); time.sleep(0.2)
+        # Sound panel in the player bar: each recorded source's volume, mute and solo
+        pg.click("#tp-sound"); time.sleep(0.3)
+        rows = pg.eval_on_selector_all("#sound-pop .sp-row", "e => e.length"); n_tr = pg.evaluate("Ed.tracks.length")
+        pg.eval_on_selector('#sound-pop input[type=range][data-track="0"]', "el => { el.dispatchEvent(new PointerEvent('pointerdown')); el.value = 0.5; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); }")
+        vol = pg.evaluate("Ed.tracks[0].volume")
+        shot(pg, "editor_sound_panel")
+        pg.click("#tp-sound"); time.sleep(0.2)
+        print("sound panel rows:", rows, "of", n_tr, "| first source volume after slider:", vol)
+        if rows != n_tr or n_tr == 0: errors.append(f"sound panel should list every recorded source: {rows} rows for {n_tr}")
+        if abs(vol - 0.5) > 0.01: errors.append(f"sound panel volume slider didn't change the source volume: {vol}")
+        pg.evaluate("Ed.tracks[0].volume = 1; changed(); buildHeads()")
 
         # resize a text block on the timeline: data, the timeline block AND the preview all update together (no stale).
         # Playhead sits at 6.5s; the text ends at 7 (shown), then we drag its right edge so it ends before 6 (gone).

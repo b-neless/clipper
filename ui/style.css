@@ -676,11 +676,9 @@ body.frameless.maxed .resize-edges { display: none; }
 .trim-handle { position: absolute; top: 26px; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; z-index: 4; }
 .trim-handle::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--accent); }
 .lane.overlay { border-bottom: 1px solid var(--line); }
-.lane.phantom { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
-.lane.phantom.drop { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.lane.overlay.top { background: color-mix(in srgb, var(--text) 2.5%, transparent); }   /* the empty track on top: drop here for one more */
 .lane.overlay.drop { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }  /* dropping an item onto an existing overlay track */
 .blk:active { cursor: grabbing; }
-.lane.phantom .ph-label { position: sticky; left: 8px; display: inline-block; padding: 1px 6px; font-size: 10.5px; color: var(--faint); border: 1px dashed var(--line); border-radius: 4px; margin: 4px 0 0 8px; pointer-events: none; white-space: nowrap; }
 .lane .wave { position: absolute; inset: 0; width: 100%; height: 100%; }
 .lane.muted .wave { opacity: .22; }
 .blk { position: absolute; top: 4px; bottom: 4px; border-radius: 5px; font-size: 11px; font-weight: 700; padding: 3px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: grab; z-index: 1; border: 1.5px solid; }
@@ -899,3 +897,23 @@ body.frameless.maxed .resize-edges { display: none; }
 
 /* audio track volume-automation keyframe dots */
 .lane.audio .regions .vk-dot { position: absolute; width: 9px; height: 9px; margin-left: -4.5px; transform: rotate(45deg); background: var(--accent); border: 1px solid #fff; border-radius: 2px; pointer-events: auto; z-index: 3; }
+/* Which screen the edit uses: shown in the editor's top bar only when the clip was recorded on more than one screen */
+.ed-screens { display: flex; align-items: center; gap: 2px; padding: 3px; margin-right: 10px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); }
+.ed-screens[hidden] { display: none; }
+.ed-screens .lbl { font-size: 11.5px; color: var(--dim); padding: 0 8px 0 6px; }
+.ed-screens .ed-scr { border: 0; background: none; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; padding: 5px 11px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.ed-screens .ed-scr:hover { background: var(--raised); }
+.ed-screens .ed-scr.on { background: var(--accent); color: var(--on-accent); }
+/* Sound panel (player bar): preview on/off and each recorded source's mute, solo and volume */
+.sound-pop { width: 340px; padding: 8px 10px 10px; }
+.sound-pop .sp-preview { display: flex; align-items: center; gap: 8px; padding: 4px 2px 2px; font-size: 12.5px; cursor: pointer; }
+.sound-pop .sp-row { display: grid; grid-template-columns: 4px minmax(0, 1fr) 28px 28px 104px 40px; align-items: center; gap: 6px; padding: 5px 2px; }
+.sound-pop .sp-row.muted .sp-name, .sound-pop .sp-row.muted .sp-val { color: var(--faint); }
+.sound-pop .sp-sw { width: 4px; height: 20px; border-radius: 2px; }
+.sound-pop .sp-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sound-pop .sp-btn { width: 28px; height: 26px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--dim); font-weight: 800; font-size: 11.5px; cursor: pointer; }
+.sound-pop .sp-btn svg { width: 15px; height: 15px; }
+.sound-pop .sp-btn.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sound-pop input[type=range] { width: 100%; }
+.sound-pop .sp-val { font-size: 11.5px; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+.sound-pop .sp-foot { margin-top: 6px; }

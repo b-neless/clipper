@@ -64,7 +64,7 @@ try:
         pg.evaluate("Ed.effects[0].params = {amount: 1}; Ed.effects[0].end = 4; changed()")
         pg.click('#insp .tr-tile[data-tr="fx_rgb"]'); pg.wait_for_timeout(400)
         pg.evaluate("Ed.effects[1].start = 2; Ed.effects[1].end = 5; Ed.effects[1].params = {amount: 0.02}; Ed.sel = null; changed(); renderTL()")
-        check("both effects show on the Effects lane", pg.evaluate("document.querySelectorAll('#tl-fx .blk').length") == 2)
+        check("both effects show on the timeline tracks", pg.evaluate("document.querySelectorAll('.lane[data-lane=ov] .blk.fx').length") == 2)
         T = 2 + 9 / fps
         pg.evaluate(f"pause(); seek({T})"); pg.wait_for_timeout(1500)
         check("the preview draws the effects", pg.evaluate("FX.shown && !FX.canvas.hidden"))

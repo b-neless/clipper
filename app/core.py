@@ -829,6 +829,9 @@ class Api:
         self.app.library.project_save(id, data)
         return True
 
+    def project_exists(self, id):
+        return self.app.library.has_project(id)
+
     def projects(self):
         return self.app.library.projects_recent()
 

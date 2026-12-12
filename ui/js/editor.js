@@ -48,7 +48,7 @@ const capText = (c) => ({ id: "cap-" + c.id, text: c.text, start: c.start, end: 
 PAGES.editor = { render() {} };
 
 async function openEditor(id) {
-  closeLayer();
+  closeLayer(); closeSoundPop();
   go("editor");
   Ed.close();
   Ed.active = true;
@@ -78,9 +78,13 @@ async function openEditor(id) {
   Ed.texts = []; Ed.overlays = []; Ed.sfx = []; Ed.effects = []; Ed.marks = []; Ed.captions = []; Ed.capStyle = defaultCapStyle(); Ed.exp = defaultExport(); Ed.sel = null; Ed.multi = []; Ed.hist = []; Ed.fut = []; Ed.job = null; Ed.zoom = 1;
   Ed.saveAs = `${a.title} edit`;
   if (a.project?.snap) { try { Ed.restore(a.project.snap); } catch { /* fresh edit */ } }
+  // an edit carried over from another screen's recording of the same moment may be a hair longer than this one
+  Ed.pieces.forEach((p) => { p.b = Math.min(p.b, a.duration); p.a = Math.min(p.a, p.b); });
+  Ed.outT = Math.min(Ed.outT, a.duration); Ed.inT = Math.min(Ed.inT, Ed.outT);
   $("#t-zoom").value = 1;
   Ed.snap = S.state?.settings?.ui?.timeline_snap !== false; updateSnapBtn();
   $("#ed-title").value = a.title;
+  renderScreens();
   $("#ed-saved").textContent = a.project ? "Edits restored" : "";
   video.playbackRate = 1; $("#tp-rate").value = "1";
   Ed.audios = Ed.tracks.map((t) => { const au = new Audio(`${BASE}cache/${id}/${t.file}`); au.preload = "auto"; return au; });
@@ -96,6 +100,38 @@ async function openEditor(id) {
   setLoading(false);
   if (Ed.wantPlay) { Ed.wantPlay = false; play(); }
   if (!a.strip) api("editor_strip", { id }).then((name) => { if (Ed.id === id && Ed.a && name) { Ed.a.strip = name; buildTimeline(); } }).catch(() => {});
+}
+/* The same save records every screen (and a game window) at once. When this clip has those siblings, the editor shows a
+   switcher in its top bar so you can pick which screen's footage the edit uses; it's hidden for a single-screen clip. */
+function screenSiblings() {
+  const items = S.lib?.items || [], me = items.find((e) => e.id === Ed.id);
+  if (!me?.group) return [];
+  return items.filter((e) => e.group === me.group && e.kind === me.kind && !e.deleted_at)
+    .sort((x, y) => (x.source || "").localeCompare(y.source || "", undefined, { numeric: true }));
+}
+function renderScreens() {
+  const host = $("#ed-screens"), sibs = screenSiblings();
+  if (sibs.length < 2) { host.hidden = true; put(host); return; }
+  host.hidden = false;
+  put(host, h("span", { class: "lbl" }, "Showing"), sibs.map((e) => h("button", {
+    class: "ed-scr" + (e.id === Ed.id ? " on" : ""), "aria-pressed": String(e.id === Ed.id), "data-screen": e.id,
+    "data-tip": e.id === Ed.id ? `This edit uses ${e.source}` : `Use ${e.source} instead - your edit comes with you`,
+    onclick: () => switchScreen(e.id) }, e.source || "Recording")));
+}
+async function switchScreen(id) {
+  if (!Ed.a || id === Ed.id) return;
+  const snap = Ed.snapshot(), D = Ed.D, t = video.currentTime;
+  Ed.flushSave();
+  let carry = true;
+  if (await api("project_exists", { id }).catch(() => false)) {
+    carry = await new Promise((res) => modal("That screen has its own edit", "Bring this edit over to it (its own edit is replaced), or open it with the edit it already has?", null, [
+      h("button", { class: "btn ghost", onclick: () => { closeLayer(); res(false); } }, "Open its own edit"),
+      h("button", { class: "btn primary", onclick: () => { closeLayer(); res(true); } }, "Bring this edit")]));
+  }
+  if (carry) await api("project_save", { id, data: { snap, D } }).catch(() => {});
+  await openEditor(id);
+  if (Ed.id === id) seek(Math.min(t, Ed.D));
+  toast(`Showing ${(S.lib?.items || []).find((e) => e.id === id)?.source || "the other screen"}`, carry ? "Your edit came with you." : null, { kind: "info", ms: 2200 });
 }
 function setLoading(on, id) {
   Ed.loading = on;
@@ -588,47 +624,55 @@ function computeOvZ() {
   list.sort((a, b) => (a.tr - b.tr) || (a.r - b.r) || (a.i - b.i));
   const m = new Map(); list.forEach((x, idx) => m.set(x.key, idx + 1)); return m;
 }
-function trackCount() { return ovAll().reduce((m, x) => Math.max(m, (x.o.track | 0) + 1), 0); }
-function laneRows() {
-  const used = trackCount();
-  if (!used) return [{ track: 0, phantom: false }];               // nothing yet: a single plain track to drop onto
-  const rows = []; for (let k = used; k >= 0; k--) rows.push({ track: k, phantom: k === used });  // phantom on top
+/* ---- the track stack (CapCut): ONE stack of tracks above the main video. Text, images/GIFs/stickers, effects and
+   sounds can sit on any track and be dragged between them. There are always at least three, plus an empty one above
+   the highest track in use - drop something on it and another appears. A higher track draws on top (for text and
+   images; see ovSorted). Effects affect the picture and sounds play wherever they sit. */
+const TRACK_KINDS = [["img", "overlays"], ["text", "texts"], ["fx", "effects"], ["sfx", "sfx"]];
+function trackItems() { return TRACK_KINDS.flatMap(([kind, key]) => (Ed[key] || []).map((o, i) => ({ kind, o, i }))); }
+const trkEnd = (o) => o.end ?? o.start + (o.dur || 1);
+/* The track a NEW item goes on: just above anything it overlaps in time, like CapCut (nothing there: track 1). */
+function trackAbove(start, end, except) {
+  let tr = 0;
+  for (const { o } of trackItems()) if (o !== except && o.track != null && o.start < end - 1e-6 && start < trkEnd(o) - 1e-6) tr = Math.max(tr, (o.track | 0) + 1);
+  return tr;
+}
+/* Give every item a track. Text and images from before tracks existed were drawn as track 1, so they stay there (the
+   picture doesn't change); effects and sounds never had one, so they go above whatever they overlap. */
+function normalizeTracks() {
+  for (const o of [...Ed.overlays, ...Ed.texts]) if (o.track == null) o.track = 0;
+  for (const o of [...(Ed.effects || []), ...Ed.sfx]) if (o.track == null) o.track = trackAbove(o.start, trkEnd(o), o);
+}
+function trackCount() { return trackItems().reduce((m, x) => Math.max(m, (x.o.track | 0) + 1), 0); }
+function laneRows() {  // top to bottom: an empty track above the highest in use, never fewer than three
+  const n = Math.max(3, trackCount() + 1), rows = [];
+  for (let k = n - 1; k >= 0; k--) rows.push({ track: k, top: k === n - 1 });
   return rows;
 }
-function realTrackCount() { return laneRows().filter((x) => !x.phantom).length; }
 function ovLaneEls(rows) {
-  return rows.map((r) => h("div", { class: "lane overlay" + (r.phantom ? " phantom" : ""), "data-lane": "ov", "data-track": r.track, style: { height: LANE.ov + "px" } },
-    r.phantom ? h("span", { class: "ph-label" }, "Drag text or media here for a new track") : null));
+  return rows.map((r) => h("div", { class: "lane overlay" + (r.top ? " top" : ""), "data-lane": "ov", "data-track": r.track, style: { height: LANE.ov + "px" } }));
 }
 
 function buildHeads() {
-  const head = (h_, c, name, sub) => h("div", { class: "lane-head", style: { height: h_ + "px", "--c": c } }, h("span", { class: "sw" }), h("div", { class: "info" }, h("span", { class: "nm" }, name), sub ? h("span", { class: "sub" }, sub) : null));
-  const ovHeads = () => {
-    const rows = laneRows(), multi = realTrackCount() > 1;
-    return rows.map((r) => head(LANE.ov, "var(--t-ov, #c4a5fc)", r.phantom ? "" : (multi ? `Overlay ${r.track + 1}` : "Overlay"),
-      r.phantom ? "New track" : (r.track === 0 && !multi ? "Text, images, GIFs" : "Higher = on top")));
-  };
-  const heads = [h("div", { class: "ruler-head" }), head(LANE.video, "var(--text)", "Video", "Click a part to select it"), head(LANE.fx, "var(--t-fx, #c084fc)", "Effects"),
-    ...ovHeads(), head(LANE.sfx, "var(--t-sfx)", "Sound effects")];
-  Ed.tracks.forEach((t) => {
-    let before = null;
-    const volLabel = h("span", { class: "vol" }, Math.round(t.volume * 100) + "%");
-    const slider = h("input", { type: "range", min: 0, max: 2, step: 0.05, value: t.volume, "aria-label": `${t.name} volume`, "data-tip": "Volume",
-      onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { t.volume = +e.target.value; volLabel.textContent = Math.round(t.volume * 100) + "%"; },
-      onchange: () => edit(null, { before: before || Ed.snapshot() }) });
+  const head = (h_, c, name, sub, extra) => h("div", { class: "lane-head", style: { height: h_ + "px", "--c": c } }, h("span", { class: "sw" }), h("div", { class: "info" }, h("span", { class: "nm" }, name), sub ? h("span", { class: "sub" }, sub) : null), extra || null);
+  const rows = laneRows();
+  const heads = [h("div", { class: "ruler-head" }),
+    ...rows.map((r) => head(LANE.ov, "var(--t-ov, #c4a5fc)", `Track ${r.track + 1}`, r.top ? "Drag up here for more" : r.track === 0 ? "Just above the video" : "")),
+    head(LANE.video, "var(--text)", "Video", "Click a part to select it")];
+  Ed.tracks.forEach((t) => {   // recorded audio: name and mute here; volume and solo live in Sound (the speaker in the player)
     heads.push(h("div", { class: "lane-head", style: { height: LANE.audio + "px", "--c": t.color } }, h("span", { class: "sw" }),
       h("div", { class: "info" }, h("span", { class: "nm", title: t.name }, t.name, t.mutes.length ? h("small", {}, `${t.mutes.length} muted`) : null),
-        h("div", { class: "ctl" }, h("button", { class: "mute" + (t.muted ? " on" : ""), "data-tip": t.muted ? `Unmute ${t.name}` : `Mute all of ${t.name}`, html: icon(t.muted ? "muted" : "volume"),
-          onclick: () => edit(() => { t.muted = !t.muted; buildHeads(); }) }),
-          h("button", { class: "solo" + (t.solo ? " on" : ""), "data-tip": t.solo ? `Stop soloing ${t.name}` : `Solo ${t.name} (hear only this while editing)`, onclick: () => { t.solo = !t.solo; buildHeads(); } }, "S"),
-          slider, volLabel))));
+        h("span", { class: "sub" }, t.muted ? "Muted" : `${Math.round(t.volume * 100)}%${t.solo ? ", solo" : ""}`)),
+      h("button", { class: "mute" + (t.muted ? " on" : ""), "data-tip": t.muted ? `Unmute ${t.name}` : `Mute all of ${t.name}`, html: icon(t.muted ? "muted" : "volume"),
+        onclick: () => edit(() => { t.muted = !t.muted; buildHeads(); renderSoundPop(); }) })));
   });
   put($("#tl-heads"), heads);
 }
 function buildTimeline() {
   if (!Ed.a) return;
+  normalizeTracks();
   const ovRows = laneRows();
-  const need = 44 + LANE.ruler + LANE.video + LANE.fx + LANE.ov * ovRows.length + LANE.sfx + LANE.audio * Ed.tracks.length + 16;
+  const need = 44 + LANE.ruler + LANE.ov * ovRows.length + LANE.video + LANE.audio * Ed.tracks.length + 16;
   $("#timeline").style.height = Math.min(Math.round(innerHeight * 0.5), need) + "px";
   const cw = $("#tl-scroll").clientWidth || 800;
   const flen = finalLength();                                  // the output (play) length; the timeline is in output time
@@ -642,10 +686,8 @@ function buildTimeline() {
   const alanes = Ed.tracks.map((t, i) => h("div", { class: "lane audio" + (t.muted ? " muted" : ""), "data-track": i, style: { "--c": t.color } }, h("canvas", { class: "wave" }), h("div", { class: "regions" })));
   const clipx = clipW();
   put(canvas, h("div", { class: "ruler", id: "tl-ruler" }),
+    ...ovLaneEls(ovRows),                                                        // the track stack sits ABOVE the video, like CapCut
     h("div", { class: "lane video", id: "tl-video" }, h("div", { id: "tl-pieces" })),
-    h("div", { class: "lane media fx", id: "tl-fx", "data-lane": "fx" }),
-    ...ovLaneEls(ovRows),
-    h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
     alanes, h("div", { id: "tl-overlay" }),
     h("div", { class: "tl-trail", style: { left: clipx + "px" } }),             // dimmed empty room past the end of the clip
     h("div", { class: "tl-end", style: { left: clipx + "px" }, "data-tip": "End of the clip" }),
@@ -718,12 +760,14 @@ function renderTL() {
              ...(type === "img" && item.asset ? { backgroundImage: `url("${BASE}asset/${item.asset}")` } : {}) } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null,
     [...(item.keys || []), ...(type === "fx" ? (item.pk || []) : [])].map((k) => h("i", { class: "kf", style: { left: xOf(k.t) - xOf(item.start) + "px" } })));
-  put($("#tl-fx"), (Ed.effects || []).map((x) => block("fx", x, FX.byId[x.effect]?.name || "Effect", "fx")));
-  put($("#tl-sfx"), Ed.sfx.map((f) => block("sfx", { ...f, end: f.start + (f.dur || 1) }, "♪ " + assetName(f.asset), "sfx")));
-  $$(".lane.overlay .blk").forEach((b) => b.remove());   // keep each lane's "new track" label, drop old blocks
-  const intoTrack = (type, item, label) => { const l = $(`.lane[data-lane="ov"][data-track="${item.track | 0}"]`); if (l) l.appendChild(block(type, item, label, type)); };
-  // place both text and image blocks into the shared overlay lanes, bottom (track 0) to top, so z-order reads correctly
-  ovSorted().forEach(({ kind, o }) => intoTrack(kind, o, kind === "text" ? (o.text || "Text") : assetName(o.asset)));
+  $$(".lane.overlay .blk").forEach((b) => b.remove());
+  normalizeTracks();
+  // every item goes into the one track stack: text, images, effects and sounds share it, on whichever track they're on
+  const label = (kind, o) => kind === "text" ? (o.text || "Text") : kind === "fx" ? (FX.byId[o.effect]?.name || "Effect") : kind === "sfx" ? "♪ " + assetName(o.asset) : assetName(o.asset);
+  for (const { kind, o } of [...ovSorted(), ...trackItems().filter((x) => x.kind === "fx" || x.kind === "sfx")]) {
+    const l = $(`.lane[data-lane="ov"][data-track="${o.track | 0}"]`);
+    if (l) l.appendChild(block(kind, kind === "sfx" ? { ...o, end: trkEnd(o) } : o, label(kind, o), kind));
+  }
   $$(".lane.audio").forEach((lane) => {
     const ti = +lane.dataset.track, t = Ed.tracks[ti];
     lane.classList.toggle("muted", t.muted);
@@ -822,7 +866,7 @@ function wireTimeline() {
       Ed.sel = blk ? { type, id: obj.id } : { type: "mute", t: ti, i: mi };
       renderTL(); updateTools(); renderInspector(type === "text" ? "text" : type === "fx" ? "fx" : type === "mute" ? Ed.tab : "part");
       const dragItem = blk ? obj : Ed.tracks[ti].mutes[mi];
-      const canTrack = blk && grip === "move" && (type === "text" || type === "img");  // these can be dragged between tracks
+      const canTrack = blk && grip === "move";  // anything on the track stack can be dragged to another track
       let dropTrack = canTrack ? (obj.track | 0) : 0;
       return drag(e, (ev, dx) => {
         const dt = dtOf(dx), len = range[1] - range[0];   // dt is an OUTPUT-time delta; map each edge back to source time
@@ -1003,17 +1047,17 @@ function duplicateSel() {
 }
 function addText() {
   const t = video.currentTime, id = uid();
-  edit(() => { Ed.texts.push({ id, text: "Nice shot", start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: TEXT_SLOTS.bottom, scale: 1, rot: 0, size: 8, font: "impact", color: "#ffffff", background: false }); Ed.sel = { type: "text", id }; });
+  edit(() => { Ed.texts.push({ id, track: trackAbove(t, t + 3), text: "Nice shot", start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: TEXT_SLOTS.bottom, scale: 1, rot: 0, size: 8, font: "impact", color: "#ffffff", background: false }); Ed.sel = { type: "text", id }; });
   renderInspector("text");
   setTimeout(() => $("#insp textarea")?.select(), 0);
 }
 function addAsset(a) {
   const t = video.currentTime, id = uid();
-  if (a.kind === "image") edit(() => { Ed.overlays.push({ id, asset: a.id, start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: 0.5, w: 0.3 }); Ed.sel = { type: "img", id }; });
+  if (a.kind === "image") edit(() => { Ed.overlays.push({ id, track: trackAbove(t, t + 3), asset: a.id, start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: 0.5, w: 0.3 }); Ed.sel = { type: "img", id }; });
   else {
     const probe = new Audio(`${BASE}asset/${a.id}`);
     probe.onloadedmetadata = () => { const f = Ed.sfx.find((x) => x.id === id); if (f) { f.dur = probe.duration || 1; renderTL(); } };
-    edit(() => { Ed.sfx.push({ id, asset: a.id, start: t, volume: 1, dur: 1 }); Ed.sel = { type: "sfx", id }; });
+    edit(() => { Ed.sfx.push({ id, track: trackAbove(t, t + 1), asset: a.id, start: t, volume: 1, dur: 1 }); Ed.sel = { type: "sfx", id }; });
   }
   toast(`Added ${a.name}`, "Drag it on the timeline to move it.", { kind: "info", ms: 2000 });
   renderInspector("part");
@@ -1117,7 +1161,52 @@ const frameStep = () => 1 / (Ed.a?.fps || 60);
 $("#tp-back").onclick = () => { pause(); seekOut(playOut(video.currentTime) - frameStep()); };
 $("#tp-fwd").onclick = () => { pause(); seekOut(playOut(video.currentTime) + frameStep()); };
 $("#tp-loop").onclick = (e) => { Ed.loop = !Ed.loop; e.currentTarget.classList.toggle("on", Ed.loop); };
-$("#tp-mute").onclick = (e) => { Ed.previewMuted = !Ed.previewMuted; e.currentTarget.classList.toggle("on", Ed.previewMuted); e.currentTarget.innerHTML = icon(Ed.previewMuted ? "muted" : "volume"); };
+/* Sound: the player bar's Sound button opens one panel with everything about what you hear - the preview on/off, and each
+   recorded source's volume, mute and solo (these used to be squeezed into the timeline's track headers). */
+function setPreviewMuted(on) {
+  Ed.previewMuted = on;
+  $("#tp-sound").classList.toggle("on", on);
+  $("#tp-sound-icon").innerHTML = icon(on ? "muted" : "volume");
+  const fm = $("#fs-mute"); if (fm) fm.innerHTML = icon(on ? "muted" : "volume");
+  renderSoundPop();
+}
+function renderSoundPop() {
+  const pop = $("#sound-pop"); if (!pop) return;
+  const row = (t, i) => {
+    let before = null;
+    const val = h("span", { class: "sp-val" }, Math.round(t.volume * 100) + "%");
+    return h("div", { class: "sp-row" + (t.muted ? " muted" : "") },
+      h("span", { class: "sp-sw", style: { background: t.color } }),
+      h("span", { class: "sp-name", title: t.name }, t.name),
+      h("button", { class: "sp-btn" + (t.muted ? " on" : ""), "aria-label": t.muted ? `Unmute ${t.name}` : `Mute ${t.name}`, "data-tip": t.muted ? "Unmute (in the export too)" : "Mute (in the export too)", html: icon(t.muted ? "muted" : "volume"),
+        onclick: () => { edit(() => { t.muted = !t.muted; }); buildHeads(); renderSoundPop(); } }),
+      h("button", { class: "sp-btn solo" + (t.solo ? " on" : ""), "aria-label": `Solo ${t.name}`, "data-tip": t.solo ? "Stop soloing" : "Solo: hear only this while editing (the export isn't changed)",
+        onclick: () => { t.solo = !t.solo; buildHeads(); renderSoundPop(); } }, "S"),
+      h("input", { type: "range", min: 0, max: 2, step: 0.05, value: t.volume, "aria-label": `${t.name} volume`, "data-track": i,
+        onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { t.volume = +e.target.value; val.textContent = Math.round(t.volume * 100) + "%"; },
+        onchange: () => { edit(null, { before: before || Ed.snapshot() }); buildHeads(); } }),
+      val);
+  };
+  put(pop, h("div", { class: "rm-head" }, "Sound"),
+    h("label", { class: "sp-preview" }, h("input", { type: "checkbox", checked: !Ed.previewMuted, onchange: (e) => setPreviewMuted(!e.target.checked) }), h("span", {}, "Play sound in the preview")),
+    h("hr"),
+    Ed.tracks.length ? Ed.tracks.map(row) : h("div", { class: "hint" }, "This clip has no recorded sound."),
+    h("div", { class: "hint sp-foot" }, "Volume and mute go into the export. Solo only changes what you hear while editing."));
+}
+function closeSoundPop() { $("#sound-pop")?.remove(); removeEventListener("mousedown", soundOutside); }
+function soundOutside(ev) { if (!ev.target.closest("#sound-pop, #tp-sound")) closeSoundPop(); }
+function openSoundPop(anchor) {
+  closeSoundPop();
+  const pop = h("div", { class: "ratio-menu sound-pop", id: "sound-pop", role: "dialog", "aria-label": "Sound", onkeydown: (ev) => { if (ev.key === "Escape") closeSoundPop(); } });
+  document.body.append(pop); renderSoundPop();
+  const r = anchor.getBoundingClientRect(), mr = pop.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(innerWidth - mr.width - 8, r.right - mr.width)) + "px";
+  const above = r.top - mr.height - 6;
+  pop.style.top = Math.max(8, above > 8 ? above : Math.min(r.bottom + 6, innerHeight - mr.height - 8)) + "px";
+  setTimeout(() => addEventListener("mousedown", soundOutside), 0);
+}
+$("#tp-sound").onclick = (ev) => ($("#sound-pop") ? closeSoundPop() : openSoundPop(ev.currentTarget));
+$("#tp-sound-icon").innerHTML = icon("volume");
 $("#tp-full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $("#ed-screen").requestFullscreen().then(() => setTimeout(fitVideo, 100)).catch(() => {}));
 
 /* Full screen: play/pause, frame steps, a scrub bar, time, volume and exit, over the picture. They fade out after
@@ -1153,7 +1242,7 @@ $("#tp-full").onclick = () => (document.fullscreenElement ? document.exitFullscr
   $("#fs-back").onclick = () => { seek(video.currentTime - 5); sync(); };
   $("#fs-fwd").onclick = () => { seek(video.currentTime + 5); sync(); };
   $("#fs-exit").onclick = () => document.exitFullscreen();
-  $("#fs-mute").onclick = () => { $("#tp-mute").click(); $("#fs-mute").innerHTML = icon(Ed.previewMuted ? "muted" : "volume"); };
+  $("#fs-mute").onclick = () => setPreviewMuted(!Ed.previewMuted);
   scrub.addEventListener("input", () => { dragging = true; seek((scrub.value / 1000) * Ed.D); scrub.style.setProperty("--p", `${scrub.value / 10}%`); $("#fs-time").textContent = `${fmt(video.currentTime)} / ${fmt(Ed.D)}`; });
   scrub.addEventListener("change", () => { dragging = false; show(); });
   $("#ed-screen").addEventListener("click", (e) => {

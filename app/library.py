@@ -408,6 +408,9 @@ class Library:
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.meta / "projects" / f"{eid}.json")
 
+    def has_project(self, eid):
+        return (self.meta / "projects" / f"{eid}.json").exists()
+
     def project_load(self, eid):
         try:
             return json.loads((self.meta / "projects" / f"{eid}.json").read_text(encoding="utf-8"))

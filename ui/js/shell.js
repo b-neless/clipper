@@ -236,6 +236,7 @@ async function loadState() {
 }
 async function loadLibrary(fresh) {
   S.lib = await api("library");
+  if (Ed.active && Ed.a && typeof renderScreens === "function") renderScreens();   // the editor's screen switcher needs the library
   S.fresh = new Set(fresh || []);
   bus.emit("library", S.lib);
 }
