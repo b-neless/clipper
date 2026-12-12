@@ -96,7 +96,10 @@ def _segments(project, dur):
         a, b = max(0.0, float(a)), min(dur, float(b))
         sp = min(max(float(sp or 1), 0.25), 4.0)
         if b - a >= 0.05:
-            items.append(((a, b, sp), tr if isinstance(tr, dict) else None, flip_filters(flip), anim))
+            fl = flip_filters(flip)
+            if isinstance(s, dict) and s.get("rev"):  # play this part backwards (buffers and reverses after the trim)
+                fl = (fl + "," if fl else "") + "reverse"
+            items.append(((a, b, sp), tr if isinstance(tr, dict) else None, fl, anim))
     # Keep the editor's given order: it sends segments in output order (keptSegs), which the preview plays in the same
     # order. For an un-reordered project that order is already source-ascending, so this changes nothing; when parts are
     # reordered it is what keeps the export matching the preview. (Do NOT re-sort by source time here.)

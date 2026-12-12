@@ -164,8 +164,8 @@ function keptSegs() {
     const a = Math.max(p.a, Ed.inT), b = Math.min(p.b, Ed.outT);
     if (b - a > 0.04) {
       const last = out[out.length - 1];
-      if (last && !last.tr && !last.anim && !p.anim && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1) && last.flip === (p.flip || "")) { last.b = b; last.p = i; last.tr = p.tr || null; }
-      else out.push({ a, b, speed: p.speed || 1, p: i, tr: p.tr || null, flip: p.flip || "", anim: p.anim || null });
+      if (last && !last.tr && !last.anim && !p.anim && !last.rev && !p.rev && Math.abs(last.b - a) < 0.001 && last.speed === (p.speed || 1) && last.flip === (p.flip || "")) { last.b = b; last.p = i; last.tr = p.tr || null; }
+      else out.push({ a, b, speed: p.speed || 1, p: i, tr: p.tr || null, flip: p.flip || "", anim: p.anim || null, rev: !!p.rev });
     }
   });
   return out;
@@ -191,6 +191,12 @@ function movePart(i, dir) {  // reorder a video part in the OUTPUT sequence (-1 
     const t = kept[pos].p.order; kept[pos].p.order = kept[swap].p.order; kept[swap].p.order = t;
   });
   TR.invalidate(); redrawAll();
+}
+function toggleReverse(i) {  // play a part backwards (export reverses it; the preview can't play backwards, so it shows it forward)
+  const p = Ed.pieces[i]; if (!p || p.off) return;
+  edit(() => { p.rev = !p.rev; });
+  TR.invalidate(); redrawAll();
+  if (p.rev) toast("Part reversed", "It exports backwards. The preview can't play backwards, so it shows it forwards with a ⟲ badge.");
 }
 function duplicatePart(i) {  // repeat a part: insert a copy that plays right after it in output order
   edit(() => {
@@ -611,6 +617,7 @@ function renderTL() {
   put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
     style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } },
     _reordered && !p.off ? h("span", { class: "ord", "data-tip": `Plays ${_outPos.get(i)}${_outPos.get(i) === 1 ? "st" : _outPos.get(i) === 2 ? "nd" : _outPos.get(i) === 3 ? "rd" : "th"} - right-click to move` }, _outPos.get(i)) : null,
+    p.rev && !p.off ? h("span", { class: "rev", "data-tip": "Reversed - exports backwards (preview shows it forwards)" }, "⟲") : null,
     (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
     Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline(), animTimeline());
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,

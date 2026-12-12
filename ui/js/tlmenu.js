@@ -143,6 +143,7 @@ function pieceMenu(x, y, i) {
     { label: `Speed (${p.speed || 1}×)`, icon: "zap", keep: true, run: () => speedMenu(x, y, i) },
     { label: (p.flip || "").includes("h") ? "Unmirror" : "Mirror", run: () => toggleFlip("h") },
     { label: (p.flip || "").includes("v") ? "Turn right way up" : "Turn upside down", run: () => toggleFlip("v") },
+    { label: p.rev ? "Play forwards" : "Reverse (play backwards)", disabled: p.off, run: () => toggleReverse(i) },
     { label: "Animation...", icon: "sparkle", run: () => renderInspector("part") },
     !p.off && seg && !last ? { label: p.tr || seg.tr ? "Change the transition after it..." : "Add a transition after it...", icon: "wand", run: () => { Ed.sel = { type: "cut", id: seg.p }; Ed.multi = []; renderTL(); updateTools(); renderInspector("trans"); } } : null,
     "-",

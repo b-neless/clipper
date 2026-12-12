@@ -341,6 +341,10 @@ r_segs, _, _, _ = _segments({"segments": [{"a": 4, "b": 8, "speed": 1}, {"a": 0,
 print("export order default:", [s[0] for s in d_segs], "| reordered:", [s[0] for s in r_segs])
 assert [s[0] for s in d_segs] == [0.0, 4.0], d_segs
 assert [s[0] for s in r_segs] == [4.0, 0.0], ("export re-sorted segments and broke reorder", r_segs)
+# reverse: a reversed part must carry the FFmpeg reverse filter; a normal part must not
+_, _, rev_flips, _ = _segments({"segments": [{"a": 0, "b": 2, "speed": 1, "rev": True}, {"a": 2, "b": 4, "speed": 1}]}, 4)
+print("reverse flips:", rev_flips)
+assert "reverse" in rev_flips[0] and "reverse" not in rev_flips[1], ("reverse not applied correctly", rev_flips)
 
 # --- regression: a clip must never include footage from an earlier session or an un-pruned old segment ---
 # Root cause (fixed): capture used one fixed temp folder (waver_buffer) and the only guard against stale footage

@@ -25,6 +25,9 @@ The overlay window is created once at startup on the GUI thread and kept for the
 ## The clip sound depends on winsound and isn't verified on a real PC
 The clip sound is rendered to a 16-bit PCM wav (verified on CI) and played with `winsound.PlaySound(SND_ASYNC)`. If a clip plays no sound on a real PC, `_play` now logs the reason (missing file, play error) instead of swallowing it; check the log. Common non-bugs: *Settings → Sounds* disabled, or the per-event "clip" toggle off.
 
+## A reversed part plays forwards in the preview
+Right-clicking a video part → "Reverse" makes it export backwards (an FFmpeg `reverse` on that segment, verified by a test). The editor preview plays the real `<video>` element, which can't play backwards smoothly, so a reversed part shows **forwards** in the preview with a ⟲ badge — the exported file is correct, the live preview of that part is approximate. (Same class of trade-off as the approximate-colour note.) Audio is not reversed with the video. A frame-stepping reverse preview would be the fix.
+
 ## The installer isn't code-signed
 Windows SmartScreen says *"Windows protected your PC"* the first time. Click **More info → Run anyway**. Signing needs a paid code-signing certificate, which hasn't been bought (it needs the owner's authorisation and an identity check). Until then, the release page publishes a SHA-256 hash for each installer, and Waver checks that hash before installing an update.
 
