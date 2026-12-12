@@ -781,10 +781,12 @@ class Recorder:
         self.app.emit("status", self.status())
 
     def stop(self, keep_buffer=False):
-        if self.filling:  # a clip is recording its remaining seconds: save it with what's there first
-            self._save_now.set()
-            if self._saving.acquire(timeout=30):
-                self._saving.release()
+        # A clip save holds self._saving for its whole snapshot+remux, not only the "fill" phase. Always wait it out
+        # before tearing down runners or deleting the buffer, or we'd delete segment files the save is still reading
+        # and lose the clip. _save_now hurries along a clip that's still recording its remaining seconds, if any.
+        self._save_now.set()
+        if self._saving.acquire(timeout=40):
+            self._saving.release()
         if self.recording:
             self.stop_recording()
         with self._lock:
@@ -926,7 +928,10 @@ class Recorder:
             self.app.sounds.play("clip")
             self.app.emit("clip_saved", {"entries": entries, "game": game, "failed": failed})
         if failed or not entries:
-            self.app.sounds.play("error")
+            # Only chime "error" when nothing saved. On partial success the clip chime already played, and a second
+            # async sound would cancel it (winsound SND_ASYNC has one slot) - the failure still shows as a notification.
+            if not entries:
+                self.app.sounds.play("error")
             self.app.notify("error", "Couldn't save the clip" if not entries else "Part of the clip failed",
                             "The recording just started - try again in a second." if not snaps
                             else f"Problem with: {', '.join(failed) or 'every source'}. Details are in the log.")

@@ -114,8 +114,20 @@ class App:
                 self.recorder.start()  # capture runs from launch so a clip can always grab the last few minutes
                 self._auto_cleanup()
                 self.share.apply()
+                threading.Thread(target=self._warm_clip_sound, daemon=True).start()
         except Exception:
             log.exception("boot")
+
+    def _warm_clip_sound(self):
+        """Render the selected clip sound once, in the background, so the first clip's chime isn't late.
+
+        The clip sound is built with an FFmpeg reverb pass on first use; rendering it here (instead of on the
+        playback thread of the first clip) means the first clip plays instantly like the rest."""
+        try:
+            if self.settings["sounds"]["enabled"]:
+                self.sounds.file("clip")
+        except Exception:
+            log.exception("warming clip sound")
         finally:
             self.booted = True
             self.setup_message = ""
