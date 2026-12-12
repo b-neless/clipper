@@ -243,6 +243,9 @@ try:
         print("reorder keptSegs a-values before:", reorder["b4"], "after:", reorder["af"])
         if not (len(reorder["af"]) == 2 and reorder["af"][0] == reorder["half"] and reorder["af"][1] == 0):
             errors.append(f"movePart did not reorder the output: {reorder}")
+        dup = json.loads(pg.evaluate("(() => { const n0 = keptSegs().length; duplicatePart(0); const n1 = keptSegs().length; return JSON.stringify({n0, n1}); })()"))
+        print("duplicate part keptSegs length:", dup["n0"], "->", dup["n1"])
+        if dup["n1"] != dup["n0"] + 1: errors.append(f"duplicatePart did not add an output segment: {dup}")
         pg.evaluate("(() => { const s = JSON.parse(window.__svPieces); Ed.pieces = s.p; Ed.inT = s.i; Ed.outT = s.o; Ed.sel = null; changed(); buildTimeline(); })()"); time.sleep(0.2)
         pg.click(".tabs [data-tab=media]"); time.sleep(1)
         shot(pg, "editor_media")

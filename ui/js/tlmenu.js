@@ -136,6 +136,7 @@ function pieceMenu(x, y, i) {
     "-",
     { label: "Move earlier", disabled: p.off || partOutPos(i).pos <= 0, run: () => movePart(i, -1) },
     { label: "Move later", disabled: p.off || partOutPos(i).pos >= partOutPos(i).n - 1, run: () => movePart(i, 1) },
+    { label: "Duplicate this part", icon: "copy", disabled: p.off, run: () => duplicatePart(i) },
     "-",
     ...attrItems("piece"),
     "-",

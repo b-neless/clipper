@@ -192,6 +192,16 @@ function movePart(i, dir) {  // reorder a video part in the OUTPUT sequence (-1 
   });
   TR.invalidate(); redrawAll();
 }
+function duplicatePart(i) {  // repeat a part: insert a copy that plays right after it in output order
+  edit(() => {
+    const src = Ed.pieces[i]; if (!src || src.off) return;
+    keptParts().forEach((k, seq) => { k.p.order = seq; });       // explicit orders
+    const base = src.order ?? 0;
+    Ed.pieces.forEach((p) => { if (!p.off && (p.order ?? 0) > base) p.order += 1; });  // open a slot after it
+    Ed.pieces.push({ a: src.a, b: src.b, speed: src.speed || 1, flip: src.flip || "", tr: null, anim: null, order: base + 1 });
+  });
+  TR.invalidate(); redrawAll();
+}
 
 /* ---------------------------------------------------------------- playback */
 function ensureAudio() {
@@ -1199,7 +1209,7 @@ bus.on("export", (job) => {
 
 /* ---------------------------------------------------------------- keyboard */
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
-  ["Home / End", "Go to start / end"], ["S", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"],
+  ["Home / End", "Go to start / end"], ["S or Ctrl + B", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"], ["Ctrl + Shift + D", "Delete the selected part and close the gap"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
   ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"], ["Ctrl + C / X / V", "Copy, cut and paste texts, images, effects and sounds (pastes at the playhead)"], ["Ctrl + Shift + C / V", "Copy a thing's attributes and paste them onto others of the same kind"], ["V", "Turn the selected text, image, effect or sound off or on"], ["Right-click", "Menu for whatever is under the mouse"], ["\\ (hold)", "See the original, before your edits"],
   ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
@@ -1241,6 +1251,8 @@ addEventListener("keydown", (e) => {
     zoomPreviewAt(Ed.pz * (k === "-" ? 1 / 1.25 : 1.25), r.left + r.width / 2, r.top + r.height / 2);
   }
   else if (ctrl && k === "a") { e.preventDefault(); selectAll(); }
+  else if (ctrl && k === "b") { e.preventDefault(); splitAt(video.currentTime); }        // CapCut split
+  else if (ctrl && e.shiftKey && k === "d") { e.preventDefault(); deleteSel(); }          // CapCut delete & close gap
   else if (ctrl && k === "d") { e.preventDefault(); duplicateSel(); }
   else if (ctrl && (k === "arrowup" || k === "arrowdown")) {  // move the selected overlay up/down a track, like CapCut
     e.preventDefault();
