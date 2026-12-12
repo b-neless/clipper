@@ -345,6 +345,14 @@ assert [s[0] for s in r_segs] == [4.0, 0.0], ("export re-sorted segments and bro
 _, _, rev_flips, _ = _segments({"segments": [{"a": 0, "b": 2, "speed": 1, "rev": True}, {"a": 2, "b": 4, "speed": 1}]}, 4)
 print("reverse flips:", rev_flips)
 assert "reverse" in rev_flips[0] and "reverse" not in rev_flips[1], ("reverse not applied correctly", rev_flips)
+# end to end: a real export with parts out of source order and one reversed must complete with the right duration
+ror_proj = {"clip_id": clip["id"], "segments": [{"a": 3.0, "b": 5.0, "speed": 1, "rev": True}, {"a": 0.0, "b": 2.0, "speed": 1}],
+            "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+            "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "Reorder reverse"}}
+ror = run_job(api("export", project=ror_proj))
+print("reorder+reverse export:", ror, "expected dur 4.0")
+assert ror[0] == "done", ("reordered+reversed export failed", ror)
+assert abs(ror[4] - 4.0) < 0.3, ("reordered+reversed export wrong duration", ror)
 
 # --- regression: a clip must never include footage from an earlier session or an un-pruned old segment ---
 # Root cause (fixed): capture used one fixed temp folder (waver_buffer) and the only guard against stale footage
