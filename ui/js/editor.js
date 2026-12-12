@@ -6,7 +6,7 @@ const Ed = { active: false, id: null, a: null, D: 1, pieces: [], inT: 0, outT: 1
   assets: [], sfxPlayers: {}, lastT: 0, previewMuted: false, saveTimer: null };
 const video = $("#ed-video");
 const LANE = { ruler: 26, video: 60, fx: 30, ov: 30, text: 30, img: 30, sfx: 30, audio: 52 };
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 /* Frame shapes. vertical / square / portrait are the keys older projects used. */
 const ASPECTS = { original: ["Original", null], custom: ["Custom", null], "16:9": ["16:9", [16, 9]], "4:3": ["4:3", [4, 3]], "2.35:1": ["2.35:1", [2.35, 1]],
   "2:1": ["2:1", [2, 1]], "1.85:1": ["1.85:1", [1.85, 1]], "9:16": ["9:16", [9, 16]], "3:4": ["3:4", [3, 4]], "5.8in": ["5.8-inch", [1125, 2436]], "1:1": ["1:1", [1, 1]], "4:5": ["4:5", [4, 5]],
@@ -1218,7 +1218,7 @@ bus.on("export", (job) => {
 const ED_KEYS = [["Space or K", "Play / pause"], ["J", "Back 5 seconds"], ["← →", "One frame back / forward"], ["Shift + ← →", "One second back / forward"],
   ["Home / End", "Go to start / end"], ["S or Ctrl + B", "Split at the playhead"], ["Delete", "Cut or restore the selected part, remove the selected item"], ["Ctrl + Shift + D", "Delete the selected part and close the gap"],
   ["I / O", "Set start / end at the playhead"], ["T", "Add text"], ["M", "Mute 2 seconds of the selected track"], ["L", "Loop playback"],
-  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"], ["Ctrl + C / X / V", "Copy, cut and paste texts, images, effects and sounds (pastes at the playhead)"], ["Ctrl + Shift + C / V", "Copy a thing's attributes and paste them onto others of the same kind"], ["V", "Turn the selected text, image, effect or sound off or on"], ["Right-click", "Menu for whatever is under the mouse"], ["\\ (hold)", "See the original, before your edits"],
+  ["Q / W", "Delete left / right of the playhead in that part"], ["N", "Add a marker"], ["[ / ]", "Previous / next marker"], ["Ctrl + [ / ]", "Move the selected part earlier / later"], ["F", "Full screen preview"], ["+ / -", "Zoom the timeline"], ["Ctrl + scroll", "Zoom the preview (or the timeline, over the timeline)"], ["Ctrl + 0", "Fit the preview"], ["Ctrl + Z / Ctrl + Y", "Undo / redo"], ["Ctrl + E", "Open the export settings"], ["Esc", "Clear the selection"], ["Shift / Ctrl + click", "Select several parts, texts, images or sounds"], ["Ctrl + A", "Select everything on the timeline"], ["Ctrl + D", "Duplicate the selected text, image, effect or sound"], ["Ctrl + C / X / V", "Copy, cut and paste texts, images, effects and sounds (pastes at the playhead)"], ["Ctrl + Shift + C / V", "Copy a thing's attributes and paste them onto others of the same kind"], ["V", "Turn the selected text, image, effect or sound off or on"], ["Right-click", "Menu for whatever is under the mouse"], ["\\ (hold)", "See the original, before your edits"],
   ["Click a cut's round button", "Pick a transition for that cut"], ["Drag on an audio track", "Mute that part"], ["Drag block edges", "Change when text, images and muted parts start and end"]];
 function showShortcuts() {
   modal("Editor shortcuts", null, h("div", { class: "keys-grid" }, ED_KEYS.map(([k, d]) => h("div", {}, h("kbd", {}, k), h("span", {}, d)))),
@@ -1265,6 +1265,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     const obj = Ed.sel && (Ed.sel.type === "text" || Ed.sel.type === "img") ? findItem(Ed.sel.type, Ed.sel.id) : null;
     if (obj) edit(() => { obj.track = Math.max(0, (obj.track | 0) + (k === "arrowup" ? 1 : -1)); });
+  }
+  else if (ctrl && (k === "[" || k === "]")) {  // reorder the selected video part earlier/later in the output
+    if (Ed.sel?.type === "piece") { e.preventDefault(); movePart(Ed.sel.i, k === "[" ? -1 : 1); }
   }
   else if (ctrl) return;
   else if (k === "s" || (k === "b" && !e.shiftKey)) splitAt(video.currentTime);
