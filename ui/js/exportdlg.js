@@ -103,7 +103,7 @@ function openExportDialog(preset) {
   XD.st = { exp: audioOnly ? { ...e, format: "mp4" } : e, name: Ed.saveAs || `${Ed.a.title} edit`, folder: e.folder ?? (ui().export_folder || ""),
     video: !audioOnly, audioFile: audioOnly, gif: false, audioFmt: audioOnly ? e.format : opts.audio.includes("mp3") ? "mp3" : "m4a",
     aud: { audio_kbps: 192, audio_rate: "48000", channels: "stereo" }, capBurn: true, capFile: "srt", range: selection().some((x) => x.type === "piece") && selection().length > 1 ? "parts" : "all", preset: "custom" };
-  XD.from = Ed.inT; XD.to = Ed.outT;
+  { const ks = keptSegs(); XD.from = ks.length ? Math.min(...ks.map((s) => s.a)) : Ed.inT; XD.to = ks.length ? Math.max(...ks.map((s) => s.b)) : Ed.outT; }   // the clip's overall extent (each clip carries its own trims)
   if (preset) xdApplyPreset(preset, true);
   xdFixCodec();
   XD.view = "settings"; XD.jobs = [];

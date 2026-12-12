@@ -182,6 +182,78 @@ function outTime(t) {
 const keptParts = () => Ed.pieces.map((p, idx) => ({ p, idx })).filter(({ p }) => !p.off)
   .sort((A, B) => (A.p.order ?? A.idx) - (B.p.order ?? B.idx) || A.idx - B.idx);
 function partOutPos(i) { const k = keptParts(); return { pos: k.findIndex((x) => x.idx === i), n: k.length }; }
+/* Each kept part's own slot in the OUTPUT (idx -> {o0, o1, a, b}), same order and filtering as keptSegs. Positions come
+   from the part itself, not from looking its source time up, so a duplicated part (same footage) gets its own slot.
+   Ed._hold freezes the layout from one part onward while its left edge is being dragged (the gap closes on release). */
+function pieceSpans() {
+  const m = new Map(), hold = Ed._hold; let o = 0, shift = 0;
+  for (const { p, idx } of keptParts()) {
+    const a = Math.max(p.a, Ed.inT), b = Math.min(p.b, Ed.outT);
+    if (b - a <= 0.04) continue;
+    if (hold && hold.idx === idx) shift = hold.shift;
+    const d = (b - a) / (p.speed || 1);
+    m.set(idx, { o0: o + shift, o1: o + shift + d, a, b }); o += d;
+  }
+  return m;
+}
+/* Seek to an OUTPUT time (timeline position), choosing the exact part that plays there (duplicates share source time). */
+function seekOut(ot) {
+  const segs = keptSegs(); if (!segs.length) return seek(0);
+  ot = clamp(ot, 0, finalLength()); let acc = 0;
+  for (let k = 0; k < segs.length; k++) {
+    const s = segs[k], d = (s.b - s.a) / s.speed;
+    if (ot < acc + d || k === segs.length - 1) { seek(s.a + clamp(ot - acc, 0, d) * s.speed); Ed.playIdx = k; drawPlayhead(video.currentTime); return; }
+    acc += d;
+  }
+}
+/* Output position of source time t, preferring the part that's playing right now (duplicates share source time). */
+function playOut(t) {
+  const segs = keptSegs(), k = Ed.playIdx;
+  if (segs[k] && t >= segs[k].a - 0.03 && t <= segs[k].b + 0.03) {
+    let o = 0; for (let j = 0; j < k; j++) o += (segs[j].b - segs[j].a) / segs[j].speed;
+    return o + clamp(t - segs[k].a, 0, segs[k].b - segs[k].a) / segs[k].speed;
+  }
+  return outTime(t);
+}
+/* Fold the clip-wide in/out points into the parts themselves (CapCut has no global in/out: each clip has its own edges). */
+function bakeTrims() {
+  if (Ed.inT <= 0.0005 && Ed.outT >= Ed.D - 0.0005) return;
+  Ed.pieces = Ed.pieces.filter((p) => {
+    const a = Math.max(p.a, Ed.inT), b = Math.min(p.b, Ed.outT);
+    if (b - a <= 0.04) return false;              // entirely trimmed away: it never played, drop it
+    p.a = a; p.b = b; return true;
+  });
+  Ed.inT = 0; Ed.outT = Ed.D;
+}
+/* Drag a selected part's edge to trim it, or drag back out to get the footage back (CapCut clip handles). The right edge
+   follows the cursor and snaps to the playhead; the left edge follows the cursor too and the gap closes on release. */
+function partTrim(e, i, which) {
+  const p = Ed.pieces[i]; if (!p || p.off) return;
+  const before = Ed.snapshot();
+  bakeTrims();
+  const idx = Ed.pieces.indexOf(p); Ed.sel = { type: "piece", i: idx };
+  const sp = p.speed || 1, a0 = p.a, b0 = p.b, o0 = pieceSpans().get(idx)?.o0 ?? 0, phO = playOut(video.currentTime);
+  let moved = false;
+  drag(e, (ev, dx) => {
+    moved = true;
+    const ds = dx * sp / Ed.pps;                                   // one timeline pixel = sp/pps seconds of this part's footage
+    let guideO;
+    if (which === "l") {
+      p.a = clamp(a0 + ds, 0, b0 - 0.1);
+      Ed._hold = { idx, shift: (p.a - a0) / sp };                   // keep the edge under the cursor while dragging
+      guideO = o0 + Ed._hold.shift;
+    } else {
+      let nb = clamp(b0 + ds, a0 + 0.1, Ed.D);
+      if (Ed.snap && !ev.altKey && Math.abs(o0 + (nb - a0) / sp - phO) * Ed.pps < TL_SNAP_PX && phO > o0) nb = clamp(a0 + (phO - o0) * sp, a0 + 0.1, Ed.D);
+      p.b = nb; guideO = o0 + (nb - a0) / sp;
+    }
+    renderTL(); showGuide(oxOf(guideO));
+  }, () => {
+    Ed._hold = null; hideGuide();
+    if (moved) { edit(null, { before }); seekOut((pieceSpans().get(idx)?.[which === "l" ? "o0" : "o1"] ?? 0) - (which === "l" ? 0 : 0.04)); }
+    else renderTL();
+  });
+}
 function movePart(i, dir) {  // reorder a video part in the OUTPUT sequence (-1 earlier, +1 later); preview and export both follow it
   edit(() => {
     const kept = keptParts();
@@ -302,7 +374,7 @@ function frame(gen) {
 function drawPlayhead(t) {
   $("#tp-time").textContent = fmt(t);
   const ph = $("#tl-playhead");
-  if (ph) ph.style.left = xOf(t) + "px";
+  if (ph) ph.style.left = playOut(t) * Ed.pps + "px";   // the part that is playing (duplicates share source time)
   $("#ed-veil").hidden = !!segAt(t) || !Ed.a;
   const fl = segAt(t)?.flip || "", tf = fl ? `scale(${fl.includes("h") ? -1 : 1}, ${fl.includes("v") ? -1 : 1})` : "";
   if (video.style.transform !== tf) { video.style.transform = tf; const bg = $("#ed-bg"); if (bg) bg.style.transform = tf; }
@@ -311,7 +383,7 @@ function drawPlayhead(t) {
   AN.update(t);
   try { FX.update(t); } catch (e) { console.warn("fx draw", e); }   // a GL throw here used to kill the whole loop
   try { COL.draw(); } catch (e) { console.warn("colour draw", e); }
-  if (Ed.playing) { const sc = $("#tl-scroll"), x = xOf(t); if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
+  if (Ed.playing) { const sc = $("#tl-scroll"), x = playOut(t) * Ed.pps; if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
 }
 
 /* ---------------------------------------------------------------- preview: size, crop, text, overlays, look */
@@ -620,17 +692,27 @@ function renderTL() {
     return buildTimeline();   // a track was added or removed: rebuild the lane stack (which calls renderTL again)
   }
   const sel = Ed.sel;
+  {  // the output got longer (duplicate, a clip pulled back out): keep the zoom, like CapCut, and extend the canvas instead
+    const fl = finalLength(), trail = $("#tl-canvas .tl-trail");
+    if (!Ed._building && fl + 2 > Ed.span) { Ed.span = fl + Math.max(10, fl * 0.5); Ed.W = Math.max(200, Ed.span * Ed.pps); $("#tl-canvas").style.width = Ed.W + "px"; drawRuler(); }
+    if (trail) trail.style.left = fl * Ed.pps + "px";   // the dimmed "past the end" room starts at the real end
+  }
   const _kept = keptParts(), _src = [..._kept].sort((A, B) => A.idx - B.idx);
   const _reordered = _kept.some((k, s) => k.idx !== _src[s].idx);          // parts play in a different order than the source
   const _outPos = new Map(_kept.map((k, s) => [k.idx, s + 1]));
   const _strip = Ed.a.strip ? `${BASE}cache/${Ed.id}/${Ed.a.strip}` : null;
-  put($("#tl-pieces"), Ed.pieces.map((p, i) => { const sp = p.speed || 1; return h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
-    style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px",
-      ...(_strip && !p.off ? { backgroundImage: `url("${_strip}")`, backgroundSize: `${Math.max(1, Ed.D * Ed.pps / sp)}px 100%`, backgroundPosition: `${-(p.a * Ed.pps / sp)}px 0`, backgroundRepeat: "no-repeat" } : {}) } },
-    _reordered && !p.off ? h("span", { class: "ord", "data-tip": `Plays ${_outPos.get(i)}${_outPos.get(i) === 1 ? "st" : _outPos.get(i) === 2 ? "nd" : _outPos.get(i) === 3 ? "rd" : "th"} - right-click to move` }, _outPos.get(i)) : null,
-    p.rev && !p.off ? h("span", { class: "rev", "data-tip": "Reversed - exports backwards (preview shows it forwards)" }, "⟲") : null,
-    (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null); }),
-    keptParts().slice(1).map(({ p }) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline(), animTimeline());
+  const spans = pieceSpans(), pps = Ed.pps;
+  const shown = [...spans.keys()];                     // only parts that play: a deleted part is gone from the timeline (undo brings it back)
+  const sp0 = Ed.sel?.type === "piece" ? spans.get(Ed.sel.i) : null;
+  put($("#tl-pieces"), shown.map((i) => { const p = Ed.pieces[i], s = spans.get(i), sp = p.speed || 1; return h("div", { class: "piece" + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
+    style: { left: s.o0 * pps + "px", width: Math.max(2, (s.o1 - s.o0) * pps) + "px",
+      ...(_strip ? { backgroundImage: `url("${_strip}")`, backgroundSize: `${Math.max(1, Ed.D * pps / sp)}px 100%`, backgroundPosition: `${-(s.a * pps / sp)}px 0`, backgroundRepeat: "no-repeat" } : {}) } },
+    _reordered ? h("span", { class: "ord", "data-tip": `Plays ${_outPos.get(i)}${_outPos.get(i) === 1 ? "st" : _outPos.get(i) === 2 ? "nd" : _outPos.get(i) === 3 ? "rd" : "th"} - drag it to move` }, _outPos.get(i)) : null,
+    p.rev ? h("span", { class: "rev", "data-tip": "Reversed - exports backwards (preview shows it forwards)" }, "⟲") : null,
+    sp !== 1 ? h("span", { class: "spd" }, `${p.speed}×`) : null); }),
+    shown.slice(1).map((i) => h("div", { class: "split-line", style: { left: spans.get(i).o0 * pps + "px" } })), trTimeline(), animTimeline(),
+    sp0 ? [h("div", { class: "pgrip l", "data-ptrim": "l", style: { left: sp0.o0 * pps + "px" }, "data-tip": "Drag to trim the start of this clip" }),
+           h("div", { class: "pgrip r", "data-ptrim": "r", style: { left: sp0.o1 * pps + "px" }, "data-tip": "Drag to trim the end, or out to bring footage back" })] : null);
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px",
              ...(type === "img" && item.asset ? { backgroundImage: `url("${BASE}asset/${item.asset}")` } : {}) } },
@@ -649,13 +731,9 @@ function renderTL() {
       style: { left: xOf(a) + "px", width: Math.max(6, xOf(b) - xOf(a)) + "px" }, "data-tip": `Muted ${fmt(a)} to ${fmt(b)}` }, h("span", { class: "grip l" }), xOf(b) - xOf(a) > 46 ? h("span", {}, "Muted") : null, h("span", { class: "grip r" }))),
       (t.vk || []).map((k) => h("i", { class: "vk-dot", style: { left: xOf(k.t) + "px", bottom: (k.v / 2 * (LANE.audio - 14)) + "px" }, "data-tip": `${Math.round(k.v * 100)}% at ${fmt(k.t)}` })));
   });
-  const top = LANE.ruler;
-  put($("#tl-overlay"),
-    h("div", { class: "trim-shade", style: { left: 0, width: xOf(Ed.inT) + "px", top: top + "px" } }),
-    h("div", { class: "trim-shade", style: { left: xOf(Ed.outT) + "px", right: 0, top: top + "px" } }),
-    Ed.pieces.filter((p) => p.off).map((p) => h("div", { class: "trim-shade", style: { left: xOf(p.a) + "px", width: (xOf(p.b) - xOf(p.a)) + "px", top: (top + LANE.video) + "px", background: "rgba(4,5,10,.5)" } })),
-    h("div", { class: "trim-handle", "data-trim": "in", style: { left: xOf(Ed.inT) + "px" }, "data-tip": "Drag to change where the clip starts" }),
-    h("div", { class: "trim-handle", "data-trim": "out", style: { left: xOf(Ed.outT) + "px" }, "data-tip": "Drag to change where the clip ends" }));
+  // No clip-wide in/out handles any more: like CapCut, each clip is trimmed by its own edge handles (select it, drag an
+  // edge). The timeline runs in play order, so trimmed-away footage simply isn't on it.
+  put($("#tl-overlay"));
   $("#ed-final").textContent = fmt(finalLength());
   $("#tp-dur").textContent = fmt(Ed.D);
   applyLook(); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime);
@@ -681,6 +759,8 @@ function wireTimeline() {
   $("#tl-canvas").onmousedown = (e) => {
     if (e.button !== 0) return;
     const x = canvasX(e), t = tOf(x);
+    const pg = e.target.closest("[data-ptrim]");
+    if (pg && Ed.sel?.type === "piece") { e.preventDefault(); return partTrim(e, Ed.sel.i, pg.dataset.ptrim); }   // a selected clip's edge handle
     const trH = e.target.closest("[data-tr-handle]");
     if (trH) { e.preventDefault(); return dragTransition(e, +trH.dataset.trHandle); }
     const anH = e.target.closest("[data-anim-handle]");
@@ -728,7 +808,7 @@ function wireTimeline() {
         items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; const ns = sourceAt(outStarts[k] + dt), sd = ns - starts[k]; o.start = ns; if (o.end != null) o.end = o.start + len; if (keys0[k]) o.keys = keys0[k].map((kf) => ({ ...kf, t: +(kf.t + sd).toFixed(3) })); });
         renderTL();
         guideX == null ? hideGuide() : showGuide(guideX);
-      }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); else seek(t); });
+      }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); else seekOut(x / Ed.pps); });
     }
     if (blk || muteEl) Ed.multi = [];
     if (blk || muteEl) {
@@ -768,14 +848,14 @@ function wireTimeline() {
         renderTL();
         if (canTrack) $$(`.lane[data-lane="ov"]`).forEach((l) => l.classList.toggle("drop", +l.dataset.track === dropTrack && dropTrack !== (obj.track | 0)));
         guideX == null ? hideGuide() : showGuide(guideX);
-      }, (_, moved) => { hideGuide(); if (canTrack && moved && dropTrack !== (obj.track | 0)) obj.track = dropTrack; if (moved) edit(null, { before }); else seek(t); });
+      }, (_, moved) => { hideGuide(); if (canTrack && moved && dropTrack !== (obj.track | 0)) obj.track = dropTrack; if (moved) edit(null, { before }); else seekOut(x / Ed.pps); });
     }
     if (lane?.classList.contains("audio")) {
       const ti = +lane.dataset.track, ghost = h("div", { class: "drag-ghost" });
       return drag(e, (ev) => { const x2 = canvasX(ev); if (!ghost.parentNode) $(".regions", lane).append(ghost); ghost.style.left = Math.min(x, x2) + "px"; ghost.style.width = Math.abs(x2 - x) + "px"; },
         (ev, moved) => {
           ghost.remove();
-          if (!moved) { Ed.sel = { type: "track", t: ti }; seek(t); renderTL(); updateTools(); renderInspector("part"); return; }
+          if (!moved) { Ed.sel = { type: "track", t: ti }; seekOut(x / Ed.pps); renderTL(); updateTools(); renderInspector("part"); return; }
           const t2 = tOf(canvasX(ev)), a = Math.min(t, t2), b = Math.max(t, t2);
           if (b - a < 0.1) return;
           edit(() => { const m = Ed.tracks[ti].mutes; m.push([a, b]); m.sort((p, q) => p[0] - q[0]); Ed.sel = { type: "mute", t: ti, i: m.findIndex((r) => r[0] === a) }; });
@@ -790,24 +870,24 @@ function wireTimeline() {
         const before = Ed.snapshot(); let didReorder = false;
         return drag(e, (ev) => {
           const ot = clamp(canvasX(ev) / Ed.pps, 0, finalLength());
-          const kept = keptParts(), fromPos = kept.findIndex((k) => k.idx === pieceIdx);
+          const spans = pieceSpans(), kept = keptParts().filter((k) => spans.has(k.idx)), fromPos = kept.findIndex((k) => k.idx === pieceIdx);
           if (fromPos < 0) return;
-          let acc = 0, toPos = kept.length - 1;                              // drop before the part whose first half the cursor is in
-          for (let s = 0; s < kept.length; s++) { const d = (kept[s].p.b - kept[s].p.a) / (kept[s].p.speed || 1); if (ot < acc + d / 2) { toPos = s; break; } acc += d; }
+          let toPos = kept.length - 1;                                      // drop before the part whose first half the cursor is in
+          for (let s = 0; s < kept.length; s++) { const sp = spans.get(kept[s].idx); if (ot < (sp.o0 + sp.o1) / 2) { toPos = s; break; } }
           if (toPos !== fromPos) {
             const seq = kept.map((k) => k.idx); seq.splice(toPos, 0, seq.splice(fromPos, 1)[0]);
             seq.forEach((srcIdx, pos) => { Ed.pieces[srcIdx].order = pos; });
-            didReorder = true; pieceEl.classList.add("dragging"); renderTL();
-            $$("#tl-pieces .piece").forEach((el) => { if (+el.dataset.piece === pieceIdx) el.classList.add("dragging"); });
+            didReorder = true; renderTL();
           }
-        }, (ev, moved) => { if (didReorder) { edit(null, { before }); toast("Part moved", "Dropped into the play order. Preview and export both follow it."); } else seek(tOf(canvasX(ev))); });
+          $$("#tl-pieces .piece").forEach((el) => el.classList.toggle("dragging", +el.dataset.piece === pieceIdx));
+        }, (ev, moved) => { $$("#tl-pieces .piece.dragging").forEach((el) => el.classList.remove("dragging")); if (didReorder) { edit(null, { before }); toast("Part moved", "Dropped into the play order. Preview and export both follow it."); } else seekOut(canvasX(ev) / Ed.pps); });
       }
-      seek(t);
-      return drag(e, (ev) => seek(tOf(canvasX(ev))), () => {});
+      seekOut(x / Ed.pps);
+      return drag(e, (ev) => seekOut(canvasX(ev) / Ed.pps), () => {});
     }
-    if (lane?.dataset.lane) { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
-    seek(t);
-    drag(e, (ev) => seek(tOf(canvasX(ev))), () => {});
+    if (lane) { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }   // any empty click in a track deselects (video track too)
+    seekOut(x / Ed.pps);
+    drag(e, (ev) => seekOut(canvasX(ev) / Ed.pps), () => {});
   };
 }
 
@@ -897,7 +977,9 @@ function deleteSel() {
   if (s.type === "piece") {
     const p = Ed.pieces[s.i];
     if (!p.off && Ed.pieces.filter((x) => !x.off).length === 1) return toast("Keep at least one part", "Split the clip first (S), then cut the part you don't want.", { kind: "error" });
-    edit(() => { p.off = !p.off; });
+    const sp = pieceSpans().get(s.i), t0 = video.currentTime, inside = !p.off && t0 >= p.a - 0.02 && t0 <= p.b + 0.02;
+    edit(() => { p.off = !p.off; if (p.off) Ed.sel = null; });   // like CapCut: a deleted clip is gone, nothing left selected
+    if (inside && sp) seekOut(sp.o0);                            // the playhead stays where the gap closed
   } else if (s.type === "mute") { edit(() => { Ed.tracks[s.t].mutes.splice(s.i, 1); Ed.sel = null; }); buildHeads(); }
   else if (["text", "img", "sfx", "fx"].includes(s.type)) {
     const key = { text: "texts", img: "overlays", sfx: "sfx", fx: "effects" }[s.type];
@@ -1029,11 +1111,11 @@ $("#t-undo").onclick = undo;
 $("#t-redo").onclick = redo;
 $("#t-zoom").oninput = (e) => { const sc = $("#tl-scroll"), t = video.currentTime; Ed.zoom = +e.target.value; buildTimeline(); sc.scrollLeft = xOf(t) - sc.clientWidth / 2; };
 $("#tp-play").onclick = () => (Ed.playing ? pause() : play());
-$("#tp-start").onclick = () => seek(keptSegs()[0]?.a ?? 0);
-$("#tp-end").onclick = () => seek(Ed.outT - 0.05);
+$("#tp-start").onclick = () => seekOut(0);
+$("#tp-end").onclick = () => seekOut(finalLength() - 0.04);
 const frameStep = () => 1 / (Ed.a?.fps || 60);
-$("#tp-back").onclick = () => { pause(); seek(video.currentTime - frameStep()); };
-$("#tp-fwd").onclick = () => { pause(); seek(video.currentTime + frameStep()); };
+$("#tp-back").onclick = () => { pause(); seekOut(playOut(video.currentTime) - frameStep()); };
+$("#tp-fwd").onclick = () => { pause(); seekOut(playOut(video.currentTime) + frameStep()); };
 $("#tp-loop").onclick = (e) => { Ed.loop = !Ed.loop; e.currentTarget.classList.toggle("on", Ed.loop); };
 $("#tp-mute").onclick = (e) => { Ed.previewMuted = !Ed.previewMuted; e.currentTarget.classList.toggle("on", Ed.previewMuted); e.currentTarget.innerHTML = icon(Ed.previewMuted ? "muted" : "volume"); };
 $("#tp-full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $("#ed-screen").requestFullscreen().then(() => setTimeout(fitVideo, 100)).catch(() => {}));
@@ -1090,7 +1172,8 @@ $("#ed-discord").onclick = () => openExportDialog("discord");
 $("#ed-quick").onclick = () => {
   if (!Ed.a) return;
   if (Ed.pieces.some((p) => p.off) || Ed.texts.length || Ed.overlays.length || Ed.sfx.length) toast("Quick trim only keeps the start and end", "Cuts, text and media need a full Export.", { kind: "info" });
-  api("export_trim", { id: Ed.id, a: Ed.inT, b: Ed.outT, title: `${Ed.a.title} trim` }).then((j) => { Ed.job = j; renderInspector("export"); }).catch(errorToast);
+  const ks = keptSegs(), qa = ks.length ? Math.min(...ks.map((s) => s.a)) : Ed.inT, qb = ks.length ? Math.max(...ks.map((s) => s.b)) : Ed.outT;  // the clip's overall extent
+  api("export_trim", { id: Ed.id, a: qa, b: qb, title: `${Ed.a.title} trim` }).then((j) => { Ed.job = j; renderInspector("export"); }).catch(errorToast);
 };
 
 /* ---------------------------------------------------------------- inspector */
@@ -1317,17 +1400,17 @@ addEventListener("keydown", (e) => {
   else if (k === "m") muteRangeAtPlayhead();
   else if (k === "f") $("#tp-full").click();
   else if (k === "l") $("#tp-loop").click();
-  else if (k === "j") seek(video.currentTime - 5);
+  else if (k === "j") seekOut(playOut(video.currentTime) - 5);
   else if (k === "k") Ed.playing ? pause() : play();
   else if (k === "arrowleft" || k === "arrowright") {
     e.preventDefault();
     const dir = k === "arrowleft" ? -1 : 1;
     const obj = Ed.sel ? findItem(Ed.sel.type, Ed.sel.id) : null;  // undefined for piece/mute/cut selections
     if (e.altKey && obj) moveItemTo(obj, obj.start + dir * frameStep() * (e.shiftKey ? 10 : 1));  // nudge the selected item
-    else { pause(); seek(video.currentTime + dir * (e.shiftKey ? 1 : frameStep())); }
+    else { pause(); seekOut(playOut(video.currentTime) + dir * (e.shiftKey ? 1 : frameStep())); }   // step along the timeline, across cuts
   }
-  else if (k === "home") seek(keptSegs()[0]?.a ?? 0);
-  else if (k === "end") seek(Ed.outT - 0.05);
+  else if (k === "home") seekOut(0);
+  else if (k === "end") seekOut(finalLength() - 0.04);
   else if (k === "escape") { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
   else if (k === "+" || k === "=") { $("#t-zoom").value = Math.min(16, Ed.zoom * 1.5); $("#t-zoom").oninput({ target: $("#t-zoom") }); }
   else if (k === "-") { $("#t-zoom").value = Math.max(0.3, Ed.zoom / 1.5); $("#t-zoom").oninput({ target: $("#t-zoom") }); }

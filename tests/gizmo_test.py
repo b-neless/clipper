@@ -172,6 +172,7 @@ try:
         pg.click("#insp .kf-row .btn"); pg.wait_for_timeout(300)
         check("Add keyframe stores one", pg.evaluate(f"({T}.keys || []).length") == 1)
         pg.evaluate("seek(2.8)"); pg.wait_for_timeout(500)
+        frame = el_box("#ed-gizmo")   # re-measure: the preview resizes when the timeline gains a track
         x0, y0 = centre(f'#ed-text-layer [data-id="{tid}"]')
         pg.mouse.move(x0, y0); pg.mouse.down(); pg.mouse.move(x0 + frame["width"] * 0.4, y0 + frame["height"] * 0.35, steps=8); pg.mouse.up(); pg.wait_for_timeout(300)
         keys = pg.evaluate(f"{T}.keys")

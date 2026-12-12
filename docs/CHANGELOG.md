@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased: CapCut-style handling on the timeline and preview
+
+**New**
+- **Trim any clip by its edges, like CapCut.** Select a video clip and a white handle appears on each edge; drag one in to trim, or back out to bring the footage back (the right edge snaps to the playhead; Alt skips it). While you drag the left edge it stays under the cursor, and the gap closes when you let go. The handles sit above the transition button at a cut, so they're always grabbable. This replaces the old clip-wide in/out handles: in the play-order timeline those hid trimmed footage at zero width, so once trimmed it couldn't be dragged back. An older project's in/out points are folded into its clips the first time you grab a handle; Quick trim and the export dialog's custom range now read the clips' own extent. (`ui/js/editor.js` partTrim/bakeTrims/pieceSpans, `ui/style.css` .pgrip, `ui/js/exportdlg.js`.)
+
+**Fixed**
+- **A duplicated part no longer draws on top of its original.** Parts are placed by their own slot in the play order instead of by looking up their footage time (which a copy shares), and the playhead follows whichever copy is actually playing. (`pieceSpans`, `playOut`, `seekOut`.)
+- **Deleting a video part removes it, like CapCut.** It used to stay selected while invisible ("Restore this part", "This part is cut"), so the next speed change or edit went to the deleted part; now nothing is left selected and the playhead stays where the gap closed. The deleted part no longer leaves a thin "Cut" sliver on the timeline (undo brings it back).
+- **Clicking empty space deselects everywhere.** Empty video track (past the last clip) now deselects like the other tracks, and clicking anywhere in the preview panel away from an item, including the dark area around the picture, deselects the text or image.
+- **Scrubbing, arrow keys, J, Home/End and the frame-step buttons move along the timeline in play order**, stepping across a cut instead of into the deleted footage, and landing on the right copy of a duplicated part.
+- **The timeline grows when the edit gets longer** (a duplicate, a clip pulled back out) at the same zoom, and the dimmed "past the end" area starts at the real end instead of covering the new footage.
+
+Verified in `tests/ui_test.py` (handles on top of the transition button, trim in and back out, left edge tracking the cursor, folding an old in-point and pulling it back, duplicate slots, deleted part gone and deselected, stepping across a cut, deselect on empty track) and `tests/gizmo_test.py`, which is now fully green: its two long-standing failures were a click landing on the dark preview area (now deselects) and a stale measurement of the preview size in the test.
+
 ## Unreleased: magnetic play-order timeline (drag clips to reorder)
 
 **New**

@@ -309,8 +309,8 @@ $("#gz-box").addEventListener("mousedown", (e) => {
   else if (hdl === "rotate") startRotate(e);
   else if (hdl === "delete") { e.preventDefault(); e.stopPropagation(); deleteSel(); renderInspector(); renderGizmo(); }
 });
-$("#ed-box").addEventListener("mousedown", (e) => {
-  if (e.button !== 0 || e.target.closest("#ed-text-layer [data-id], #ed-ov-layer [data-id], #gz-box")) return;
+$("#ed-screen").addEventListener("mousedown", (e) => {   // click anywhere in the preview away from an item (the dark area too) to deselect, like CapCut
+  if (e.button !== 0 || e.target.closest("#ed-text-layer [data-id], #ed-ov-layer [data-id], #gz-box, #ed-crop, #ed-fs, #ed-pz, button, input")) return;
   if (Ed.sel?.type === "text" || Ed.sel?.type === "img") { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); renderGizmo(); }
 });
 $("#ed-box").addEventListener("contextmenu", (e) => {   // right-click the video itself: act on the part under the playhead, like CapCut
