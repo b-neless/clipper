@@ -136,9 +136,15 @@ try:
         pg.mouse.click(x(1), ry); pg.keyboard.press("t"); time.sleep(0.3)
         pg.fill("#insp textarea", "CLUTCH"); pg.locator("#insp textarea").dispatch_event("change"); time.sleep(0.3)
         shot(pg, "editor_text")
-        # timeline snapping: dragging a text block near the playhead should snap its start onto it
-        pg.evaluate("Ed.texts=[{id:'snp',text:'SNAP',start:1,end:2.2,x:0.5,y:0.86,scale:1,size:8,font:'impact',color:'#fff'}]; Ed.sel=null; Ed.multi=[]; Ed.snap=true; changed(); renderTL(); seek(5.0)")
+        # timeline snapping: dragging a text block near the playhead should snap its start onto it.
+        # Run on a clean single-part clip so output time == source time (the snap feature is independent of cuts);
+        # restore the cut/speed state afterwards for the tests that follow.
+        sv_pieces = pg.evaluate("JSON.stringify(Ed.pieces)"); sv_zoom = pg.evaluate("Ed.zoom")
+        pg.evaluate("Ed.pieces=[{a:0,b:Ed.D,speed:1,flip:'',tr:null,anim:null}]; Ed.texts=[{id:'snp',text:'SNAP',start:1,end:2.2,x:0.5,y:0.86,scale:1,size:8,font:'impact',color:'#fff'}]; Ed.sel=null; Ed.multi=[]; Ed.snap=true; changed(); renderTL(); seek(5.0)")
         time.sleep(0.4)
+        # keep px/sec moderate so the 7px snap band maps to a time gap larger than our 0.03s tolerance (so Alt-bypass is measurable)
+        pps = pg.evaluate("Ed.pps")
+        if pps > 110: pg.evaluate(f"Ed.zoom *= {100.0/pps}; buildTimeline(); seek(5.0)"); time.sleep(0.3)
         pps = pg.evaluate("Ed.pps")                # true px/sec (the canvas now extends past the clip, so don't derive it from the canvas width)
         off = min(0.09, 0.6 * 7 / pps)             # inside the 7px snap threshold
         blk = pg.query_selector('[data-blk=text][data-id=snp]').bounding_box()
@@ -156,7 +162,7 @@ try:
         no_snap = pg.evaluate("Ed.texts[0].start")
         print("alt start:", round(no_snap, 3))
         if abs(no_snap - 5.0) < 0.03: errors.append(f"Alt should bypass snap but start={no_snap}")
-        pg.evaluate("Ed.texts=[]; Ed.sel=null; changed(); renderTL()"); time.sleep(0.2)
+        pg.evaluate(f"Ed.pieces=JSON.parse({sv_pieces!r}); Ed.zoom={sv_zoom}; Ed.texts=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
 
         # UNIFIED overlay timeline (CapCut-style): text and images share ONE stack of tracks. An image and a text both on
         # track 0 -> a single overlay-lane stack (track 0 + a phantom "new track" lane on top), and both blocks share it.

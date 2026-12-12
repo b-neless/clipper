@@ -658,6 +658,8 @@ body.frameless.maxed .resize-edges { display: none; }
 .piece { position: absolute; top: 5px; bottom: 5px; border: 2px solid transparent; border-radius: 5px; cursor: pointer; }
 .piece:hover { border-color: rgba(255,255,255,.35); }
 .piece.sel { border-color: var(--accent); }
+.piece.dragging { border-color: var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,.55); transform: translateY(-2px); z-index: 6; opacity: .92; }
+#tl-pieces.reordering .piece:not(.dragging) { transition: left .12s ease; }
 .piece .ord { position: absolute; top: 3px; left: 3px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 .piece .rev { position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 8px; background: rgba(0,0,0,.55); color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
 .piece.off { background: repeating-linear-gradient(135deg, rgba(6,7,12,.88) 0 7px, rgba(6,7,12,.72) 7px 14px); }

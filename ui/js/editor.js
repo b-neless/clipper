@@ -455,13 +455,21 @@ $("#ed-crop").addEventListener("mousedown", (e) => {
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 });
 /* ---------------------------------------------------------------- timeline */
-// The timeline is measured in pixels-per-second (Ed.pps) so it can extend past the end of the clip: the canvas spans
-// Ed.span seconds (the clip plus empty trailing room you can scroll into), while content still lives in [0, Ed.D].
-const xOf = (t) => t * Ed.pps;
-const tOf = (x) => clamp(x / Ed.pps, 0, Ed.D);        // for placing content: clamped to the clip
-const tRaw = (x) => x / Ed.pps;                        // for scrolling/ruler: not clamped
-const dtOf = (dx) => dx / Ed.pps;                      // a pixel delta as a time delta
-const clipW = () => xOf(Ed.D);                         // width of the clip itself in px (content ends here)
+// The timeline runs in OUTPUT (play) time, measured in pixels-per-second (Ed.pps): parts sit next to each other in the
+// order they play (cuts close up, reordered parts move), like CapCut. xOf maps a SOURCE time to its on-screen (output)
+// position via outTime; tOf maps a pixel back to source time via sourceAt (the inverse of outTime). oxOf places a raw
+// output time (used by the ruler). Content is authored in source time; the mapping keeps the layout in play order.
+function sourceAt(ot) {  // inverse of outTime: an output time -> the source time that plays then
+  const segs = keptSegs(); let acc = 0;
+  for (const s of segs) { const d = (s.b - s.a) / s.speed; if (ot <= acc + d + 1e-9) return s.a + Math.max(0, ot - acc) * s.speed; acc += d; }
+  return segs.length ? segs[segs.length - 1].b : 0;
+}
+const xOf = (t) => outTime(t) * Ed.pps;                // SOURCE time -> output px
+const oxOf = (ot) => ot * Ed.pps;                      // raw OUTPUT time -> px (ruler, output-space math)
+const tOf = (x) => clamp(sourceAt(x / Ed.pps), 0, Ed.D);  // output px -> source time (clamped to the clip)
+const tRaw = (x) => sourceAt(x / Ed.pps);              // output px -> source time (not clamped)
+const dtOf = (dx) => dx / Ed.pps;                      // a pixel delta as an OUTPUT-time delta (callers map to source)
+const clipW = () => oxOf(finalLength());               // width of the whole output in px
 const canvasX = (e) => e.clientX - $("#tl-canvas").getBoundingClientRect().left;
 
 /* ---- snapping (CapCut-style): while dragging, pull an edge to nearby timeline landmarks and show a guide line. */
@@ -551,9 +559,10 @@ function buildTimeline() {
   const need = 44 + LANE.ruler + LANE.video + LANE.fx + LANE.ov * ovRows.length + LANE.sfx + LANE.audio * Ed.tracks.length + 16;
   $("#timeline").style.height = Math.min(Math.round(innerHeight * 0.5), need) + "px";
   const cw = $("#tl-scroll").clientWidth || 800;
-  Ed.pps = Math.max(1, (cw / Math.max(Ed.D, 0.5)) * Ed.zoom);  // zoom 1 fits the whole clip to the viewport width
-  Ed.trail = Math.max(10, Ed.D * 0.5);                         // empty room after the clip, to scroll and see the end clearly
-  Ed.span = Ed.D + Ed.trail;
+  const flen = finalLength();                                  // the output (play) length; the timeline is in output time
+  Ed.pps = Math.max(1, (cw / Math.max(flen, 0.5)) * Ed.zoom);  // zoom 1 fits the whole output to the viewport width
+  Ed.trail = Math.max(10, flen * 0.5);                         // empty room after the end, to scroll and place things near it
+  Ed.span = flen + Ed.trail;                                   // output seconds across the whole canvas
   Ed.W = Math.max(200, Ed.span * Ed.pps);
   const canvas = $("#tl-canvas");
   canvas.style.width = Ed.W + "px";
@@ -561,7 +570,7 @@ function buildTimeline() {
   const alanes = Ed.tracks.map((t, i) => h("div", { class: "lane audio" + (t.muted ? " muted" : ""), "data-track": i, style: { "--c": t.color } }, h("canvas", { class: "wave" }), h("div", { class: "regions" })));
   const clipx = clipW();
   put(canvas, h("div", { class: "ruler", id: "tl-ruler" }),
-    h("div", { class: "lane video", id: "tl-video" }, Ed.a.strip ? h("div", { class: "filmstrip", style: { backgroundImage: `url("${BASE}cache/${Ed.id}/${Ed.a.strip}")`, width: clipx + "px", right: "auto" } }) : null, h("div", { id: "tl-pieces" })),
+    h("div", { class: "lane video", id: "tl-video" }, h("div", { id: "tl-pieces" })),
     h("div", { class: "lane media fx", id: "tl-fx", "data-lane": "fx" }),
     ...ovLaneEls(ovRows),
     h("div", { class: "lane media", id: "tl-sfx", "data-lane": "sfx" }),
@@ -577,10 +586,10 @@ function drawRuler() {
   const pps = Ed.pps, steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
   const step = steps.find((s) => s * pps >= 80) || 600, minor = step / 5;
   const ticks = [];
-  for (let t = 0; t <= Ed.span + 1e-6; t += minor) {   // the ruler runs across the whole span, past the end of the clip
-    const major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
+  for (let ot = 0; ot <= Ed.span + 1e-6; ot += minor) {   // the ruler runs across the whole output span, in play time
+    const major = Math.abs(ot / step - Math.round(ot / step)) < 1e-6;
     if (!major && minor * pps < 9) continue;
-    ticks.push(h("div", { class: "tick" + (major ? " major" : ""), style: { left: xOf(t) + "px" } }, major ? h("span", {}, step < 1 ? fmt(t) : fmtDur(t)) : null));
+    ticks.push(h("div", { class: "tick" + (major ? " major" : ""), style: { left: oxOf(ot) + "px" } }, major ? h("span", {}, step < 1 ? fmt(ot) : fmtDur(ot)) : null));
   }
   const markers = (Ed.a.markers || []).map((m) => h("div", { class: "marker", style: { left: xOf(m.t) + "px" }, "data-tip": `${m.label} at ${fmt(m.t, 0)}`, "data-marker": m.t }));
   const mine = (Ed.marks || []).map((m) => h("div", { class: "marker mine", style: { left: xOf(m.t) + "px", "--mk": m.color || "#38bdf8" }, "data-tip": `${m.label || "Marker"} at ${fmt(m.t)}`, "data-marker": m.t }));
@@ -614,12 +623,14 @@ function renderTL() {
   const _kept = keptParts(), _src = [..._kept].sort((A, B) => A.idx - B.idx);
   const _reordered = _kept.some((k, s) => k.idx !== _src[s].idx);          // parts play in a different order than the source
   const _outPos = new Map(_kept.map((k, s) => [k.idx, s + 1]));
-  put($("#tl-pieces"), Ed.pieces.map((p, i) => h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
-    style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } },
+  const _strip = Ed.a.strip ? `${BASE}cache/${Ed.id}/${Ed.a.strip}` : null;
+  put($("#tl-pieces"), Ed.pieces.map((p, i) => { const sp = p.speed || 1; return h("div", { class: "piece" + (p.off ? " off" : "") + (isSelected({ type: "piece", i }) ? " sel" : ""), "data-piece": i,
+    style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px",
+      ...(_strip && !p.off ? { backgroundImage: `url("${_strip}")`, backgroundSize: `${Math.max(1, Ed.D * Ed.pps / sp)}px 100%`, backgroundPosition: `${-(p.a * Ed.pps / sp)}px 0`, backgroundRepeat: "no-repeat" } : {}) } },
     _reordered && !p.off ? h("span", { class: "ord", "data-tip": `Plays ${_outPos.get(i)}${_outPos.get(i) === 1 ? "st" : _outPos.get(i) === 2 ? "nd" : _outPos.get(i) === 3 ? "rd" : "th"} - right-click to move` }, _outPos.get(i)) : null,
     p.rev && !p.off ? h("span", { class: "rev", "data-tip": "Reversed - exports backwards (preview shows it forwards)" }, "⟲") : null,
-    (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
-    Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline(), animTimeline());
+    (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null); }),
+    keptParts().slice(1).map(({ p }) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline(), animTimeline());
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,
     style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px",
              ...(type === "img" && item.asset ? { backgroundImage: `url("${BASE}asset/${item.asset}")` } : {}) } },
@@ -703,16 +714,18 @@ function wireTimeline() {
     if (blk && Ed.multi.length && isSelected({ type: blk.dataset.blk, id: blk.dataset.id })) {
       const items = selection().filter((x) => x.type !== "piece").map((x) => findItem(x.type, x.id)).filter(Boolean);
       const starts = items.map((o) => o.start), before = Ed.snapshot();
+      const outStarts = items.map((o) => outTime(o.start));   // each item's OUTPUT start, captured once
       const keys0 = items.map((o) => (o.keys ? o.keys.map((k) => ({ ...k })) : null));  // shift keyframes with the block
       const lo = Math.min(...starts), hi = Math.max(...items.map((o) => o.end ?? o.start + (o.dur || 1)));
+      const outLo = Math.min(...outStarts), outHi = Math.max(...items.map((o) => outTime(o.end ?? o.start + (o.dur || 1))));
       return drag(e, (ev, dx) => {
-        let dt = clamp(dtOf(dx), -lo, Ed.D - hi), guideX = null;
-        if (!ev.altKey) {  // snap whichever group edge (leading or trailing) lands closest to a landmark
-          const sl = snapTime(lo + dt, items), sh = snapTime(hi + dt, items);
-          if (sl.x != null && (sh.x == null || Math.abs(sl.x - xOf(lo + dt)) <= Math.abs(sh.x - xOf(hi + dt)))) { dt = clamp(sl.t - lo, -lo, Ed.D - hi); guideX = xOf(lo + dt); }
-          else if (sh.x != null) { dt = clamp(sh.t - hi, -lo, Ed.D - hi); guideX = xOf(hi + dt); }
+        const flen = finalLength();
+        let dt = clamp(dtOf(dx), -outLo, flen - outHi), guideX = null;   // dt is an OUTPUT-time delta for the whole group
+        if (!ev.altKey) {  // snap the group's leading source edge to the nearest landmark
+          const sn = snapTime(sourceAt(outLo + dt), items);
+          if (sn.x != null) { dt = clamp(outTime(sn.t) - outLo, -outLo, flen - outHi); guideX = oxOf(outLo + dt); }
         }
-        items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; o.start = starts[k] + dt; if (o.end != null) o.end = o.start + len; if (keys0[k]) o.keys = keys0[k].map((kf) => ({ ...kf, t: +(kf.t + dt).toFixed(3) })); });
+        items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; const ns = sourceAt(outStarts[k] + dt), sd = ns - starts[k]; o.start = ns; if (o.end != null) o.end = o.start + len; if (keys0[k]) o.keys = keys0[k].map((kf) => ({ ...kf, t: +(kf.t + sd).toFixed(3) })); });
         renderTL();
         guideX == null ? hideGuide() : showGuide(guideX);
       }, (_, moved) => { hideGuide(); if (moved) edit(null, { before }); else seek(t); });
@@ -732,11 +745,11 @@ function wireTimeline() {
       const canTrack = blk && grip === "move" && (type === "text" || type === "img");  // these can be dragged between tracks
       let dropTrack = canTrack ? (obj.track | 0) : 0;
       return drag(e, (ev, dx) => {
-        const dt = dtOf(dx), len = range[1] - range[0];
+        const dt = dtOf(dx), len = range[1] - range[0];   // dt is an OUTPUT-time delta; map each edge back to source time
         let [a, b] = range, guideX = null;
-        if (grip === "l" && type !== "sfx") a = clamp(range[0] + dt, 0, range[1] - 0.2);
-        else if (grip === "r") b = clamp(range[1] + dt, range[0] + 0.2, Ed.D);
-        else { a = clamp(range[0] + dt, 0, Ed.D - (type === "sfx" ? 0.05 : len)); b = a + len; }
+        if (grip === "l" && type !== "sfx") a = clamp(sourceAt(outTime(range[0]) + dt), 0, range[1] - 0.2);
+        else if (grip === "r") b = clamp(sourceAt(outTime(range[1]) + dt), range[0] + 0.2, Ed.D);
+        else { a = clamp(sourceAt(outTime(range[0]) + dt), 0, Ed.D - (type === "sfx" ? 0.05 : len)); b = a + len; }
         if (!ev.altKey) {
           if (grip === "l") { const sn = snapTime(a, [dragItem]); if (sn.x != null) { a = clamp(sn.t, 0, b - 0.2); guideX = xOf(a); } }
           else if (grip === "r") { const sn = snapTime(b, [dragItem]); if (sn.x != null) { b = clamp(sn.t, a + 0.2, Ed.D); guideX = xOf(b); } }
@@ -770,8 +783,29 @@ function wireTimeline() {
         });
     }
     const pieceEl = e.target.closest("[data-piece]");
-    if (pieceEl) { Ed.multi = []; Ed.sel = { type: "piece", i: +pieceEl.dataset.piece }; renderTL(); updateTools(); if (Ed.tab === "part") renderInspector(); }
-    else if (lane?.dataset.lane) { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
+    if (pieceEl) {
+      const pieceIdx = +pieceEl.dataset.piece, p0 = Ed.pieces[pieceIdx];
+      Ed.multi = []; Ed.sel = { type: "piece", i: pieceIdx }; renderTL(); updateTools(); if (Ed.tab === "part") renderInspector();
+      if (p0 && !p0.off) {  // drag a part sideways to drop it into another slot in the play order (magnetic, like CapCut)
+        const before = Ed.snapshot(); let didReorder = false;
+        return drag(e, (ev) => {
+          const ot = clamp(canvasX(ev) / Ed.pps, 0, finalLength());
+          const kept = keptParts(), fromPos = kept.findIndex((k) => k.idx === pieceIdx);
+          if (fromPos < 0) return;
+          let acc = 0, toPos = kept.length - 1;                              // drop before the part whose first half the cursor is in
+          for (let s = 0; s < kept.length; s++) { const d = (kept[s].p.b - kept[s].p.a) / (kept[s].p.speed || 1); if (ot < acc + d / 2) { toPos = s; break; } acc += d; }
+          if (toPos !== fromPos) {
+            const seq = kept.map((k) => k.idx); seq.splice(toPos, 0, seq.splice(fromPos, 1)[0]);
+            seq.forEach((srcIdx, pos) => { Ed.pieces[srcIdx].order = pos; });
+            didReorder = true; pieceEl.classList.add("dragging"); renderTL();
+            $$("#tl-pieces .piece").forEach((el) => { if (+el.dataset.piece === pieceIdx) el.classList.add("dragging"); });
+          }
+        }, (ev, moved) => { if (didReorder) { edit(null, { before }); toast("Part moved", "Dropped into the play order. Preview and export both follow it."); } else seek(tOf(canvasX(ev))); });
+      }
+      seek(t);
+      return drag(e, (ev) => seek(tOf(canvasX(ev))), () => {});
+    }
+    if (lane?.dataset.lane) { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
     seek(t);
     drag(e, (ev) => seek(tOf(canvasX(ev))), () => {});
   };
