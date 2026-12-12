@@ -100,7 +100,7 @@ FX.update = (t) => {
   c.hidden = false; FX.shown = true;
 };
 function addEffect(def) {
-  const id = "e" + Date.now().toString(36), t = video.currentTime;
+  const id = "e" + Date.now().toString(36), t = nowT();
   edit(() => { Ed.effects.push({ id, track: trackAbove(t, t + 3), effect: def.id, start: t, end: Math.min(Ed.D, t + 3), params: {} }); Ed.sel = { type: "fx", id }; });
   renderTL(); updateTools(); renderInspector("fx");
 }
@@ -110,7 +110,7 @@ function renderEffectsPanel(field, seg) {
   const parts = [];
   const sel = Ed.sel?.type === "fx" ? Ed.effects.find((x) => x.id === Ed.sel.id) : null;
   if (sel && FX.byId[sel.effect]) {
-    const def = FX.byId[sel.effect], keyed = !!(sel.pk && sel.pk.length), now = video.currentTime;
+    const def = FX.byId[sel.effect], keyed = !!(sel.pk && sel.pk.length), now = nowT();
     const prm = keyed ? { ...TR.defaults(sel.effect), ...fxParamsAt(sel, now) } : { ...TR.defaults(sel.effect), ...(sel.params || {}) };
     parts.push(h("b", {}, def.name), h("div", { class: "hint" }, def.description));
     parts.push(h("div", { class: "split-2" },
@@ -123,7 +123,7 @@ function renderEffectsPanel(field, seg) {
         let before; const v = h("span", {}, fmtP(prm[p.id], p));
         parts.push(field(h("span", {}, p.name, " ", v), h("input", { type: "range", min: p.min, max: p.max, step: p.step, value: prm[p.id], "aria-label": p.name,
           onpointerdown: () => (before = Ed.snapshot()),
-          oninput: (e) => { const val = +e.target.value; if (keyed) { fxEnsureKf(sel, video.currentTime).params[p.id] = val; } else { sel.params = { ...(sel.params || {}), [p.id]: val }; } v.textContent = fmtP(val, p); FX.update(video.currentTime); COL.draw(); },
+          oninput: (e) => { const val = +e.target.value; if (keyed) { fxEnsureKf(sel, nowT()).params[p.id] = val; } else { sel.params = { ...(sel.params || {}), [p.id]: val }; } v.textContent = fmtP(val, p); FX.update(nowT()); COL.draw(); },
           onchange: () => edit(null, { before }) })));
       } else if (p.kind === "enum") {
         parts.push(field(p.name, h("div", { class: "seg" }, p.options.map(([k, l], i) => h("button", { class: prm[p.id] === i ? "on" : "", onclick: () => { edit(() => { if (keyed) fxEnsureKf(sel, now).params[p.id] = i; else sel.params = { ...(sel.params || {}), [p.id]: i }; }); renderInspector(); } }, l)))));
@@ -132,11 +132,11 @@ function renderEffectsPanel(field, seg) {
       }
     }
     // Mask: limit the effect to a shape (the rest of the frame shows unaffected)
-    const m = sel.mask, setMask = (fn) => { edit(() => { if (!sel.mask) sel.mask = { shape: "circle", x: 0.5, y: 0.5, size: 0.4, ratio: 1, feather: 0.3, angle: 0 }; else sel.mask = { ...sel.mask }; fn(sel.mask); }); FX.update(video.currentTime); renderInspector(); };
-    const mRange = (key, label, mn, mx, st2) => { let before; return h("input", { type: "range", min: mn, max: mx, step: st2, value: m?.[key], "aria-label": label, onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { sel.mask = { ...sel.mask, [key]: +e.target.value }; FX.update(video.currentTime); }, onchange: () => edit(null, { before }) }); };
+    const m = sel.mask, setMask = (fn) => { edit(() => { if (!sel.mask) sel.mask = { shape: "circle", x: 0.5, y: 0.5, size: 0.4, ratio: 1, feather: 0.3, angle: 0 }; else sel.mask = { ...sel.mask }; fn(sel.mask); }); FX.update(nowT()); renderInspector(); };
+    const mRange = (key, label, mn, mx, st2) => { let before; return h("input", { type: "range", min: mn, max: mx, step: st2, value: m?.[key], "aria-label": label, onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { sel.mask = { ...sel.mask, [key]: +e.target.value }; FX.update(nowT()); }, onchange: () => edit(null, { before }) }); };
     parts.push(h("b", {}, "Mask"),
       field("Shape", h("div", { class: "seg" }, [["", "None"], ["linear", "Linear"], ["mirror", "Mirror"], ["circle", "Circle"], ["rectangle", "Rectangle"]].map(([v, l]) =>
-        h("button", { class: (m?.shape || "") === v || (!m && v === "") ? "on" : "", onclick: () => { if (!v) { edit(() => { delete sel.mask; }); FX.update(video.currentTime); renderInspector(); } else setMask((mk) => (mk.shape = v)); } }, l)))));
+        h("button", { class: (m?.shape || "") === v || (!m && v === "") ? "on" : "", onclick: () => { if (!v) { edit(() => { delete sel.mask; }); FX.update(nowT()); renderInspector(); } else setMask((mk) => (mk.shape = v)); } }, l)))));
     if (m) {
       parts.push(field("Position", h("div", { class: "num-row" }, mRange("x", "Mask x", 0, 1, 0.01), mRange("y", "Mask y", 0, 1, 0.01))),
         m.shape !== "linear" ? field("Size", mRange("size", "Mask size", 0.05, 1.2, 0.01)) : null,
@@ -146,15 +146,15 @@ function renderEffectsPanel(field, seg) {
         field("Invert", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: !!m.invert, onchange: (e) => setMask((mk) => (mk.invert = e.target.checked)) }), h("span"))));
     }
     parts.push(h("div", { class: "split-2" },
-      h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(video.currentTime, sel.end - 0.2); }); renderTL(); renderInspector(); } }, `Start ${fmt(sel.start)}`),
-      h("button", { class: "btn small", onclick: () => { edit(() => { sel.end = Math.max(video.currentTime, sel.start + 0.2); }); renderTL(); renderInspector(); } }, `End ${fmt(sel.end)}`)),
+      h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(nowT(), sel.end - 0.2); }); renderTL(); renderInspector(); } }, `Start ${fmt(sel.start)}`),
+      h("button", { class: "btn small", onclick: () => { edit(() => { sel.end = Math.max(nowT(), sel.start + 0.2); }); renderTL(); renderInspector(); } }, `End ${fmt(sel.end)}`)),
     h("div", { class: "split-2" },
       h("button", { class: "btn small ghost", onclick: () => saveFxPreset(sel) }, ic("sparkle"), "Save as preset"),
       h("button", { class: "btn danger", onclick: () => { deleteSel(); renderInspector(); } }, "Remove effect")),
     h("hr", { style: { border: 0, borderTop: "1px solid var(--line)", width: "100%" } }));
     const fxp = (ui().fx_presets || []).filter((x) => x.effect === sel.effect);
     if (fxp.length) parts.push(h("b", {}, "My presets"), h("div", { class: "rows" }, fxp.map((pr) => h("div", { class: "pick simple", style: { display: "flex", justifyContent: "space-between", alignItems: "center" } },
-      h("button", { class: "btn small ghost", style: { flex: 1, justifyContent: "flex-start" }, onclick: () => { edit(() => { sel.params = { ...(pr.params || {}) }; if (pr.pk) sel.pk = JSON.parse(JSON.stringify(pr.pk)); else delete sel.pk; }); FX.update(video.currentTime); renderTL(); renderInspector(); } }, pr.name),
+      h("button", { class: "btn small ghost", style: { flex: 1, justifyContent: "flex-start" }, onclick: () => { edit(() => { sel.params = { ...(pr.params || {}) }; if (pr.pk) sel.pk = JSON.parse(JSON.stringify(pr.pk)); else delete sel.pk; }); FX.update(nowT()); renderTL(); renderInspector(); } }, pr.name),
       h("button", { class: "icon-btn", "aria-label": "Delete preset", html: icon("trash"), onclick: () => deleteFxPreset(pr.name) })))));
   } else parts.push(h("div", { class: "hint" }, "Click an effect to add it at the playhead for 3 seconds. Drag its block in the timeline to move it, change its length, or put it on another track."));
   const fams = [...new Set(FX.cat.effects.map((e) => e.family))];

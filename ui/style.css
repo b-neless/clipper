@@ -917,3 +917,6 @@ body.frameless.maxed .resize-edges { display: none; }
 .sound-pop input[type=range] { width: 100%; }
 .sound-pop .sp-val { font-size: 11.5px; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
 .sound-pop .sp-foot { margin-top: 6px; }
+/* After the end of the video (text, images or sounds placed there): plain black under them, as in the export */
+.video-box.tail { background: #000; }
+.video-box.tail video, .video-box.tail .gl-layer { visibility: hidden; }

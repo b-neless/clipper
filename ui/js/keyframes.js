@@ -20,15 +20,15 @@ function kfAt(item, t) {
   return pick(out);
 }
 /* Write the item's current place into a keyframe at the playhead (adding one, or updating one within a frame). */
-function kfUpsert(item, t = video.currentTime) {
+function kfUpsert(item, t = nowT()) {
   const k = kfSize(item), fr = 1 / (trFps() || 30);
   const v = { t: +t.toFixed(3), x: item.x, y: item.y, s: item[k] ?? 1, rot: item.rot || 0, o: item.opacity ?? 1 };
   item.keys = [...(item.keys || []).filter((x) => Math.abs(x.t - v.t) > fr / 2), v].sort((a, b) => a.t - b.t);
 }
 function kfButtonRow(kind, item) {
-  const t = video.currentTime, fr = 1 / (trFps() || 30);
+  const t = nowT(), fr = 1 / (trFps() || 30);
   const here = (item.keys || []).find((x) => Math.abs(x.t - t) < fr / 2);
-  const refresh = () => { $("#ed-text-layer").dataset.k = ""; $("#ed-ov-layer").dataset.k = ""; renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); renderTL(); renderInspector(); };
+  const refresh = () => { $("#ed-text-layer").dataset.k = ""; $("#ed-ov-layer").dataset.k = ""; renderTextLayer(nowT()); renderOverlayLayer(nowT()); renderTL(); renderInspector(); };
   const jump = (dir) => { const ks = (item.keys || []).map((x) => x.t); const n = dir > 0 ? ks.find((x) => x > t + fr / 2) : [...ks].reverse().find((x) => x < t - fr / 2); if (n != null) seek(n); };
   return h("div", { class: "kf-row" },
     h("button", { class: "icon-btn", "aria-label": "Previous keyframe", "data-tip": "Previous keyframe", onclick: () => jump(-1), html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg>' }),

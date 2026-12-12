@@ -16,7 +16,7 @@ const KIND_NAME = { text: "text", img: "image", fx: "effect", sfx: "sound", piec
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const itemEnd = (o) => o.end ?? o.start + (o.dur || 1);
 const objOf = (s) => (s.type === "piece" ? Ed.pieces[s.i] : s.type === "cut" ? Ed.pieces[s.id] : ITEM_KEYS[s.type] ? findItem(s.type, s.id) : null);
-function redrawAll() { renderTL(); updateTools(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); drawPlayhead(video.currentTime); renderInspector(); }
+function redrawAll() { renderTL(); updateTools(); renderTextLayer(nowT()); renderOverlayLayer(nowT()); drawPlayhead(nowT()); renderInspector(); }
 
 /* ---------------------------------------------------------------- clipboard: texts, images, effects, sounds */
 function copyItems(cut) {
@@ -30,7 +30,7 @@ function copyItems(cut) {
   }
   toast(`${cut ? "Cut" : "Copied"} ${sel.length === 1 ? `the ${KIND_NAME[sel[0].type]}` : `${sel.length} items`}`, "Ctrl+V pastes at the playhead", { kind: "info", ms: 1800 });
 }
-function pasteItems(at = video.currentTime) {
+function pasteItems(at = nowT()) {
   if (!CLIP.items?.length) return toast("Nothing to paste", "Copy a text, image, effect or sound first (Ctrl+C).", { kind: "info", ms: 2500 });
   const added = [];
   edit(() => {
@@ -102,8 +102,8 @@ function setItemEdge(obj, edge, t) {
   redrawAll();
 }
 function moveItemTo(obj, t) {
-  const len = itemEnd(obj) - obj.start, d = clamp(t, 0, Math.max(0, Ed.D - Math.min(len, 0.2))) - obj.start;
-  edit(() => { obj.start = +(obj.start + d).toFixed(3); if (obj.end != null) obj.end = +Math.min(Ed.D, obj.end + d).toFixed(3); if (obj.keys) obj.keys = obj.keys.map((k) => ({ ...k, t: +(k.t + d).toFixed(3) })); });
+  const d = Math.max(0, t) - obj.start;   // no limit on the right: past the video is black
+  edit(() => { obj.start = +(obj.start + d).toFixed(3); if (obj.end != null) obj.end = +(obj.end + d).toFixed(3); if (obj.keys) obj.keys = obj.keys.map((k) => ({ ...k, t: +(k.t + d).toFixed(3) })); });
   redrawAll();
 }
 function setPieceSpeed(i, sp) { edit(() => { Ed.pieces[i].speed = sp; }); TR.invalidate(); redrawAll(); }
@@ -124,7 +124,7 @@ function speedMenu(x, y, i) {
     "-", { label: "Back", icon: "left", keep: true, run: () => pieceMenu(x, y, i) }]);
 }
 function pieceMenu(x, y, i) {
-  const p = Ed.pieces[i], t = video.currentTime, inside = t > p.a + 0.08 && t < p.b - 0.08;
+  const p = Ed.pieces[i], t = nowT(), inside = t > p.a + 0.08 && t < p.b - 0.08;
   const segs = keptSegs(), seg = segs.find((s) => s.p === i || (p.a >= s.a && p.b <= s.b)), last = seg && segs[segs.length - 1] === seg;
   const nParts = selection().filter((s) => s.type === "piece").length;
   openMenu(x, y, [
@@ -162,7 +162,7 @@ function cutMenu(x, y, k) {
   ]);
 }
 function blockMenu(x, y, type, obj) {
-  const t = video.currentTime, inside = t > obj.start + 0.05 && t < itemEnd(obj) - 0.05, n = selection().filter((s) => ITEM_KEYS[s.type]).length;
+  const t = nowT(), inside = t > obj.start + 0.05 && t < itemEnd(obj) - 0.05, n = selection().filter((s) => ITEM_KEYS[s.type]).length;
   const name = type === "text" ? `“${(obj.text || "Text").slice(0, 28)}”` : type === "fx" ? FX.byId[obj.effect]?.name || "Effect" : assetName(obj.asset);
   const tab = type === "text" ? "text" : type === "fx" ? "fx" : "part";
   openMenu(x, y, [
@@ -206,7 +206,7 @@ function emptyMenu(x, y, t) {
     { label: "Paste here", icon: "copy", k: K.paste, disabled: !CLIP.items?.length, run: () => pasteItems(t) },
     { label: "Add text here", icon: "text", k: "T", run: () => { seek(t); addText(); } },
     { label: "Add marker here", icon: "bookmark", k: "N", run: () => { seek(t); addMarker(); } },
-    { label: "Split at playhead", icon: "scissors", k: K.split, run: () => splitAt(video.currentTime) },
+    { label: "Split at playhead", icon: "scissors", k: K.split, run: () => splitAt(nowT()) },
     "-",
     { label: "Select all", k: K.all, run: selectAll },
     { label: Ed.snap ? "Turn snapping off" : "Turn snapping on", run: () => $("#t-snap").click() }]);

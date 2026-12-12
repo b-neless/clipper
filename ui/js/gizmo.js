@@ -104,7 +104,7 @@ function renderGizmo() {
   const box = $("#gz-box");
   box.hidden = !tg || Ed.textEditing;
   if (box.hidden) return;
-  const { el } = tg, item = kfAt(tg.item, video.currentTime), free = tg.kind === "img" || item.x != null;
+  const { el } = tg, item = kfAt(tg.item, nowT()), free = tg.kind === "img" || item.x != null;
   const cx = free ? item.x * r.w : el.offsetLeft + el.offsetWidth / 2, cy = free ? item.y * r.h : el.offsetTop + el.offsetHeight / 2;
   // a legacy text's box spans the frame; frame its words instead
   const span = el.querySelector("span"), bw = free ? el.offsetWidth : span?.offsetWidth || el.offsetWidth, bh = free ? el.offsetHeight : span?.offsetHeight || el.offsetHeight;
@@ -137,18 +137,18 @@ function makeFree(x) {
   else { x.x = 0.5; x.y = TEXT_SLOTS[x.pos] ?? TEXT_SLOTS.bottom; }
   x.scale = full ? px / full : 1; x.rot = 0;
 }
-function refresh() { renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); }
+function refresh() { renderTextLayer(nowT()); renderOverlayLayer(nowT()); }
 /* A keyframed item is dragged from where it's shown; letting go writes a keyframe at the playhead. */
 function kfBegin(item) {
   if (!item.keys?.length) return;
-  const e = kfAt(item, video.currentTime), k = kfSize(item);
+  const e = kfAt(item, nowT()), k = kfSize(item);
   item.x = e.x; item.y = e.y; item[k] = e[k]; item.rot = e.rot; item.opacity = e.opacity; Ed.kfDrag = item.id;
 }
 function kfEnd(item) { if (Ed.kfDrag === item.id) { Ed.kfDrag = null; kfUpsert(item); } }
 /* Change a property from the panel: on a keyframed item, start from what's shown and set a keyframe at the playhead. */
 function kfSet(item, change) {
   if (!item.keys?.length) return change();
-  const e = kfAt(item, video.currentTime), k = kfSize(item);
+  const e = kfAt(item, nowT()), k = kfSize(item);
   Object.assign(item, { x: e.x, y: e.y, [k]: e[k], rot: e.rot, opacity: e.opacity });
   change(); kfUpsert(item);
 }
@@ -291,9 +291,9 @@ function transformFields(kind, item, field) {
       num("Rotate", () => item.rot || 0, (v) => (item.rot = normDeg(v)), 1, "°"))),
     alignRow(),
     kind === "img" ? field("Mirror and flip", h("div", { class: "seg" },
-      h("button", { class: (item.flip || "").includes("h") ? "on" : "", onclick: () => { edit(() => { const f = item.flip || ""; item.flip = (f.includes("h") ? f.replace("h", "") : f + "h").split("").sort().join(""); if (!item.flip) delete item.flip; }); renderOverlayLayer(video.currentTime); renderInspector(); } }, "Mirror"),
-      h("button", { class: (item.flip || "").includes("v") ? "on" : "", onclick: () => { edit(() => { const f = item.flip || ""; item.flip = (f.includes("v") ? f.replace("v", "") : f + "v").split("").sort().join(""); if (!item.flip) delete item.flip; }); renderOverlayLayer(video.currentTime); renderInspector(); } }, "Flip"))) : null,
-    (() => { let before; const shown = kfAt(item, video.currentTime), lbl = h("span", {}, `${Math.round((shown.opacity ?? 1) * 100)}%`);
+      h("button", { class: (item.flip || "").includes("h") ? "on" : "", onclick: () => { edit(() => { const f = item.flip || ""; item.flip = (f.includes("h") ? f.replace("h", "") : f + "h").split("").sort().join(""); if (!item.flip) delete item.flip; }); renderOverlayLayer(nowT()); renderInspector(); } }, "Mirror"),
+      h("button", { class: (item.flip || "").includes("v") ? "on" : "", onclick: () => { edit(() => { const f = item.flip || ""; item.flip = (f.includes("v") ? f.replace("v", "") : f + "v").split("").sort().join(""); if (!item.flip) delete item.flip; }); renderOverlayLayer(nowT()); renderInspector(); } }, "Flip"))) : null,
+    (() => { let before; const shown = kfAt(item, nowT()), lbl = h("span", {}, `${Math.round((shown.opacity ?? 1) * 100)}%`);
       return field(h("span", {}, "Opacity ", lbl), h("input", { type: "range", min: 0, max: 1, step: 0.01, value: shown.opacity ?? 1, "aria-label": "Opacity",
         onpointerdown: () => (before = Ed.snapshot()), oninput: (ev) => { const v = +ev.target.value; lbl.textContent = `${Math.round(v * 100)}%`; kfSet(item, () => (item.opacity = v)); refresh(); },
         onchange: () => { edit(null, { before: before || Ed.snapshot() }); renderTL(); } })); })(),
@@ -316,7 +316,7 @@ $("#ed-screen").addEventListener("mousedown", (e) => {   // click anywhere in th
 $("#ed-box").addEventListener("contextmenu", (e) => {   // right-click the video itself: act on the part under the playhead, like CapCut
   if (!Ed.active || !Ed.a || e.target.closest("#ed-text-layer [data-id], #ed-ov-layer [data-id]")) return;  // items handle their own menu
   e.preventDefault();
-  const t = video.currentTime, i = Ed.pieces.findIndex((p) => t >= p.a - 1e-6 && t < p.b + 1e-6);
+  const t = nowT(), i = Ed.pieces.findIndex((p) => t >= p.a - 1e-6 && t < p.b + 1e-6);
   if (i >= 0) { pickFor({ type: "piece", i }); pieceMenu(e.clientX, e.clientY, i); }
 });
 addEventListener("resize", () => requestAnimationFrame(renderGizmo));

@@ -354,6 +354,31 @@ print("reorder+reverse export:", ror, "expected dur 4.0")
 assert ror[0] == "done", ("reordered+reversed export failed", ror)
 assert abs(ror[4] - 4.0) < 0.3, ("reordered+reversed export wrong duration", ror)
 
+# --- text placed after the end of the video: like CapCut, the export carries on in black until it ends ---
+import subprocess as _sp
+D_src = float(clip["duration"])
+tail_proj = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 2.0, "speed": 1}],
+             "texts": [{"id": "tt", "text": "AFTER", "start": D_src + 0.5, "end": D_src + 2.0, "x": 0.5, "y": 0.5, "scale": 1, "size": 14,
+                        "font": "impact", "color": "#ffffff", "track": 0}],
+             "tracks": [{"index": 0, "volume": 1}], "track_names": [t["name"] for t in assets["tracks"]],
+             "export": {"format": "mp4", "resolution": "720", "quality": "medium", "audio": "mix", "title": "After the end"}}
+tj = api("export", project=tail_proj)
+tl = run_job(tj)
+tpath = app.exporter.jobs[tj["id"]]["path"]
+def _gray(t):
+    raw = _sp.run([app.ff.path, "-v", "error", "-ss", f"{t:.2f}", "-i", str(tpath), "-frames:v", "1", "-vf", "scale=160:-2", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                  capture_output=True).stdout
+    return (sum(raw) / max(1, len(raw)), max(raw) if raw else 0)
+before_txt, with_txt = _gray(2.25), _gray(3.2)
+adur = _sp.run([app.ff.probe_path, "-v", "error", "-select_streams", "a:0",
+                "-show_entries", "stream=duration", "-of", "csv=p=0", str(tpath)], capture_output=True, text=True).stdout.strip()
+print("after-the-end export:", tl, "| black before the text (mean,max):", before_txt, "| black with text:", with_txt, "| audio dur:", adur)
+assert tl[0] == "done", ("export with text after the end failed", tl)
+assert abs(tl[4] - 4.0) < 0.3, ("export should run on in black until the text after the end finishes (4.0s)", tl)
+assert before_txt[1] < 40, ("after the video should be black", before_txt)
+assert with_txt[0] < 60 and with_txt[1] > 200, ("the text after the end should show on black", with_txt)
+assert adur and float(adur) > 3.7, ("the sound should run on (silence) to the end", adur)
+
 # --- regression: a clip must never include footage from an earlier session or an un-pruned old segment ---
 # Root cause (fixed): capture used one fixed temp folder (waver_buffer) and the only guard against stale footage
 # was an in-place rmtree with ignore_errors=True on each fresh start. If that delete failed (a .ts still held open

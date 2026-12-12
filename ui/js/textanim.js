@@ -106,7 +106,7 @@ function taPreview(x, kind) {
 function renderTextAnimPanel(field, x, image = false) {
   if (!TA.list) { TA.load().then(() => renderInspector()); return [h("div", { class: "hint" }, "Loading animations…")]; }
   const an = x.anim || {}, kind = TA.kind, cur = an[kind];
-  const set = (fn) => { edit(() => { if (!image && x.x == null) makeFree(x); x.anim = JSON.parse(JSON.stringify(x.anim || {})); fn(x.anim); if (!Object.keys(x.anim).length) delete x.anim; }); $("#ed-text-layer").dataset.k = ""; $("#ed-ov-layer").dataset.k = ""; renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); renderInspector(); };
+  const set = (fn) => { edit(() => { if (!image && x.x == null) makeFree(x); x.anim = JSON.parse(JSON.stringify(x.anim || {})); fn(x.anim); if (!Object.keys(x.anim).length) delete x.anim; }); $("#ed-text-layer").dataset.k = ""; $("#ed-ov-layer").dataset.k = ""; renderTextLayer(nowT()); renderOverlayLayer(nowT()); renderInspector(); };
   const pick = (a) => { set((m) => { if (kind === "loop") { delete m.in; delete m.out; m.loop = { id: a.id, speed: m.loop?.speed || a.speed.default }; } else { delete m.loop; m[kind] = { id: a.id, dur: m[kind]?.dur || a.duration.default }; } }); setTimeout(() => taPreview(x, kind), 50); };
   const parts = [h("b", {}, "Animation"), h("div", { class: "seg" }, [["in", "In"], ["out", "Out"], ["loop", "Loop"]].map(([k, l]) =>
     h("button", { class: kind === k ? "on" : "", onclick: () => { TA.kind = k; renderInspector(); } }, l, an[k] ? h("i", { class: "dot-on", "aria-label": "set" }) : null)))];

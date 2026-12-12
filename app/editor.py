@@ -380,8 +380,12 @@ def captions_vtt(cues):
     return "WEBVTT\n\n" + "".join(f"{_ts(a, True)} --> {_ts(b, True)}\n{text}\n\n" for a, b, text in cues)
 
 
-def to_output_time(t, segs):
-    """Where clip time t lands in the exported video (after cuts and speed changes)."""
+def to_output_time(t, segs, src_dur=None):
+    """Where clip time t lands in the exported video (after cuts and speed changes). With src_dur given, a time past the
+    end of the footage (the editor lets text, images and sounds sit after the video, like CapCut) lands the same distance
+    after the end of the video; without it such a time is held at the end (effects need a picture, so they stop there)."""
+    if src_dur is not None and t > src_dur + 1e-9:
+        return sum((b - a) / sp for a, b, sp in segs) + (t - src_dur)
     out = 0.0
     for a, b, sp in segs:
         if t < a:
@@ -422,6 +426,16 @@ def build(ff, src, info, project, workdir, encoder, assets):
     segs, flips, plan, fps_out = transition_plan(info, project)
     plan = [x for x in plan if transition_file(workdir, x["k"]).exists()]  # rendered ones only; others are cuts
     out_dur = sum((b - a) / sp for a, b, sp in segs)
+
+    def tout(t):  # clip time -> output time, including the black after the video
+        return to_output_time(t, segs, dur)
+    # Text, images and sounds placed after the end of the video: the export carries on in black (and silence) until the
+    # last one ends, exactly as the editor's preview plays past the video (ui/js/editor.js projectEnd). Hidden items don't count.
+    ends = [tout(float(o.get("end", 0) or 0)) for o in (project.get("overlays") or []) + (project.get("texts") or []) if not o.get("hidden")]
+    ends += [tout(float(f.get("start", 0) or 0) + float(f.get("dur", 0) or 0)) for f in project.get("sfx") or [] if not f.get("hidden")]
+    tail = max(0.0, max(ends, default=0.0) - out_dur)
+    tail = tail if tail > 0.02 else 0.0
+    out_dur += tail
     n = len(segs)
     ex = project.get("export", {})
     fmt = ex.get("format", "mp4")
@@ -584,7 +598,11 @@ def build(ff, src, info, project, workdir, encoder, assets):
         if not colour.is_identity(color):  # the same table the editor shows the video through
             (workdir / "look.cube").write_text(colour.cube_text(colour.build(color)))
             post.append("format=rgb24,lut3d=file=look.cube:interp=trilinear")
-        g.append("[vcat]" + (",".join(post).replace("@", "gp") if post else "null") + "[vb0]")
+        vin = "[vcat]"
+        if tail:  # black after the video, before text and images go on, so they draw over it
+            g.append(f"[vcat]tpad=stop_mode=add:stop_duration={tail:.3f}:color=black[vtail]")
+            vin = "[vtail]"
+        g.append(vin + (",".join(post).replace("@", "gp") if post else "null") + "[vb0]")
         base = "vb0"
 
         # image / GIF / meme overlay j, applied on top of `base`; returns the new base label (unchanged if the asset is
@@ -595,8 +613,8 @@ def build(ff, src, info, project, workdir, encoder, assets):
                 path = assets.path(ov["asset"])
             except KeyError:
                 return base
-            a = to_output_time(float(ov.get("start", 0)), segs)
-            b = to_output_time(float(ov.get("end", out_dur)), segs)
+            a = tout(float(ov.get("start", 0)))
+            b = tout(float(ov.get("end", out_dur)))
             ow = max(8, int(w * min(max(float(ov.get("w", 0.3)), 0.02), 2.0)) // 2 * 2)
             x, y = float(ov.get("x", 0.5)), float(ov.get("y", 0.5))
             rot = float(ov.get("rot", 0) or 0)
@@ -646,7 +664,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
             if t.get("x") is not None:  # Pillow path: full-frame PNGs centred on (x, y), rotation and styles honoured
                 size = textrender.render(t, w, h, font, workdir / f"text{i}.png")
                 if size:
-                    a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+                    a, b = tout(float(t.get("start", 0))), tout(float(t.get("end", out_dur)))
                     x, y = float(t["x"]), float(t.get("y", 0.5))
                     k = n_ov + i + 1
                     windows, still = _text_windows(t, a, b)
@@ -681,7 +699,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
             if t.get("x") is not None:  # no Pillow: same place, without rotation
                 size = int(textrender.font_px(t, w, h))
                 (workdir / f"text{i}.txt").write_text(str(t.get("text", "")), encoding="utf-8")
-                a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+                a, b = tout(float(t.get("start", 0))), tout(float(t.get("end", out_dur)))
                 color = str(t.get("color", "#ffffff")).lstrip("#")
                 df = ((f"drawtext=fontfile=font{i}.ttf:" if font else "drawtext=")
                       + f"textfile=text{i}.txt:expansion=none:fontsize={size}:fontcolor={'0x' + color if len(color) == 6 else 'white'}"
@@ -694,7 +712,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
                 longest = max(len(line) for line in text.splitlines())
                 size = max(8, min(size, int(0.92 * w / (0.58 * max(longest, 1)))))
                 y = {"top": "h*0.07", "center": "(h-text_h)/2", "bottom": "h*0.88-text_h"}.get(t.get("pos"), "h*0.88-text_h")
-                a, b = to_output_time(float(t.get("start", 0)), segs), to_output_time(float(t.get("end", out_dur)), segs)
+                a, b = tout(float(t.get("start", 0))), tout(float(t.get("end", out_dur)))
                 color = str(t.get("color", "#ffffff")).lstrip("#")
                 color = f"0x{color}" if len(color) == 6 else "white"
                 box = ":box=1:boxcolor=black@0.55:boxborderw={}".format(max(4, size // 4)) if t.get("background") else ""
@@ -740,7 +758,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
             continue
         idx, n_inputs = n_inputs, n_inputs + 1
         inputs += ["-i", str(path)]
-        delay = int(to_output_time(float(fx.get("start", 0)), segs) * 1000)
+        delay = int(tout(float(fx.get("start", 0))) * 1000)
         vol = float(fx.get("volume", 1))
         fin, fout = float(fx.get("fade_in", 0) or 0), float(fx.get("fade_out", 0) or 0)
         sdur = float(fx.get("dur", 0) or 0)
@@ -766,9 +784,14 @@ def build(ff, src, info, project, workdir, encoder, assets):
             chain.append(f"afade=t=out:st={max(0, out_dur - fo):.3f}:d={min(fo, out_dur / 2):.2f}")
         g.append(f"{label}" + (",".join(chain) if chain else "anull") + f"[{out_label}]")
 
+    if not silent and tail and active:  # silence under the black after the video, so sounds placed there still play
+        for k in active:
+            g.append(f"[ac{k}]apad=pad_dur={tail:.3f}[act{k}]")
+    acl = (lambda k: f"[act{k}]") if (not silent and tail and active) else (lambda k: f"[ac{k}]")
+
     if not silent:
         if ex.get("audio", "mix") == "mix" or audio_only:
-            parts = [f"[ac{k}]" for k in active]
+            parts = [acl(k) for k in active]
             if parts or sfx_labels:
                 if not parts:
                     g.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={out_dur:.3f}[asil]")
@@ -782,7 +805,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
                 maps += ["-map", "[aout]"]
         else:
             for j, k in enumerate(active):
-                finish_audio(f"[ac{k}]", f"aout{j}")
+                finish_audio(acl(k), f"aout{j}")
                 maps += ["-map", f"[aout{j}]"]
                 if k < len(names):
                     meta += [f"-metadata:s:a:{j}", f"title={names[k]}"]

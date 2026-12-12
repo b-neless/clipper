@@ -42,7 +42,7 @@ const tsSame = (x, p) => (x.color || "#ffffff") === p[1] && JSON.stringify(x.sty
 
 function renderTextStylePanel(field, x) {
   const s = tsOf(x);
-  const redraw = () => { $("#ed-text-layer").dataset.k = ""; renderTextLayer(video.currentTime); };
+  const redraw = () => { $("#ed-text-layer").dataset.k = ""; renderTextLayer(nowT()); };
   const set = (fn, again = true) => { edit(() => { x.style = { ...(x.style || {}) }; fn(x.style); for (const k of Object.keys(x.style)) if (x.style[k] === TS_DEFAULTS[k]) delete x.style[k]; if (!Object.keys(x.style).length) delete x.style; }); redraw(); if (again) renderInspector(); };
   const colour = (key, label) => h("input", { type: "color", value: s[key] || "#ffffff", "aria-label": label, onchange: (e) => set((st) => (st[key] = e.target.value)) });
   const range = (key, label, min, max, step) => { let before; return h("input", { type: "range", min, max, step, value: s[key], "aria-label": label,

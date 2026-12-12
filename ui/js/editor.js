@@ -120,7 +120,7 @@ function renderScreens() {
 }
 async function switchScreen(id) {
   if (!Ed.a || id === Ed.id) return;
-  const snap = Ed.snapshot(), D = Ed.D, t = video.currentTime;
+  const snap = Ed.snapshot(), D = Ed.D, t = nowT();
   Ed.flushSave();
   let carry = true;
   if (await api("project_exists", { id }).catch(() => false)) {
@@ -207,10 +207,20 @@ function keptSegs() {
   return out;
 }
 const finalLength = () => keptSegs().reduce((s, x) => s + (x.b - x.a) / x.speed, 0);
+/* Where the edit ends: the end of the video, or later when text, images or sounds sit after it - like CapCut, the edit
+   carries on in black until the last one ends (effects need a picture, so they don't count). Matches app/editor.py build. */
+function projectEnd() {
+  const F = finalLength(); let e = F;
+  for (const { kind, o } of trackItems()) if (kind !== "fx" && !o.hidden) e = Math.max(e, outTime(trkEnd(o)));
+  return e - F > 0.02 ? e : F;
+}
+/* The playhead as a clip time: the video's own time, or a time past the footage while it's in the black after the video. */
+function nowT() { return Ed.tailT ?? video.currentTime; }
 const segAt = (t) => keptSegs().find((x) => t >= x.a && t < x.b);
 function outTime(t) {
   // Map a source time to its position in the output, summing durations in OUTPUT (keptSegs) order so it stays correct
   // when parts are reordered. For the default order this is identical to the old source-sorted sum.
+  if (t > Ed.D + 1e-9) return finalLength() + (t - Ed.D);   // after the video (black): same distance past its end
   const segs = keptSegs(); let o = 0;
   for (const s of segs) { if (t >= s.a && t <= s.b) return o + (t - s.a) / s.speed; o += (s.b - s.a) / s.speed; }
   let before = 0; for (const s of segs) if (s.b <= t) before += (s.b - s.a) / s.speed; return before;  // in a gap/trimmed: best effort
@@ -235,10 +245,13 @@ function pieceSpans() {
 /* Seek to an OUTPUT time (timeline position), choosing the exact part that plays there (duplicates share source time). */
 function seekOut(ot) {
   const segs = keptSegs(); if (!segs.length) return seek(0);
-  ot = clamp(ot, 0, finalLength()); let acc = 0;
+  const F = finalLength();
+  ot = clamp(ot, 0, projectEnd());
+  if (ot > F + 1e-6) return seek(Ed.D + (ot - F));   // in the black after the video
+  let acc = 0;
   for (let k = 0; k < segs.length; k++) {
     const s = segs[k], d = (s.b - s.a) / s.speed;
-    if (ot < acc + d || k === segs.length - 1) { seek(s.a + clamp(ot - acc, 0, d) * s.speed); Ed.playIdx = k; drawPlayhead(video.currentTime); return; }
+    if (ot < acc + d || k === segs.length - 1) { seek(s.a + clamp(ot - acc, 0, d) * s.speed); Ed.playIdx = k; drawPlayhead(nowT()); return; }
     acc += d;
   }
 }
@@ -268,7 +281,7 @@ function partTrim(e, i, which) {
   const before = Ed.snapshot();
   bakeTrims();
   const idx = Ed.pieces.indexOf(p); Ed.sel = { type: "piece", i: idx };
-  const sp = p.speed || 1, a0 = p.a, b0 = p.b, o0 = pieceSpans().get(idx)?.o0 ?? 0, phO = playOut(video.currentTime);
+  const sp = p.speed || 1, a0 = p.a, b0 = p.b, o0 = pieceSpans().get(idx)?.o0 ?? 0, phO = playOut(nowT());
   let moved = false;
   drag(e, (ev, dx) => {
     moved = true;
@@ -326,6 +339,15 @@ function ensureAudio() {
 function setGain(i, g) { if (Ed.previewMuted) g = 0; if (Ed.gains[i]) Ed.gains[i].gain.value = g; else if (Ed.audios[i]) Ed.audios[i].volume = clamp(g, 0, 1); }
 function seek(t) {
   if (!Ed.a) return;
+  const F = finalLength(), PE = projectEnd();
+  if (t > Ed.D + 1e-6 && PE > F) {   // after the video: black, with whatever sits there, until the last item ends
+    Ed.tailT = Math.min(t, Ed.D + (PE - F)); Ed.tailClock = Ed.playing ? performance.now() : null;
+    video.pause(); Ed.audios.forEach((au) => au.pause());
+    Ed.lastT = Ed.tailT;
+    if (!Ed.playing) drawPlayhead(Ed.tailT);
+    return;
+  }
+  Ed.tailT = null;
   t = clamp(t, 0, Ed.D);
   const si = keptSegs().findIndex((s) => t >= s.a - 0.02 && t < s.b);  // keep output playback position in sync with a manual seek
   if (si >= 0) Ed.playIdx = si;
@@ -340,6 +362,10 @@ async function play() {
   if (!segs.length) return toast("Everything is cut", "Restore a part to play it.", { kind: "error" });
   ensureAudio();
   if (Ed.ctx?.state === "suspended") Ed.ctx.resume();
+  if (Ed.tailT != null) {   // in the black after the video: run its clock; at the very end, start again from the top
+    if (Ed.tailT < Ed.D + projectEnd() - finalLength() - 0.05) { Ed.playing = true; Ed.tailClock = performance.now(); setPlayIcon(); return; }
+    seekOut(0);
+  }
   const t = video.currentTime;
   if (!segs.some((s) => t >= s.a && t < s.b - 0.05)) seek((segs.find((s) => s.a > t) || segs[0]).a);
   Ed.playing = true; setPlayIcon();
@@ -356,8 +382,14 @@ function setPlayIcon() { $("#tp-play-icon").innerHTML = Ed.playing ? '<path d="M
 function frame(gen) {
   if (!Ed.active || gen !== Ed.gen) return;
   try {
-  let t = video.currentTime;
-  if (Ed.playing) {
+  let t = Ed.tailT ?? video.currentTime;
+  if (Ed.playing && Ed.tailT != null) {   // the black after the video: a clock of its own (the video has ended)
+    const now = performance.now(), prate = +$("#tp-rate").value || 1;
+    Ed.tailT += ((now - (Ed.tailClock ?? now)) / 1000) * prate; Ed.tailClock = now;
+    const end = Ed.D + projectEnd() - finalLength();
+    if (Ed.tailT >= end) { if (Ed.loop) { seekOut(0); play(); } else { Ed.tailT = end; pause(); } }
+    t = Ed.tailT ?? video.currentTime;
+  } else if (Ed.playing) {
     const prate = +$("#tp-rate").value || 1;
     if (TR.ending) t = TR.endingTick();              // a transition just finished: the main video is catching up
     else if (TR.active) t = TR.tick(t, prate);      // mid-transition: both videos through the shader
@@ -369,6 +401,10 @@ function frame(gen) {
       if (!cur) {
         const next = segs[(Ed.playIdx ?? -1) + 1];  // the next part in OUTPUT order (not the next by source time)
         if (next) { Ed.playIdx = (Ed.playIdx ?? -1) + 1; seek(next.a); t = next.a; cur = next; }
+        else if (projectEnd() > finalLength()) {   // something sits after the video: carry on into the black
+          video.pause(); Ed.audios.forEach((au) => au.pause());
+          Ed.tailT = Ed.D; Ed.tailClock = performance.now(); t = Ed.D;
+        }
         else if (Ed.loop && segs.length) { Ed.playIdx = 0; seek(segs[0].a); t = segs[0].a; cur = segs[0]; }
         else { pause(); t = Math.min(t, Ed.outT); seek(t); }
       }
@@ -379,6 +415,9 @@ function frame(gen) {
     const arate = (segAt(t)?.speed || 1) * prate;
     Ed.audios.forEach((au) => { if (Math.abs(au.playbackRate - arate) > 0.001) au.playbackRate = arate; });
     if (TR.previewUntil != null && t >= TR.previewUntil) { pause(); t = video.currentTime; }
+
+  }
+  if (Ed.playing) {
     for (const fx of Ed.sfx) {  // sound effects fire when the playhead crosses them
       if (!fx.hidden && Ed.lastT < fx.start && t >= fx.start && t - fx.start < 0.25) {
         const au = (Ed.sfxPlayers[fx.id] = Ed.sfxPlayers[fx.id] || new Audio(`${BASE}asset/${fx.asset}`));
@@ -391,13 +430,13 @@ function frame(gen) {
   Ed.lastT = t;
   Ed.tracks.forEach((tr, i) => {
     const anySolo = Ed.tracks.some((x) => x.solo);
-    const muted = tr.muted || tr.mutes.some(([a, b]) => t >= a && t < b) || (anySolo && !tr.solo);
+    const muted = Ed.tailT != null || tr.muted || tr.mutes.some(([a, b]) => t >= a && t < b) || (anySolo && !tr.solo);
     setGain(i, muted ? 0 : trackVolAt(tr, t));
     const au = Ed.audios[i];
-    if (Ed.playing && au && au.readyState > 1 && Math.abs(au.currentTime - t) > 0.15) au.currentTime = t;
+    if (Ed.playing && Ed.tailT == null && au && au.readyState > 1 && Math.abs(au.currentTime - t) > 0.15) au.currentTime = t;
   });
   if (fitMode()) drawBg();
-  const o = outTime(t), F = finalLength();
+  const o = playOut(t), F = projectEnd();   // the export fades out at the end of the whole edit, black after the video included
   const fi = Ed.exp.fade_in, fo = Ed.exp.fade_out;
   video.style.opacity = fi && o < fi ? Math.max(0.05, o / fi) : fo && o > F - fo ? Math.max(0.05, (F - o) / fo) : 1;
   drawPlayhead(t);
@@ -408,17 +447,21 @@ function frame(gen) {
   }
 }
 function drawPlayhead(t) {
-  $("#tp-time").textContent = fmt(t);
+  const tail = Ed.tailT != null;   // in the black after the video
+  $("#tp-time").textContent = fmt(playOut(t));   // timeline time, like CapCut (not the time inside the recording)
   const ph = $("#tl-playhead");
   if (ph) ph.style.left = playOut(t) * Ed.pps + "px";   // the part that is playing (duplicates share source time)
-  $("#ed-veil").hidden = !!segAt(t) || !Ed.a;
+  $("#ed-veil").hidden = tail || !!segAt(t) || !Ed.a;
+  $("#ed-box").classList.toggle("tail", tail);   // black: the picture and its effect/colour layers are hidden
   const fl = segAt(t)?.flip || "", tf = fl ? `scale(${fl.includes("h") ? -1 : 1}, ${fl.includes("v") ? -1 : 1})` : "";
   if (video.style.transform !== tf) { video.style.transform = tf; const bg = $("#ed-bg"); if (bg) bg.style.transform = tf; }
   renderTextLayer(t); renderOverlayLayer(t);
-  if (!Ed.playing) TR.still(t);
-  AN.update(t);
-  try { FX.update(t); } catch (e) { console.warn("fx draw", e); }   // a GL throw here used to kill the whole loop
-  try { COL.draw(); } catch (e) { console.warn("colour draw", e); }
+  if (!tail) {   // effects, animations and colour all work on the video's picture, which has ended in the black after it
+    if (!Ed.playing) TR.still(t);
+    AN.update(t);
+    try { FX.update(t); } catch (e) { console.warn("fx draw", e); }   // a GL throw here used to kill the whole loop
+    try { COL.draw(); } catch (e) { console.warn("colour draw", e); }
+  }
   if (Ed.playing) { const sc = $("#tl-scroll"), x = playOut(t) * Ed.pps; if (x > sc.scrollLeft + sc.clientWidth - 40 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
 }
 
@@ -440,7 +483,7 @@ function fitVideo() {
     Object.assign(box.style, { width: "", height: "" });
     Object.assign(video.style, { width: Math.floor(vw * s) + "px", height: Math.floor(vh * s) + "px", position: "", left: "", top: "" });
   }
-  drawBg(); applyLook(); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime);
+  drawBg(); applyLook(); renderCrop(); renderTextLayer(nowT()); renderOverlayLayer(nowT());
   updateRatioButton();
 }
 function drawCover(g, src, W, H, filter) {
@@ -558,7 +601,7 @@ $("#ed-crop").addEventListener("mousedown", (e) => {
   e.preventDefault();
   const before = Ed.snapshot(), sx = e.clientX, sy = e.clientY, cx = Ed.exp.crop_x, cy = Ed.exp.crop_y;
   const r = frameRect(), roomX = video.clientWidth - r.w, roomY = video.clientHeight - r.h;
-  const move = (ev) => { if (roomX > 1) Ed.exp.crop_x = clamp(cx + (ev.clientX - sx) / Ed.pz / roomX, 0, 1); if (roomY > 1) Ed.exp.crop_y = clamp(cy + (ev.clientY - sy) / Ed.pz / roomY, 0, 1); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); };
+  const move = (ev) => { if (roomX > 1) Ed.exp.crop_x = clamp(cx + (ev.clientX - sx) / Ed.pz / roomX, 0, 1); if (roomY > 1) Ed.exp.crop_y = clamp(cy + (ev.clientY - sy) / Ed.pz / roomY, 0, 1); renderCrop(); renderTextLayer(nowT()); renderOverlayLayer(nowT()); };
   const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); edit(null, { before }); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 });
@@ -568,7 +611,9 @@ $("#ed-crop").addEventListener("mousedown", (e) => {
 // position via outTime; tOf maps a pixel back to source time via sourceAt (the inverse of outTime). oxOf places a raw
 // output time (used by the ruler). Content is authored in source time; the mapping keeps the layout in play order.
 function sourceAt(ot) {  // inverse of outTime: an output time -> the source time that plays then
-  const segs = keptSegs(); let acc = 0;
+  const segs = keptSegs(), F = segs.reduce((m, s) => m + (s.b - s.a) / s.speed, 0);
+  if (ot > F + 1e-9) return Ed.D + (ot - F);   // after the video: times past the footage (text, images, sounds can sit there)
+  let acc = 0;
   for (const s of segs) { const d = (s.b - s.a) / s.speed; if (ot <= acc + d + 1e-9) return s.a + Math.max(0, ot - acc) * s.speed; acc += d; }
   return segs.length ? segs[segs.length - 1].b : 0;
 }
@@ -584,7 +629,7 @@ const canvasX = (e) => e.clientX - $("#tl-canvas").getBoundingClientRect().left;
 const TL_SNAP_PX = 7;
 function snapCandidates(exclude, withPlayhead) {
   const ex = new Set(exclude), out = [0, Ed.D];
-  if (withPlayhead) out.push(video.currentTime);               // the playhead
+  if (withPlayhead) out.push(nowT());               // the playhead
   (Ed.marks || []).forEach((m) => out.push(m.t));              // markers
   keptSegs().forEach((sg) => { out.push(sg.a); out.push(sg.b); }); // cuts between parts
   const push = (o) => { if (ex.has(o)) return; if (o.start != null) out.push(o.start); if (o.end != null) out.push(o.end); };
@@ -678,7 +723,7 @@ function buildTimeline() {
   const flen = finalLength();                                  // the output (play) length; the timeline is in output time
   Ed.pps = Math.max(1, (cw / Math.max(flen, 0.5)) * Ed.zoom);  // zoom 1 fits the whole output to the viewport width
   Ed.trail = Math.max(10, flen * 0.5);                         // empty room after the end, to scroll and place things near it
-  Ed.span = flen + Ed.trail;                                   // output seconds across the whole canvas
+  Ed.span = Math.max(flen, projectEnd()) + Ed.trail;            // output seconds across the whole canvas (after the video too)
   Ed.W = Math.max(200, Ed.span * Ed.pps);
   const canvas = $("#tl-canvas");
   canvas.style.width = Ed.W + "px";
@@ -694,7 +739,7 @@ function buildTimeline() {
     h("div", { class: "snap-guide", id: "tl-guide", hidden: true }), h("div", { class: "playhead", id: "tl-playhead" }));
   drawRuler();
   alanes.forEach((lane, i) => drawWave($("canvas", lane), Ed.tracks[i]));
-  wireTimeline(); Ed._building = true; renderTL(); Ed._building = false; updateTools(); drawPlayhead(video.currentTime || 0);
+  wireTimeline(); Ed._building = true; renderTL(); Ed._building = false; updateTools(); drawPlayhead(nowT() || 0);
 }
 function drawRuler() {
   const pps = Ed.pps, steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
@@ -735,9 +780,10 @@ function renderTL() {
   }
   const sel = Ed.sel;
   {  // the output got longer (duplicate, a clip pulled back out): keep the zoom, like CapCut, and extend the canvas instead
-    const fl = finalLength(), trail = $("#tl-canvas .tl-trail");
-    if (!Ed._building && fl + 2 > Ed.span) { Ed.span = fl + Math.max(10, fl * 0.5); Ed.W = Math.max(200, Ed.span * Ed.pps); $("#tl-canvas").style.width = Ed.W + "px"; drawRuler(); }
-    if (trail) trail.style.left = fl * Ed.pps + "px";   // the dimmed "past the end" room starts at the real end
+    const fl = projectEnd(), trail = $("#tl-canvas .tl-trail"), endm = $("#tl-canvas .tl-end");
+    if (!Ed._building && fl + 8 > Ed.span) { Ed.span = fl + Math.max(10, fl * 0.5); Ed.W = Math.max(200, Ed.span * Ed.pps); $("#tl-canvas").style.width = Ed.W + "px"; drawRuler(); }
+    if (trail) trail.style.left = fl * Ed.pps + "px";   // the dimmed room past the end starts where the edit really ends
+    if (endm) endm.style.left = fl * Ed.pps + "px";
   }
   const _kept = keptParts(), _src = [..._kept].sort((A, B) => A.idx - B.idx);
   const _reordered = _kept.some((k, s) => k.idx !== _src[s].idx);          // parts play in a different order than the source
@@ -778,9 +824,9 @@ function renderTL() {
   // No clip-wide in/out handles any more: like CapCut, each clip is trimmed by its own edge handles (select it, drag an
   // edge). The timeline runs in play order, so trimmed-away footage simply isn't on it.
   put($("#tl-overlay"));
-  $("#ed-final").textContent = fmt(finalLength());
-  $("#tp-dur").textContent = fmt(Ed.D);
-  applyLook(); renderCrop(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime);
+  $("#ed-final").textContent = fmt(projectEnd());   // includes the black after the video when something sits there
+  $("#tp-dur").textContent = fmt(projectEnd());   // the whole edit's length
+  applyLook(); renderCrop(); renderTextLayer(nowT()); renderOverlayLayer(nowT());
 }
 function updateTools() {
   const s = Ed.sel, p = s?.type === "piece" ? Ed.pieces[s.i] : null;
@@ -792,10 +838,18 @@ function updateTools() {
 }
 function drag(e, onMove, onUp) {
   e.preventDefault();
-  const sx = e.clientX, sy = e.clientY;
-  let moved = false;
-  const move = (ev) => { if (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3) moved = true; if (moved) onMove(ev, ev.clientX - sx); };
-  const up = (ev) => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); onUp(ev, moved); };
+  const sx = e.clientX, sy = e.clientY, sc = $("#tl-scroll"), s0 = sc ? sc.scrollLeft : 0;
+  let moved = false, last = null;
+  const dxOf = (ev) => ev.clientX - sx + ((sc ? sc.scrollLeft : 0) - s0);   // in timeline pixels, so scrolling doesn't leave the item behind
+  const move = (ev) => { last = ev; if (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3) moved = true; if (moved) onMove(ev, dxOf(ev)); };
+  const edge = setInterval(() => {   // hold near either edge of the timeline and it keeps scrolling, so there's no end to drag to
+    if (!moved || !last || !sc) return;
+    const r = sc.getBoundingClientRect(), v = last.clientX > r.right - 40 ? 1 : last.clientX < r.left + 30 ? -1 : 0;
+    if (!v) return;
+    const before = sc.scrollLeft; sc.scrollLeft += v * 22;
+    if (sc.scrollLeft !== before) onMove(last, dxOf(last));
+  }, 30);
+  const up = (ev) => { clearInterval(edge); removeEventListener("mousemove", move); removeEventListener("mouseup", up); onUp(ev, moved); };
   addEventListener("mousemove", move); addEventListener("mouseup", up);
 }
 function findItem(type, id) { return ({ text: Ed.texts, img: Ed.overlays, sfx: Ed.sfx, fx: Ed.effects }[type] || []).find((x) => x.id === id); }
@@ -844,10 +898,10 @@ function wireTimeline() {
       const outLo = Math.min(...outStarts), outHi = Math.max(...items.map((o) => outTime(o.end ?? o.start + (o.dur || 1))));
       return drag(e, (ev, dx) => {
         const flen = finalLength();
-        let dt = clamp(dtOf(dx), -outLo, flen - outHi), guideX = null;   // dt is an OUTPUT-time delta for the whole group
+        let dt = Math.max(dtOf(dx), -outLo), guideX = null;   // OUTPUT-time delta for the whole group; no limit on the right
         if (!ev.altKey) {  // snap the group's leading source edge to the nearest landmark
           const sn = snapTime(sourceAt(outLo + dt), items);
-          if (sn.x != null) { dt = clamp(outTime(sn.t) - outLo, -outLo, flen - outHi); guideX = oxOf(outLo + dt); }
+          if (sn.x != null) { dt = Math.max(outTime(sn.t) - outLo, -outLo); guideX = oxOf(outLo + dt); }
         }
         items.forEach((o, k) => { const len = (o.end ?? o.start) - o.start; const ns = sourceAt(outStarts[k] + dt), sd = ns - starts[k]; o.start = ns; if (o.end != null) o.end = o.start + len; if (keys0[k]) o.keys = keys0[k].map((kf) => ({ ...kf, t: +(kf.t + sd).toFixed(3) })); });
         renderTL();
@@ -872,15 +926,15 @@ function wireTimeline() {
         const dt = dtOf(dx), len = range[1] - range[0];   // dt is an OUTPUT-time delta; map each edge back to source time
         let [a, b] = range, guideX = null;
         if (grip === "l" && type !== "sfx") a = clamp(sourceAt(outTime(range[0]) + dt), 0, range[1] - 0.2);
-        else if (grip === "r") b = clamp(sourceAt(outTime(range[1]) + dt), range[0] + 0.2, Ed.D);
-        else { a = clamp(sourceAt(outTime(range[0]) + dt), 0, Ed.D - (type === "sfx" ? 0.05 : len)); b = a + len; }
+        else if (grip === "r") b = Math.max(sourceAt(outTime(range[1]) + dt), range[0] + 0.2);   // no limit on the right: past the video is black
+        else { a = Math.max(0, sourceAt(outTime(range[0]) + dt)); b = a + len; }
         if (!ev.altKey) {
           if (grip === "l") { const sn = snapTime(a, [dragItem]); if (sn.x != null) { a = clamp(sn.t, 0, b - 0.2); guideX = xOf(a); } }
-          else if (grip === "r") { const sn = snapTime(b, [dragItem]); if (sn.x != null) { b = clamp(sn.t, a + 0.2, Ed.D); guideX = xOf(b); } }
+          else if (grip === "r") { const sn = snapTime(b, [dragItem]); if (sn.x != null) { b = Math.max(sn.t, a + 0.2); guideX = xOf(b); } }
           else {  // move the whole block: snap whichever edge lands closest, keep the length
             const sa = snapTime(a, [dragItem]), sb = snapTime(b, [dragItem]);
-            if (sa.x != null && (sb.x == null || Math.abs(sa.x - xOf(a)) <= Math.abs(sb.x - xOf(b)))) { a = clamp(sa.t, 0, Ed.D - len); b = a + len; guideX = xOf(a); }
-            else if (sb.x != null) { b = clamp(sb.t, len, Ed.D); a = b - len; guideX = xOf(b); }
+            if (sa.x != null && (sb.x == null || Math.abs(sa.x - xOf(a)) <= Math.abs(sb.x - xOf(b)))) { a = Math.max(0, sa.t); b = a + len; guideX = xOf(a); }
+            else if (sb.x != null) { b = Math.max(len, sb.t); a = b - len; guideX = xOf(b); }
           }
         }
         if (blk) { obj.start = a; if (type !== "sfx") obj.end = b; if (keys0 && grip === "move") obj.keys = keys0.map((k) => ({ ...k, t: +(k.t + a - range[0]).toFixed(3) })); } else Ed.tracks[ti].mutes[mi] = [a, b];
@@ -950,7 +1004,7 @@ function splitAt(t) {
 }
 /* Delete everything in the part under the playhead before it (left) or after it (right); the rest closes up. */
 function deleteSide(side) {
-  const t = video.currentTime, i = Ed.pieces.findIndex((p) => !p.off && t > p.a + 0.04 && t < p.b - 0.04);
+  const t = nowT(), i = Ed.pieces.findIndex((p) => !p.off && t > p.a + 0.04 && t < p.b - 0.04);
   if (i < 0) return toast(`Can't delete ${side} here`, "Move the playhead inside a part that isn't cut.", { kind: "error", ms: 3000 });
   edit(() => {
     const p = Ed.pieces[i];
@@ -963,23 +1017,23 @@ function deleteSide(side) {
 /* Your own markers on the ruler (game bookmarks are separate). */
 const MARK_COLORS = ["#38bdf8", "#f472b6", "#facc15", "#4ade80", "#a78bfa"];
 function addMarker() {
-  const t = +video.currentTime.toFixed(3);
+  const t = +nowT().toFixed(3);
   if ((Ed.marks || []).some((m) => Math.abs(m.t - t) < 0.05)) return toast("There's already a marker here", null, { kind: "info", ms: 1500 });
   edit(() => { Ed.marks = [...(Ed.marks || []), { id: "m" + Date.now().toString(36), t, label: `Marker ${(Ed.marks || []).length + 1}`, color: MARK_COLORS[(Ed.marks || []).length % MARK_COLORS.length] }].sort((a, b) => a.t - b.t); });
   drawRuler();
 }
 function jumpMarker(dir) {
-  const t = video.currentTime, list = [...(Ed.marks || []).map((m) => m.t), ...(Ed.a.markers || []).map((m) => m.t)].sort((a, b) => a - b);
+  const t = nowT(), list = [...(Ed.marks || []).map((m) => m.t), ...(Ed.a.markers || []).map((m) => m.t)].sort((a, b) => a - b);
   const next = dir > 0 ? list.find((x) => x > t + 0.02) : [...list].reverse().find((x) => x < t - 0.02);
   if (next != null) seek(next);
 }
 /* Mirror ('h') or turn upside down ('v') the selected parts. */
 function toggleFlip(axis) {
   const parts = selection().filter((x) => x.type === "piece");
-  if (!parts.length) { const i = Ed.pieces.findIndex((p) => video.currentTime >= p.a && video.currentTime < p.b); if (i >= 0) parts.push({ type: "piece", i }); }
+  if (!parts.length) { const i = Ed.pieces.findIndex((p) => nowT() >= p.a && nowT() < p.b); if (i >= 0) parts.push({ type: "piece", i }); }
   if (!parts.length) return;
   edit(() => parts.forEach(({ i }) => { const p = Ed.pieces[i], f = p.flip || ""; p.flip = (f.includes(axis) ? f.replace(axis, "") : f + axis).split("").sort().join(""); if (!p.flip) delete p.flip; }));
-  drawPlayhead(video.currentTime);
+  drawPlayhead(nowT());
   if (Ed.tab === "part") renderInspector();
 }
 /* Selection: Ed.sel is the item the inspector shows; Shift/Ctrl-click adds more to Ed.multi. */
@@ -1021,7 +1075,7 @@ function deleteSel() {
   if (s.type === "piece") {
     const p = Ed.pieces[s.i];
     if (!p.off && Ed.pieces.filter((x) => !x.off).length === 1) return toast("Keep at least one part", "Split the clip first (S), then cut the part you don't want.", { kind: "error" });
-    const sp = pieceSpans().get(s.i), t0 = video.currentTime, inside = !p.off && t0 >= p.a - 0.02 && t0 <= p.b + 0.02;
+    const sp = pieceSpans().get(s.i), t0 = nowT(), inside = !p.off && t0 >= p.a - 0.02 && t0 <= p.b + 0.02;
     edit(() => { p.off = !p.off; if (p.off) Ed.sel = null; });   // like CapCut: a deleted clip is gone, nothing left selected
     if (inside && sp) seekOut(sp.o0);                            // the playhead stays where the gap closed
   } else if (s.type === "mute") { edit(() => { Ed.tracks[s.t].mutes.splice(s.i, 1); Ed.sel = null; }); buildHeads(); }
@@ -1037,23 +1091,23 @@ function duplicateSel() {
   const item = key && Ed[key].find((x) => x.id === s.id);
   if (!item) return toast("Select a text, image, effect or sound to duplicate", "", { kind: "info", ms: 2500 });
   const len = (item.end ?? item.start + (item.dur || 1)) - item.start;
-  const start = Math.min(item.start + len, Math.max(0, Ed.D - Math.min(len, 0.2)));
+  const start = item.start + len;   // straight after it, even past the end of the video (the edit runs on in black)
   const copy = JSON.parse(JSON.stringify(item));
   copy.id = uid(); copy.start = +start.toFixed(3);
-  if (item.end != null) copy.end = +Math.min(Ed.D, start + len).toFixed(3);
+  if (item.end != null) copy.end = +(start + len).toFixed(3);
   if (copy.keys) copy.keys = copy.keys.map((k) => ({ ...k, t: +(k.t + start - item.start).toFixed(3) }));
   edit(() => { Ed[key].push(copy); Ed.sel = { type: s.type, id: copy.id }; });
-  renderTL(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); renderInspector();
+  renderTL(); renderTextLayer(nowT()); renderOverlayLayer(nowT()); renderInspector();
 }
 function addText() {
-  const t = video.currentTime, id = uid();
-  edit(() => { Ed.texts.push({ id, track: trackAbove(t, t + 3), text: "Nice shot", start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: TEXT_SLOTS.bottom, scale: 1, rot: 0, size: 8, font: "impact", color: "#ffffff", background: false }); Ed.sel = { type: "text", id }; });
+  const t = nowT(), id = uid();
+  edit(() => { Ed.texts.push({ id, track: trackAbove(t, t + 3), text: "Nice shot", start: t, end: t < Ed.D - 0.5 ? Math.min(Ed.D, t + 3) : t + 3, x: 0.5, y: TEXT_SLOTS.bottom, scale: 1, rot: 0, size: 8, font: "impact", color: "#ffffff", background: false }); Ed.sel = { type: "text", id }; });
   renderInspector("text");
   setTimeout(() => $("#insp textarea")?.select(), 0);
 }
 function addAsset(a) {
-  const t = video.currentTime, id = uid();
-  if (a.kind === "image") edit(() => { Ed.overlays.push({ id, track: trackAbove(t, t + 3), asset: a.id, start: t, end: Math.min(Ed.D, t + 3), x: 0.5, y: 0.5, w: 0.3 }); Ed.sel = { type: "img", id }; });
+  const t = nowT(), id = uid();
+  if (a.kind === "image") edit(() => { Ed.overlays.push({ id, track: trackAbove(t, t + 3), asset: a.id, start: t, end: t < Ed.D - 0.5 ? Math.min(Ed.D, t + 3) : t + 3, x: 0.5, y: 0.5, w: 0.3 }); Ed.sel = { type: "img", id }; });
   else {
     const probe = new Audio(`${BASE}asset/${a.id}`);
     probe.onloadedmetadata = () => { const f = Ed.sfx.find((x) => x.id === id); if (f) { f.dur = probe.duration || 1; renderTL(); } };
@@ -1065,22 +1119,22 @@ function addAsset(a) {
 /* Captions (subtitles): shown at the bottom of the preview, burned into the export, and saved as .srt/.vtt. They share
    one style (Ed.capStyle) and each has a start, end and text. */
 function addCaption() {
-  const t = +video.currentTime.toFixed(3), id = uid();
+  const t = +nowT().toFixed(3), id = uid();
   const prev = [...Ed.captions].sort((a, b) => a.start - b.start).filter((c) => c.start <= t).pop();
   const start = prev && prev.end > t ? +prev.end.toFixed(3) : t;  // don't overlap the previous one
   edit(() => { Ed.captions.push({ id, start, end: Math.min(Ed.D, start + 2), text: "Caption" }); });
-  renderTextLayer(video.currentTime); renderInspector("captions");
+  renderTextLayer(nowT()); renderInspector("captions");
   setTimeout(() => { const el = $(`#insp .cap-row[data-cap="${id}"] input[type=text]`); el?.focus(); el?.select(); }, 0);
 }
 function renderCaptionsPanel(field, slider, seg) {
   const cs = Ed.capStyle;
-  const setStyle = (fn) => { edit(() => { Ed.capStyle = { ...Ed.capStyle }; fn(Ed.capStyle); }); renderTextLayer(video.currentTime); renderInspector(); };
+  const setStyle = (fn) => { edit(() => { Ed.capStyle = { ...Ed.capStyle }; fn(Ed.capStyle); }); renderTextLayer(nowT()); renderInspector(); };
   const list = [...Ed.captions].sort((a, b) => a.start - b.start);
   const parts = [h("button", { class: "btn", onclick: addCaption }, ic("plus"), "Add caption at playhead"),
     h("div", { class: "hint" }, "Captions show along the bottom. On export they're burned into the video, and you can also save a .srt or .vtt file in the export settings."),
     field("Size", slider(cs, "size", 3, 14, 0.5, "Caption size", (v) => `${v}`)),
-    field("Place", seg(cs, "pos", [["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]], () => renderTextLayer(video.currentTime))),
-    field("Font", seg(cs, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]], () => renderTextLayer(video.currentTime))),
+    field("Place", seg(cs, "pos", [["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]], () => renderTextLayer(nowT()))),
+    field("Font", seg(cs, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]], () => renderTextLayer(nowT()))),
     field("Colour", h("div", { class: "swatches" }, ["#ffffff", "#fbbf24", "#ff5a6e", "#67e8f9", "#34d399"].map((c) => h("button", { class: cs.color === c ? "on" : "", style: { "--c": c }, "aria-label": c, onclick: () => setStyle((s) => (s.color = c)) })))),
     field("Background", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: cs.background, onchange: (ev) => setStyle((s) => (s.background = ev.target.checked)) }), h("span")))];
   if (!list.length) parts.push(h("div", { class: "hint" }, "No captions yet."));
@@ -1092,11 +1146,11 @@ function renderCaptionsPanel(field, slider, seg) {
         h("span", {}, "–"),
         h("button", { class: "btn small ghost", "data-tip": "Go to the end", onclick: () => seek(c.end) }, fmt(c.end))),
       h("input", { type: "text", value: c.text, "aria-label": "Caption text",
-        onfocus: () => (before = Ed.snapshot()), oninput: (ev) => { c.text = ev.target.value; renderTextLayer(video.currentTime); }, onchange: () => edit(null, { before }) }),
+        onfocus: () => (before = Ed.snapshot()), oninput: (ev) => { c.text = ev.target.value; renderTextLayer(nowT()); }, onchange: () => edit(null, { before }) }),
       h("div", { class: "split-2" },
-        h("button", { class: "btn small", onclick: () => { edit(() => { c.start = Math.min(video.currentTime, c.end - 0.2); }); renderInspector(); } }, "Start here"),
-        h("button", { class: "btn small", onclick: () => { edit(() => { c.end = Math.max(video.currentTime, c.start + 0.2); }); renderInspector(); } }, "End here")),
-      h("button", { class: "icon-btn", "aria-label": "Delete caption", html: icon("trash"), onclick: () => { edit(() => { Ed.captions = Ed.captions.filter((x) => x.id !== c.id); }); renderTextLayer(video.currentTime); renderInspector(); } }));
+        h("button", { class: "btn small", onclick: () => { edit(() => { c.start = Math.min(nowT(), c.end - 0.2); }); renderInspector(); } }, "Start here"),
+        h("button", { class: "btn small", onclick: () => { edit(() => { c.end = Math.max(nowT(), c.start + 0.2); }); renderInspector(); } }, "End here")),
+      h("button", { class: "icon-btn", "aria-label": "Delete caption", html: icon("trash"), onclick: () => { edit(() => { Ed.captions = Ed.captions.filter((x) => x.id !== c.id); }); renderTextLayer(nowT()); renderInspector(); } }));
   })));
   return parts;
 }
@@ -1108,7 +1162,7 @@ function trkEnsureKf(tr, t) {
   return k;
 }
 function renderTrackPanel(field, slider, tr) {
-  const keyed = !!(tr.vk && tr.vk.length), now = video.currentTime;
+  const keyed = !!(tr.vk && tr.vk.length), now = nowT();
   const parts = [h("b", {}, tr.name + " audio"),
     h("div", { class: "hint" }, "Set the volume, or keyframe it to duck this track under the action (quieter) and bring it back up.")];
   if (!keyed) parts.push(slider(tr, "volume", 0, 2, 0.05, "Volume", (v) => `${Math.round(v * 100)}%`));
@@ -1120,7 +1174,7 @@ function renderTrackPanel(field, slider, tr) {
     const vhere = trackVolAt(tr, now);
     parts.push(field(h("span", {}, "Volume here ", h("span", {}, `${Math.round(vhere * 100)}%`)),
       h("input", { type: "range", min: 0, max: 2, step: 0.05, value: vhere, "aria-label": "Volume at the playhead",
-        onpointerdown: () => (before = Ed.snapshot()), oninput: (ev) => { trkEnsureKf(tr, video.currentTime).v = +ev.target.value; renderTL(); }, onchange: () => { edit(null, { before }); renderInspector(); } })));
+        onpointerdown: () => (before = Ed.snapshot()), oninput: (ev) => { trkEnsureKf(tr, nowT()).v = +ev.target.value; renderTL(); }, onchange: () => { edit(null, { before }); renderInspector(); } })));
     parts.push(h("div", { class: "rows" }, [...tr.vk].sort((a, b) => a.t - b.t).map((k) => h("div", { class: "cap-row", style: { gridTemplateColumns: "auto 1fr auto" } },
       h("button", { class: "btn small ghost", onclick: () => seek(k.t) }, fmt(k.t)),
       h("span", { class: "hint num", style: { textAlign: "right" } }, `${Math.round(k.v * 100)}%`),
@@ -1132,15 +1186,15 @@ function muteRangeAtPlayhead() {
   let ti = Ed.sel?.type === "track" || Ed.sel?.type === "mute" ? Ed.sel.t : Ed.tracks.findIndex((t) => t.name === "Mic");
   if (ti < 0) ti = 0;
   if (!Ed.tracks[ti]) return;
-  const t = video.currentTime;
+  const t = nowT();
   edit(() => { const m = Ed.tracks[ti].mutes; m.push([t, Math.min(Ed.D, t + 2)]); m.sort((p, q) => p[0] - q[0]); Ed.sel = { type: "mute", t: ti, i: m.findIndex((r) => r[0] === t) }; });
   buildHeads();
   toast(`Muted 2s of ${Ed.tracks[ti].name}`, "Drag its edges on the timeline to change how long.", { kind: "info", ms: 3000 });
 }
-$("#t-split").onclick = () => splitAt(video.currentTime);
+$("#t-split").onclick = () => splitAt(nowT());
 $("#t-delete").onclick = deleteSel;
-$("#t-in").onclick = () => edit(() => { Ed.inT = clamp(video.currentTime, 0, Ed.outT - 0.2); });
-$("#t-out").onclick = () => edit(() => { Ed.outT = clamp(video.currentTime, Ed.inT + 0.2, Ed.D); });
+$("#t-in").onclick = () => edit(() => { Ed.inT = clamp(nowT(), 0, Ed.outT - 0.2); });
+$("#t-out").onclick = () => edit(() => { Ed.outT = clamp(nowT(), Ed.inT + 0.2, Ed.D); });
 $("#t-text").onclick = addText;
 $("#t-dl").onclick = () => deleteSide("left");
 $("#t-dup").onclick = duplicateSel;
@@ -1153,13 +1207,13 @@ $("#t-mute").onclick = muteRangeAtPlayhead;
 $("#t-snap").onclick = () => { Ed.snap = !Ed.snap; updateSnapBtn(); saveSettings({ ui: { timeline_snap: Ed.snap } }, true); toast(Ed.snap ? "Snapping on" : "Snapping off", "Hold Alt while dragging to bypass", { kind: "info", ms: 1500 }); };
 $("#t-undo").onclick = undo;
 $("#t-redo").onclick = redo;
-$("#t-zoom").oninput = (e) => { const sc = $("#tl-scroll"), t = video.currentTime; Ed.zoom = +e.target.value; buildTimeline(); sc.scrollLeft = xOf(t) - sc.clientWidth / 2; };
+$("#t-zoom").oninput = (e) => { const sc = $("#tl-scroll"), t = nowT(); Ed.zoom = +e.target.value; buildTimeline(); sc.scrollLeft = xOf(t) - sc.clientWidth / 2; };
 $("#tp-play").onclick = () => (Ed.playing ? pause() : play());
 $("#tp-start").onclick = () => seekOut(0);
 $("#tp-end").onclick = () => seekOut(finalLength() - 0.04);
 const frameStep = () => 1 / (Ed.a?.fps || 60);
-$("#tp-back").onclick = () => { pause(); seekOut(playOut(video.currentTime) - frameStep()); };
-$("#tp-fwd").onclick = () => { pause(); seekOut(playOut(video.currentTime) + frameStep()); };
+$("#tp-back").onclick = () => { pause(); seekOut(playOut(nowT()) - frameStep()); };
+$("#tp-fwd").onclick = () => { pause(); seekOut(playOut(nowT()) + frameStep()); };
 $("#tp-loop").onclick = (e) => { Ed.loop = !Ed.loop; e.currentTarget.classList.toggle("on", Ed.loop); };
 /* Sound: the player bar's Sound button opens one panel with everything about what you hear - the preview on/off, and each
    recorded source's volume, mute and solo (these used to be squeezed into the timeline's track headers). */
@@ -1219,8 +1273,8 @@ $("#tp-full").onclick = () => (document.fullscreenElement ? document.exitFullscr
     if (!document.fullscreenElement || !Ed.a) return;
     $("#fs-play").innerHTML = icon(Ed.playing ? "pause" : "play");
     $("#fs-play").setAttribute("aria-label", Ed.playing ? "Pause" : "Play");
-    $("#fs-time").textContent = `${fmt(video.currentTime)} / ${fmt(Ed.D)}`;
-    if (!dragging) scrub.value = Ed.D ? (video.currentTime / Ed.D) * 1000 : 0;
+    $("#fs-time").textContent = `${fmt(nowT())} / ${fmt(Ed.D)}`;
+    if (!dragging) scrub.value = Ed.D ? (nowT() / Ed.D) * 1000 : 0;
     scrub.style.setProperty("--p", `${scrub.value / 10}%`);
   };
   document.addEventListener("fullscreenchange", () => {
@@ -1239,11 +1293,11 @@ $("#tp-full").onclick = () => (document.fullscreenElement ? document.exitFullscr
   video.addEventListener("play", () => { sync(); show(); });
   video.addEventListener("pause", () => { sync(); show(); });
   $("#fs-play").onclick = () => { Ed.playing ? pause() : play(); setTimeout(sync, 50); };
-  $("#fs-back").onclick = () => { seek(video.currentTime - 5); sync(); };
-  $("#fs-fwd").onclick = () => { seek(video.currentTime + 5); sync(); };
+  $("#fs-back").onclick = () => { seek(nowT() - 5); sync(); };
+  $("#fs-fwd").onclick = () => { seek(nowT() + 5); sync(); };
   $("#fs-exit").onclick = () => document.exitFullscreen();
   $("#fs-mute").onclick = () => setPreviewMuted(!Ed.previewMuted);
-  scrub.addEventListener("input", () => { dragging = true; seek((scrub.value / 1000) * Ed.D); scrub.style.setProperty("--p", `${scrub.value / 10}%`); $("#fs-time").textContent = `${fmt(video.currentTime)} / ${fmt(Ed.D)}`; });
+  scrub.addEventListener("input", () => { dragging = true; seek((scrub.value / 1000) * Ed.D); scrub.style.setProperty("--p", `${scrub.value / 10}%`); $("#fs-time").textContent = `${fmt(nowT())} / ${fmt(Ed.D)}`; });
   scrub.addEventListener("change", () => { dragging = false; show(); });
   $("#ed-screen").addEventListener("click", (e) => {
     if (!document.fullscreenElement || e.target.closest("#ed-fs, #ed-pz, img, .text-item, #ed-crop")) return;
@@ -1276,7 +1330,7 @@ function renderInspector(tab) {
   const seg = (obj, key, options, after) => h("div", { class: "seg" }, options.map(([v, l]) => h("button", { class: String(obj[key]) === String(v) ? "on" : "",
     onclick: () => { edit(() => { obj[key] = v; }); after?.(); renderInspector(); } }, l)));
   const slider = (obj, key, min, max, step, label, fmtv) => { let before; const v = h("span", {}, fmtv(obj[key])); return field(h("span", {}, label, " ", v),
-    h("input", { type: "range", min, max, step, value: obj[key], "aria-label": label, onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { obj[key] = +e.target.value; v.textContent = fmtv(obj[key]); applyLook(); renderTextLayer(video.currentTime); renderOverlayLayer(video.currentTime); }, onchange: () => edit(null, { before }) })); };
+    h("input", { type: "range", min, max, step, value: obj[key], "aria-label": label, onpointerdown: () => (before = Ed.snapshot()), oninput: (e) => { obj[key] = +e.target.value; v.textContent = fmtv(obj[key]); applyLook(); renderTextLayer(nowT()); renderOverlayLayer(nowT()); }, onchange: () => edit(null, { before }) })); };
   const e = Ed.exp, f = S.state.ffmpeg.formats || {};
   let parts = [];
   if (Ed.tab === "export") {
@@ -1306,7 +1360,7 @@ function renderInspector(tab) {
       const o = Ed.overlays.find((x) => x.id === s.id);
       parts = o ? [h("b", {}, assetName(o.asset)), ...transformFields("img", o, field), ...renderTextAnimPanel(field, o, true),
         h("div", { class: "hint" }, "On the video: drag to move, drag a corner to resize, drag the round handle to rotate. Drag its block on the timeline to change when it shows."),
-        h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => edit(() => { o.start = video.currentTime; o.end = Math.max(o.end, o.start + 0.2); }) }, "Start at playhead"), h("button", { class: "btn small", onclick: () => edit(() => { o.end = Math.max(video.currentTime, o.start + 0.2); }) }, "End at playhead")),
+        h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => edit(() => { o.start = nowT(); o.end = Math.max(o.end, o.start + 0.2); }) }, "Start at playhead"), h("button", { class: "btn small", onclick: () => edit(() => { o.end = Math.max(nowT(), o.start + 0.2); }) }, "End at playhead")),
         h("button", { class: "btn danger", onclick: deleteSel }, "Remove")] : [];
     } else if (s?.type === "sfx") {
       const fx = Ed.sfx.find((x) => x.id === s.id);
@@ -1314,7 +1368,7 @@ function renderInspector(tab) {
         slider(fx, "fade_in", 0, Math.min(3, fx.dur || 3), 0.05, "Fade in", (v) => (v ? `${v.toFixed(2)}s` : "Off")),
         slider(fx, "fade_out", 0, Math.min(3, fx.dur || 3), 0.05, "Fade out", (v) => (v ? `${v.toFixed(2)}s` : "Off")),
         h("button", { class: "btn small", onclick: () => { const a = new Audio(`${BASE}asset/${fx.asset}`); a.volume = clamp(fx.volume, 0, 1); a.play(); } }, ic("play"), "Preview"),
-        h("button", { class: "btn small", onclick: () => edit(() => { fx.start = video.currentTime; }) }, "Move to playhead"), h("button", { class: "btn danger", onclick: deleteSel }, "Remove")] : [];
+        h("button", { class: "btn small", onclick: () => edit(() => { fx.start = nowT(); }) }, "Move to playhead"), h("button", { class: "btn danger", onclick: deleteSel }, "Remove")] : [];
     } else if (s?.type === "track") {
       parts = renderTrackPanel(field, slider, Ed.tracks[s.t]);
     } else parts = [h("div", { class: "hint" }, "Select a part of the video to change its speed, or an image or sound effect to adjust it. Click an audio track to automate its volume.")];
@@ -1339,20 +1393,20 @@ function renderInspector(tab) {
         h("div", {}, h("b", {}, x.text || "Text"), h("span", {}, `${fmt(x.start)} to ${fmt(x.end)}`))))) : h("div", { class: "hint" }, "No text yet. It shows on top of the video in the export.")];
     if (sel) {
       let before = null;
-      parts.push(field("Text", h("textarea", { value: sel.text, "aria-label": "Text", onfocus: () => (before = Ed.snapshot()), oninput: (ev) => { sel.text = ev.target.value; renderTL(); renderTextLayer(video.currentTime); const b = $(`[data-text="${sel.id}"] b`); if (b) b.textContent = sel.text || "Text"; }, onchange: () => edit(null, { before }) })),
+      parts.push(field("Text", h("textarea", { value: sel.text, "aria-label": "Text", onfocus: () => (before = Ed.snapshot()), oninput: (ev) => { sel.text = ev.target.value; renderTL(); renderTextLayer(nowT()); const b = $(`[data-text="${sel.id}"] b`); if (b) b.textContent = sel.text || "Text"; }, onchange: () => edit(null, { before }) })),
         slider(sel, "size", 3, 20, 0.5, "Size", (v) => `${v}`),
         field("Place", h("div", { class: "seg" }, [["top", "Top"], ["center", "Middle"], ["bottom", "Bottom"]].map(([k, l]) => h("button", {
           class: sel.x != null ? (Math.abs(sel.x - 0.5) < 0.001 && Math.abs(sel.y - TEXT_SLOTS[k]) < 0.001 ? "on" : "") : (sel.pos || "bottom") === k ? "on" : "",
-          onclick: () => { edit(() => { makeFree(sel); sel.x = 0.5; sel.y = TEXT_SLOTS[k]; sel.pos = k; }); renderTextLayer(video.currentTime); renderInspector(); } }, l)))),
+          onclick: () => { edit(() => { makeFree(sel); sel.x = 0.5; sel.y = TEXT_SLOTS[k]; sel.pos = k; }); renderTextLayer(nowT()); renderInspector(); } }, l)))),
         transformFields("text", sel, field),
         ...renderTextAnimPanel(field, sel),
         field("Font", seg(sel, "font", [["impact", "Impact"], ["bold", "Bold"], ["clean", "Clean"], ["serif", "Serif"]])),
-        field("Case", seg(sel, "case", [["none", "Aa"], ["upper", "AA"], ["lower", "aa"], ["title", "Aa Bb"]], () => renderTextLayer(video.currentTime))),
+        field("Case", seg(sel, "case", [["none", "Aa"], ["upper", "AA"], ["lower", "aa"], ["title", "Aa Bb"]], () => renderTextLayer(nowT()))),
         field("Colour", h("div", { class: "swatches" }, ["#ffffff", "#fbbf24", "#ff5a6e", "#67e8f9", "#34d399", "#c084fc"].map((c) => h("button", { class: sel.color === c ? "on" : "", style: { "--c": c }, "aria-label": c, onclick: () => { edit(() => (sel.color = c)); renderInspector(); } })))),
         field("Background box", h("label", { class: "switch" }, h("input", { type: "checkbox", checked: sel.background, onchange: (ev) => edit(() => (sel.background = ev.target.checked)) }), h("span"))),
         ...renderTextStylePanel(field, sel),
-        h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(video.currentTime, sel.end - 0.2); }); renderInspector(); } }, `Start ${fmt(sel.start)}`),
-          h("button", { class: "btn small", onclick: () => { edit(() => { sel.end = Math.max(video.currentTime, sel.start + 0.2); }); renderInspector(); } }, `End ${fmt(sel.end)}`)),
+        h("div", { class: "split-2" }, h("button", { class: "btn small", onclick: () => { edit(() => { sel.start = Math.min(nowT(), sel.end - 0.2); }); renderInspector(); } }, `Start ${fmt(sel.start)}`),
+          h("button", { class: "btn small", onclick: () => { edit(() => { sel.end = Math.max(nowT(), sel.start + 0.2); }); renderInspector(); } }, `End ${fmt(sel.end)}`)),
         h("div", { class: "hint" }, "On the video: drag to move, drag a corner to resize, drag the round handle to rotate, double-click to type. Click Start or End to set it to the playhead."),
         h("button", { class: "btn danger", onclick: () => { Ed.sel = { type: "text", id: sel.id }; deleteSel(); renderInspector(); } }, "Delete text"));
     }
@@ -1464,7 +1518,7 @@ addEventListener("keydown", (e) => {
     zoomPreviewAt(Ed.pz * (k === "-" ? 1 / 1.25 : 1.25), r.left + r.width / 2, r.top + r.height / 2);
   }
   else if (ctrl && k === "a") { e.preventDefault(); selectAll(); }
-  else if (ctrl && k === "b") { e.preventDefault(); splitAt(video.currentTime); }        // CapCut split
+  else if (ctrl && k === "b") { e.preventDefault(); splitAt(nowT()); }        // CapCut split
   else if (ctrl && e.shiftKey && k === "d") { e.preventDefault(); deleteSel(); }          // CapCut delete & close gap
   else if (ctrl && k === "d") { e.preventDefault(); duplicateSel(); }
   else if (ctrl && (k === "arrowup" || k === "arrowdown")) {  // move the selected overlay up/down a track, like CapCut
@@ -1476,7 +1530,7 @@ addEventListener("keydown", (e) => {
     if (Ed.sel?.type === "piece") { e.preventDefault(); movePart(Ed.sel.i, k === "[" ? -1 : 1); }
   }
   else if (ctrl) return;
-  else if (k === "s" || (k === "b" && !e.shiftKey)) splitAt(video.currentTime);
+  else if (k === "s" || (k === "b" && !e.shiftKey)) splitAt(nowT());
   else if (k === "q") deleteSide("left");
   else if (k === "w") deleteSide("right");
   else if (k === "n") addMarker();
@@ -1489,14 +1543,14 @@ addEventListener("keydown", (e) => {
   else if (k === "m") muteRangeAtPlayhead();
   else if (k === "f") $("#tp-full").click();
   else if (k === "l") $("#tp-loop").click();
-  else if (k === "j") seekOut(playOut(video.currentTime) - 5);
+  else if (k === "j") seekOut(playOut(nowT()) - 5);
   else if (k === "k") Ed.playing ? pause() : play();
   else if (k === "arrowleft" || k === "arrowright") {
     e.preventDefault();
     const dir = k === "arrowleft" ? -1 : 1;
     const obj = Ed.sel ? findItem(Ed.sel.type, Ed.sel.id) : null;  // undefined for piece/mute/cut selections
     if (e.altKey && obj) moveItemTo(obj, obj.start + dir * frameStep() * (e.shiftKey ? 10 : 1));  // nudge the selected item
-    else { pause(); seekOut(playOut(video.currentTime) + dir * (e.shiftKey ? 1 : frameStep())); }   // step along the timeline, across cuts
+    else { pause(); seekOut(playOut(nowT()) + dir * (e.shiftKey ? 1 : frameStep())); }   // step along the timeline, across cuts
   }
   else if (k === "home") seekOut(0);
   else if (k === "end") seekOut(finalLength() - 0.04);
