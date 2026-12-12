@@ -675,7 +675,7 @@ body.frameless.maxed .resize-edges { display: none; }
 .lane.muted .wave { opacity: .22; }
 .blk { position: absolute; top: 4px; bottom: 4px; border-radius: 5px; font-size: 11px; font-weight: 700; padding: 3px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: grab; z-index: 1; border: 1.5px solid; }
 .blk.text { background: color-mix(in srgb, var(--t-text) 18%, transparent); border-color: color-mix(in srgb, var(--t-text) 60%, transparent); color: var(--t-text); }
-.blk.img { background: color-mix(in srgb, var(--t-img) 18%, transparent); border-color: color-mix(in srgb, var(--t-img) 60%, transparent); color: var(--t-img); }
+.blk.img { background: color-mix(in srgb, var(--t-img) 18%, transparent); background-size: cover; background-position: center; border-color: color-mix(in srgb, var(--t-img) 60%, transparent); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 2px rgba(0,0,0,.85); }
 .blk.sfx { background: color-mix(in srgb, var(--t-sfx) 18%, transparent); border-color: color-mix(in srgb, var(--t-sfx) 60%, transparent); color: var(--t-sfx); }
 .blk.sel { border-color: #fff; }
 .blk .grip { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; } .blk .grip.l { left: 0; } .blk .grip.r { right: 0; }

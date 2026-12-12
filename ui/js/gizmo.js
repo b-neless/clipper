@@ -54,6 +54,7 @@ function renderTextLayer(t) {
       if (!x0.caption) {
         el.addEventListener("mousedown", (e) => startMove(e, "text", x0));
         el.addEventListener("dblclick", (e) => { e.preventDefault(); beginTextEdit(x0); });
+        el.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); pickFor({ type: "text", id: x0.id }); blockMenu(e.clientX, e.clientY, "text", x0); });
       }
       return el;
     }));
@@ -79,6 +80,7 @@ function renderOverlayLayer(t) {
         style: { left: o.x * 100 + "%", top: o.y * 100 + "%", width: o.w * r.w + "px", transform: `translate(-50%, -50%) rotate(${o.rot || 0}deg) scale(${(o.flip || "").includes("h") ? -1 : 1}, ${(o.flip || "").includes("v") ? -1 : 1})`, opacity: o.opacity ?? 1, zIndex: Z.get(o0) || 1 } });
       img.addEventListener("mousedown", (e) => startMove(e, "img", o0));
       img.addEventListener("load", renderGizmo);
+      img.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); pickFor({ type: "img", id: o0.id }); blockMenu(e.clientX, e.clientY, "img", o0); });
       return img;
     }));
   }
@@ -310,5 +312,11 @@ $("#gz-box").addEventListener("mousedown", (e) => {
 $("#ed-box").addEventListener("mousedown", (e) => {
   if (e.button !== 0 || e.target.closest("#ed-text-layer [data-id], #ed-ov-layer [data-id], #gz-box")) return;
   if (Ed.sel?.type === "text" || Ed.sel?.type === "img") { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); renderGizmo(); }
+});
+$("#ed-box").addEventListener("contextmenu", (e) => {   // right-click the video itself: act on the part under the playhead, like CapCut
+  if (!Ed.active || !Ed.a || e.target.closest("#ed-text-layer [data-id], #ed-ov-layer [data-id]")) return;  // items handle their own menu
+  e.preventDefault();
+  const t = video.currentTime, i = Ed.pieces.findIndex((p) => t >= p.a - 1e-6 && t < p.b + 1e-6);
+  if (i >= 0) { pickFor({ type: "piece", i }); pieceMenu(e.clientX, e.clientY, i); }
 });
 addEventListener("resize", () => requestAnimationFrame(renderGizmo));

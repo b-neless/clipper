@@ -213,7 +213,26 @@ try:
         print("preview frames after FX.update throws (0.5s):", rt)
         if rt < 3: errors.append(f"preview loop stalled when FX.update threw: only {rt} frames in 0.5s (resize-freeze bug)")
 
-        pg.evaluate("Ed.texts=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
+        # CapCut-style: right-click a clip in the PREVIEW (not just the timeline) opens the clip menu
+        pg.evaluate("Ed.overlays=[{id:'rc',asset:'images/a.png',start:0,end:5,x:0.5,y:0.5,w:0.4,track:0}]; Ed.texts=[]; Ed.sel=null; changed(); seek(2)")
+        time.sleep(0.4)
+        if not pg.eval_on_selector_all('#ed-ov-layer [data-id=rc]', "els => els.length"):
+            errors.append("overlay image not rendered in preview for right-click test")
+        else:
+            pg.eval_on_selector('#ed-ov-layer [data-id=rc]', "el => el.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:120, clientY:120}))")
+            time.sleep(0.3)
+            menu_items = pg.eval_on_selector_all('#layer .menu button', "els => els.length")
+            print("preview right-click menu items:", menu_items)
+            if menu_items < 1: errors.append("preview right-click did not open a clip menu")
+            pg.keyboard.press("Escape"); time.sleep(0.2)
+        # Ctrl+ArrowUp moves the selected overlay up a track
+        pg.evaluate("Ed.sel={type:'img',id:'rc'}; changed()"); time.sleep(0.2)
+        pg.keyboard.press("Control+ArrowUp"); time.sleep(0.3)
+        tk = pg.evaluate("Ed.overlays.find(o=>o.id==='rc').track")
+        print("overlay track after Ctrl+ArrowUp:", tk)
+        if tk != 1: errors.append(f"Ctrl+ArrowUp did not move the overlay up a track: track={tk}")
+
+        pg.evaluate("Ed.texts=[]; Ed.overlays=[]; Ed.sel=null; changed(); buildTimeline()"); time.sleep(0.2)
         pg.click(".tabs [data-tab=media]"); time.sleep(1)
         shot(pg, "editor_media")
         pg.click("#insp .asset >> nth=0"); time.sleep(0.5)

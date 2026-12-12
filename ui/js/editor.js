@@ -572,11 +572,12 @@ function renderTL() {
     style: { left: xOf(p.a) + "px", width: Math.max(2, xOf(p.b) - xOf(p.a)) + "px" } }, (p.speed || 1) !== 1 && !p.off ? h("span", { class: "spd" }, `${p.speed}×`) : null)),
     Ed.pieces.slice(1).map((p) => h("div", { class: "split-line", style: { left: xOf(p.a) + "px" } })), trTimeline(), animTimeline());
   const block = (cls, item, label, type) => h("div", { class: `blk ${cls}` + (isSelected({ type, id: item.id }) ? " sel" : "") + (item.hidden ? " off" : ""), "data-blk": type, "data-id": item.id, "data-tip": item.hidden ? "Turned off: not in the preview or the export (V turns it back on)" : null,
-    style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px" } },
+    style: { left: xOf(item.start) + "px", width: Math.max(10, xOf(item.end ?? item.start + (item.dur || 1)) - xOf(item.start)) + "px",
+             ...(type === "img" && item.asset ? { backgroundImage: `url("${BASE}asset/${item.asset}")` } : {}) } },
     h("span", { class: "grip l" }), label, type !== "sfx" ? h("span", { class: "grip r" }) : null,
     [...(item.keys || []), ...(type === "fx" ? (item.pk || []) : [])].map((k) => h("i", { class: "kf", style: { left: xOf(k.t) - xOf(item.start) + "px" } })));
   put($("#tl-fx"), (Ed.effects || []).map((x) => block("fx", x, FX.byId[x.effect]?.name || "Effect", "fx")));
-  put($("#tl-sfx"), Ed.sfx.map((f) => block("sfx", { ...f, end: f.start + (f.dur || 1) }, assetName(f.asset), "sfx")));
+  put($("#tl-sfx"), Ed.sfx.map((f) => block("sfx", { ...f, end: f.start + (f.dur || 1) }, "♪ " + assetName(f.asset), "sfx")));
   $$(".lane.overlay .blk").forEach((b) => b.remove());   // keep each lane's "new track" label, drop old blocks
   const intoTrack = (type, item, label) => { const l = $(`.lane[data-lane="ov"][data-track="${item.track | 0}"]`); if (l) l.appendChild(block(type, item, label, type)); };
   // place both text and image blocks into the shared overlay lanes, bottom (track 0) to top, so z-order reads correctly
@@ -1197,6 +1198,11 @@ addEventListener("keydown", (e) => {
   }
   else if (ctrl && k === "a") { e.preventDefault(); selectAll(); }
   else if (ctrl && k === "d") { e.preventDefault(); duplicateSel(); }
+  else if (ctrl && (k === "arrowup" || k === "arrowdown")) {  // move the selected overlay up/down a track, like CapCut
+    e.preventDefault();
+    const obj = Ed.sel && (Ed.sel.type === "text" || Ed.sel.type === "img") ? findItem(Ed.sel.type, Ed.sel.id) : null;
+    if (obj) edit(() => { obj.track = Math.max(0, (obj.track | 0) + (k === "arrowup" ? 1 : -1)); });
+  }
   else if (ctrl) return;
   else if (k === "s" || (k === "b" && !e.shiftKey)) splitAt(video.currentTime);
   else if (k === "q") deleteSide("left");
@@ -1213,8 +1219,13 @@ addEventListener("keydown", (e) => {
   else if (k === "l") $("#tp-loop").click();
   else if (k === "j") seek(video.currentTime - 5);
   else if (k === "k") Ed.playing ? pause() : play();
-  else if (k === "arrowleft") { e.preventDefault(); pause(); seek(video.currentTime - (e.shiftKey ? 1 : frameStep())); }
-  else if (k === "arrowright") { e.preventDefault(); pause(); seek(video.currentTime + (e.shiftKey ? 1 : frameStep())); }
+  else if (k === "arrowleft" || k === "arrowright") {
+    e.preventDefault();
+    const dir = k === "arrowleft" ? -1 : 1;
+    const obj = Ed.sel ? findItem(Ed.sel.type, Ed.sel.id) : null;  // undefined for piece/mute/cut selections
+    if (e.altKey && obj) moveItemTo(obj, obj.start + dir * frameStep() * (e.shiftKey ? 10 : 1));  // nudge the selected item
+    else { pause(); seek(video.currentTime + dir * (e.shiftKey ? 1 : frameStep())); }
+  }
   else if (k === "home") seek(keptSegs()[0]?.a ?? 0);
   else if (k === "end") seek(Ed.outT - 0.05);
   else if (k === "escape") { Ed.sel = null; Ed.multi = []; renderTL(); updateTools(); }
