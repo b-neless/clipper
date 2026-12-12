@@ -288,6 +288,10 @@ class SourceRunner:
                     if stall:
                         log.warning("%s: %s; restarting it", self.spec.id, stall)
                         self.proc.terminate()
+                        try:  # reap it (and free the capture device) before the loop starts a new FFmpeg, as the retune path does
+                            self.proc.wait(5)
+                        except subprocess.TimeoutExpired:
+                            self.proc.kill()
                         break
                     if self._should_lighten():
                         retune = True
