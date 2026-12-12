@@ -322,13 +322,14 @@ def _make_pulse(webview, app, url):
     """The clip card: a small card in a corner of the game when a clip is saving and saved. On Windows it's a tool window
     that never activates (no taskbar button, not in Alt+Tab, the game keeps focus), is left out of screen captures where
     Windows supports it, and only appears when a clip is saving or saved - the rest of the time it's hidden and parked off
-    every screen. One window, created here at startup on the GUI thread: WebView2 only sets up a transparent background
-    for a window created that way, so making it here (not on demand from a capture thread) is what keeps the card floating
-    transparently instead of showing as a white box."""
+    every screen. One window, created here at startup on the GUI thread (never on demand from a capture thread - doing
+    that produced a white box). The window is fully OPAQUE: the page paints every pixel of the card's dark background, and
+    the window's corners are rounded with a Win32 region, so it never relies on WebView2 per-pixel transparency and there
+    can be no white behind or around it on any machine."""
     try:
         card = PulseCard(app, webview, url, 380, 104)
         app.pulse = card.event
-        card._ensure()  # create it now, on the GUI thread, so it loads transparent and is ready for the first clip
+        card._ensure()  # create it now, on the GUI thread, so it's loaded and ready for the first clip
     except Exception:
         log.exception("pulse overlay")
 
@@ -351,8 +352,10 @@ class PulseCard:
         return self.app.settings["pulse"]
 
     def _ensure(self):
-        """Create the one overlay window. Made at startup on the GUI thread (that is what gives WebView2 a transparent
-        background instead of white); then kept hidden and parked off screen until a clip shows it."""
+        """Create the one overlay window. Made at startup on the GUI thread (creating it on demand from a background
+        thread produced a white box); then kept hidden and parked off screen until a clip shows it. The window is
+        opaque - its dark background_color covers it until the page paints, and the page then fills every pixel - so it
+        never depends on WebView2 transparency and can never show white."""
         if self.pw is not None or self.creating:
             return
         self.creating = True
@@ -361,8 +364,8 @@ class PulseCard:
         try:
             pw = self.webview.create_window(
                 "Waver Pulse", self.url + "ui/pulse.html", width=bw, height=bh, x=bx, y=by,
-                frameless=True, on_top=True, transparent=True, focus=False, hidden=True,
-                resizable=False, background_color="#000000")
+                frameless=True, on_top=True, focus=False, hidden=True,
+                resizable=False, background_color="#060F1B")
             self.pw = pw
             try:  # style it the moment the page is up, not on the first clip, so it's never briefly a plain window
                 pw.events.loaded += self._on_ready
@@ -451,17 +454,46 @@ class PulseCard:
             self.app.emit("pulse", payload)
             if self.timer:
                 self.timer.cancel()
+            self.shown_at = now  # set before showing so a slide started below can tell if a newer card takes over
             try:
                 if spot and self._hwnd():
-                    win32.show_overlay(self.hwnd, *spot[:4])
+                    self._present(spot, style, payload["animation"], payload["side"], now)
                 elif not win32.IS_WIN and self.pw is not None:
                     self.pw.show()  # dev preview; on Windows a card with no styled handle is skipped (the sound still plays)
             except Exception:
                 log.exception("showing the clip card")
-            self.shown_at = now
-            self.timer = threading.Timer(hold + 0.4, self.hide, args=(now,))  # a moment for the card to slide out
+            self.timer = threading.Timer(hold + 0.4, self.hide, args=(now,))  # a moment for the card to fade out
             self.timer.daemon = True
             self.timer.start()
+
+    def _present(self, spot, style, animation, side, token):
+        """Show the opaque card at its spot and round the window's corners to a card shape. For the 'slide' animation
+        the whole (opaque) window is stepped in from the screen edge - there's no transparency to slide the card
+        against within the window, so the window itself moves. Other animations just place it and let the page fade in."""
+        x, y, w, h, _k = spot
+        minimal = style == "minimal"
+        bw = 280 if minimal else self.base[0]
+        radius = round((22 if minimal else 14) * w / bw)  # match the page's corner radius, in real pixels
+        win32.round_window(self.hwnd, w, h, radius)
+        if animation == "slide":
+            off = (-1 if side == "left" else 1) * max(24, round(w * 0.5))
+            win32.show_overlay(self.hwnd, x + off, y, w, h)  # appear just off to the side, then step across
+            threading.Thread(target=self._slide, args=(x, y, w, h, off, token), daemon=True).start()
+        else:
+            win32.show_overlay(self.hwnd, x, y, w, h)
+
+    def _slide(self, x, y, w, h, off, token):
+        """Ease the opaque window from (x+off) to its resting x over ~0.25s. Bails the moment a newer card (or a hide)
+        replaces it, so it never fights whatever is on screen now."""
+        frames = 14
+        for i in range(1, frames + 1):
+            if token != self.shown_at:
+                return
+            e = 1 - (1 - i / frames) ** 3  # ease-out cubic
+            win32.place_overlay(self.hwnd, round(x + off * (1 - e)), y, w, h)
+            time.sleep(0.016)
+        if token == self.shown_at:
+            win32.place_overlay(self.hwnd, x, y, w, h)  # land exactly on the spot
 
     def hide(self, token=None):
         with self.lock:

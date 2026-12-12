@@ -1,8 +1,9 @@
-"""Tests for the clip overlay (PulseCard): one window, created up front on the GUI thread (that is what keeps WebView2
-transparent instead of a white box), kept hidden until a clip shows it.
+"""Tests for the clip overlay (PulseCard): one window, created up front on the GUI thread (creating it on demand from a
+background thread produced a white box), kept hidden until a clip shows it. The window is fully opaque and rounded with a
+Win32 region, so it never relies on WebView2 transparency - that Win32/WebView2 rendering can't be exercised on Linux.
 
 No pywebview here, so this runs on any OS. A fake webview records create/show/hide; win32 is forced into its non-Windows
-path so we exercise the pure show/hide logic.
+path so we exercise the pure show/hide logic (the opaque-present/slide path is Windows-only and is skipped here).
 """
 import sys, time
 from pathlib import Path

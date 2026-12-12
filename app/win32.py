@@ -19,6 +19,7 @@ if IS_WIN:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     dwmapi = ctypes.WinDLL("dwmapi")
     shell32 = ctypes.WinDLL("shell32")
+    gdi32 = ctypes.WinDLL("gdi32")  # CreateRoundRectRgn, for rounding the opaque clip-card window
 
     class RECT(ctypes.Structure):
         _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
@@ -735,3 +736,32 @@ def park_overlay(hwnd):
                                     ctypes.c_int, wintypes.UINT]
     # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW
     user32.SetWindowPos(hwnd, None, -32000, -32000, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x0080)
+
+
+def round_window(hwnd, w, h, radius):
+    """Clip a frameless window to a rounded rectangle with the Win32 region API (SetWindowRgn), so a fully OPAQUE
+    overlay reads as a rounded card rather than a hard rectangle - no WebView2 per-pixel transparency is involved, so
+    there can be no white anywhere. w/h are the window's current size in real pixels and must match it; a window region
+    is in window pixels and does not scale with the window, so re-apply this after every resize. Returns True if set."""
+    if not IS_WIN or not hwnd:
+        return False
+    gdi32.CreateRoundRectRgn.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    gdi32.CreateRoundRectRgn.restype = wintypes.HANDLE
+    user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL]
+    user32.SetWindowRgn.restype = ctypes.c_int
+    d = max(0, int(radius)) * 2  # ellipse width/height = twice the corner radius
+    rgn = gdi32.CreateRoundRectRgn(0, 0, int(w) + 1, int(h) + 1, d, d)  # right/bottom are exclusive, so +1
+    if not rgn:
+        return False
+    # SetWindowRgn takes ownership of the region handle; Windows frees it, so we must not delete it here.
+    return bool(user32.SetWindowRgn(hwnd, rgn, True))
+
+
+def place_overlay(hwnd, x, y, w, h):
+    """Move/resize the card while keeping it topmost and never activating it (used for the slide-in steps)."""
+    if not IS_WIN or not hwnd:
+        return False
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, wintypes.UINT]
+    # HWND_TOPMOST; SWP_NOACTIVATE | SWP_NOOWNERZORDER
+    return bool(user32.SetWindowPos(hwnd, wintypes.HWND(-1), int(x), int(y), int(w), int(h), 0x0010 | 0x0200))
