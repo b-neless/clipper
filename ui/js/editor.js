@@ -1071,10 +1071,11 @@ function renderInspector(tab) {
     parts = [h("div", { class: "split-2" }, h("button", { class: "btn", onclick: () => api("assets_import").then((ids) => { if (ids.length) { toast(`Imported ${ids.length}`); api("assets").then((l) => { Ed.assets = l; renderInspector(); }); } }).catch(errorToast) }, ic("upload"), "Import"),
         h("button", { class: "btn ghost", onclick: () => api("assets").then((l) => { Ed.assets = l; renderInspector(); }) }, ic("refresh"), "Refresh")),
       h("div", { class: "hint" }, "Click to add at the playhead. Import your own sounds, music, images, GIFs and memes."),
-      h("b", {}, "Sound effects"), h("div", { class: "asset-list" }, sounds.map((a) => h("div", { class: "asset snd", role: "button", tabindex: "0", "data-tip": `Add ${a.name} at the playhead`, onclick: () => addAsset(a), onkeydown: (ev) => { if (ev.key === "Enter") addAsset(a); } },
+      h("input", { class: "asset-search", type: "search", placeholder: "Search sounds, images, stickers…", value: Ed.assetQ || "", "aria-label": "Search assets", oninput: (ev) => filterAssets(ev.target.value) }),
+      h("b", { class: "asset-head" }, "Sound effects"), h("div", { class: "asset-list" }, sounds.map((a) => h("div", { class: "asset snd", "data-name": a.name.toLowerCase(), role: "button", tabindex: "0", "data-tip": `Add ${a.name} at the playhead`, onclick: () => addAsset(a), onkeydown: (ev) => { if (ev.key === "Enter") addAsset(a); } },
         ic("music"), h("span", {}, a.name), h("button", { class: "icon-btn", "aria-label": `Preview ${a.name}`, "data-tip": "Preview", html: icon("play"), onclick: (ev) => { ev.stopPropagation(); previewSound(a.id); } })))),
-      stickers.length ? [h("b", {}, "Stickers"), h("div", { class: "asset-grid stickers" }, stickers.map((a) => h("button", { class: "asset", "data-sticker": a.name, "data-tip": `Add ${a.name} at the playhead`, onclick: () => addAsset(a) }, h("img", { src: `${BASE}asset/${a.id}`, alt: "" }), h("span", {}, a.name))))] : null,
-      h("b", {}, "Your images, GIFs and memes"), images.length ? h("div", { class: "asset-grid" }, images.map((a) => h("button", { class: "asset", onclick: () => addAsset(a) }, h("img", { src: `${BASE}asset/${a.id}`, alt: "" }), h("span", {}, a.name))))
+      stickers.length ? [h("b", { class: "asset-head" }, "Stickers"), h("div", { class: "asset-grid stickers" }, stickers.map((a) => h("button", { class: "asset", "data-sticker": a.name, "data-name": a.name.toLowerCase(), "data-tip": `Add ${a.name} at the playhead`, onclick: () => addAsset(a) }, h("img", { src: `${BASE}asset/${a.id}`, alt: "" }), h("span", {}, a.name))))] : null,
+      h("b", { class: "asset-head" }, "Your images, GIFs and memes"), images.length ? h("div", { class: "asset-grid" }, images.map((a) => h("button", { class: "asset", "data-name": a.name.toLowerCase(), onclick: () => addAsset(a) }, h("img", { src: `${BASE}asset/${a.id}`, alt: "" }), h("span", {}, a.name))))
         : h("div", { class: "hint" }, "None yet. Import PNGs, JPGs or GIFs and they'll show here for every clip.")];
   } else if (Ed.tab === "text") {
     const sel = Ed.sel?.type === "text" ? Ed.texts.find((x) => x.id === Ed.sel.id) : null;
@@ -1118,7 +1119,18 @@ function renderInspector(tab) {
       h("button", { class: "btn ghost", onclick: () => clipInfo(entry) }, ic("info"), "Notes and file details")];
   }
   put(body, parts);
+  if (Ed.tab === "media") filterAssets(Ed.assetQ || "");
   renderFoot();
+}
+function filterAssets(q) {
+  Ed.assetQ = q;
+  const needle = (q || "").trim().toLowerCase();
+  $$("#insp .asset").forEach((el) => { el.hidden = !!needle && !(el.dataset.name || "").includes(needle); });
+  $$("#insp .asset-head").forEach((hd) => {  // hide a section heading when nothing under it matches
+    const grid = hd.nextElementSibling;
+    const anyVisible = grid && [...grid.querySelectorAll(".asset")].some((el) => !el.hidden);
+    hd.hidden = !!needle && !anyVisible;
+  });
 }
 function renderFoot() {
   const job = Ed.job, foot = $("#insp-foot");

@@ -6,6 +6,7 @@
 - **Right-click clips in the preview, not just the timeline.** Right-clicking a text or image/sticker in the player opens the same clip menu as the timeline (copy, duplicate, split, animation, turn off, etc.); right-clicking the video itself opens the menu for the part under the playhead (split, speed, mirror, flip, transition…). (`ui/js/gizmo.js`, reusing `ui/js/tlmenu.js`.)
 - **Thumbnails on timeline clips.** Image/GIF/sticker blocks now show the image itself as the block background (sound blocks get a ♪), so the timeline reads at a glance instead of being flat coloured bars. (`ui/js/editor.js`, `ui/style.css`.)
 - **Move and nudge clips from the keyboard, CapCut-style.** Ctrl+↑/↓ moves the selected overlay up or down a track (creating a new track at the top when needed); Alt+←/→ nudges the selected item one frame along the timeline (Alt+Shift for ten). (`ui/js/editor.js` keydown.)
+- **Search the Media panel.** A search box filters the sounds, images, GIFs and stickers as you type (and hides empty sections), so a big asset library is browsable instead of an endless scroll. (`ui/js/editor.js`, `ui/style.css`.)
 
 ## Unreleased: editor resize-freeze + capture reliability + clip sound
 
