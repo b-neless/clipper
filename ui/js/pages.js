@@ -25,19 +25,9 @@ bus.on("flash", () => { const w = $("#home-wave"); if (w) { w.classList.add("fla
 
 /* Home, laid out like Medal's: a slim status bar, then labelled rows of clips you scroll sideways. Medal's own rows are a
    social feed (friends, trending, top 10s); Waver has no accounts, so every row here is built from YOUR library only -
-   nothing is invented: newest clips (with how many are new since you last looked), your clipping streak, your games,
+   nothing is invented: newest clips (with how many are new since you last looked), clips you were editing, your games,
    favourites, a row per recent game, and full recordings. */
 const HOME_SEEN = "waver.homeSeen";
-const dayKeyOf = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-function clipStreak(items) {   // days in a row (ending today, or yesterday if nothing yet today) with at least one clip
-  const days = new Set(items.map((e) => dayKeyOf(new Date(e.created))));
-  const d = new Date(); if (!days.has(dayKeyOf(d))) d.setDate(d.getDate() - 1);
-  let n = 0; while (days.has(dayKeyOf(d))) { n++; d.setDate(d.getDate() - 1); }
-  const week = [];
-  for (let i = 6; i >= 0; i--) { const x = new Date(); x.setDate(x.getDate() - i); week.push({ on: days.has(dayKeyOf(x)), label: x.toLocaleDateString(undefined, { weekday: "narrow" }), today: i === 0 }); }
-  const since = Date.now() - 7 * 864e5;
-  return { n, week, thisWeek: items.filter((e) => new Date(e.created).getTime() >= since).length };
-}
 function homeRow(title, items, opts = {}) {   // a Medal-style row: title, optional link, arrows, cards you scroll sideways
   if (!items.length) return null;
   const track = h("div", { class: "hrow" + (opts.tiles ? " tiles" : " home-grid") + (LV.sel.size ? " selecting" : "") }, opts.tiles ? items : items.map(card));
@@ -62,7 +52,6 @@ function openGame(game) { go("library"); Object.assign(LV, { kind: "all", game, 
 async function renderHome() {
   const page = pageEl("home");
   const items = S.lib.items, vids = items.filter((e) => e.kind !== "screenshot");
-  const clips = vids.filter((e) => e.kind !== "recording");
   const recent = vids.slice(0, Math.max(12, homeCount()));
   LV.grid = recent;
   const hk = S.state?.settings.hotkeys || {};
@@ -70,20 +59,15 @@ async function renderHome() {
   const fresh = seen ? vids.filter((e) => new Date(e.created).getTime() > seen).length : 0;
   const games = [...vids.reduce((m, e) => { if (e.game) { const g = m.get(e.game) || { name: e.game, n: 0, last: e }; g.n++; if (e.created > g.last.created) g.last = e; m.set(e.game, g); } return m; }, new Map()).values()]
     .sort((a, b) => b.last.created.localeCompare(a.last.created));
-  const st = clipStreak(clips);
   const gameTile = (g) => h("button", { class: "game-tile", onclick: () => openGame(g.name), "data-tip": `See your ${g.name} clips` },
     h("img", { src: `${BASE}thumb/${g.last.id}.jpg`, alt: "", loading: "lazy" }),
     h("span", { class: "gt-name" }, g.name), h("span", { class: "gt-n" }, `${g.n} clip${g.n === 1 ? "" : "s"}`));
-  const streakCard = h("div", { class: "streak-card" },
-    h("div", { class: "sc-top" }, h("span", { class: "sc-n" }, st.n), h("span", { class: "sc-l" }, st.n === 1 ? "day streak" : "day streak", h("small", {}, st.n ? "Days in a row you've clipped" : "Clip something today to start one"))),
-    h("div", { class: "sc-week" }, st.week.map((d) => h("span", { class: "sc-day" + (d.on ? " on" : "") + (d.today ? " today" : "") }, h("i"), d.label))),
-    h("div", { class: "sc-foot" }, `${st.thisWeek} clip${st.thisWeek === 1 ? "" : "s"} this week`));
   put(page,
     h("div", { class: "home medal" },
       h("header", { class: "home-bar" }, h("div", { class: "status", id: "home-status" }), h("div", { class: "acts", id: "home-acts" })),
       vids.length ? [
         homeRow("Catch up", recent, { badge: fresh ? `${fresh} new` : null, more: () => go("library") }),
-        h("section", { class: "home-pair" }, streakCard, h("div", { class: "home-continue", id: "home-projects" })),
+        h("section", { class: "home-continue", id: "home-projects", hidden: true }),
         homeRow("Your games", games.map(gameTile), { tiles: true }),
         homeRow("Favourites", vids.filter((e) => e.favorite), { more: () => go("library", { scope: "favorites" }) }),
         games.slice(0, 3).map((g) => homeRow(g.name, vids.filter((e) => e.game === g.name).slice(0, 16), { more: () => openGame(g.name) })),
@@ -91,10 +75,11 @@ async function renderHome() {
       ] : h("div", { class: "empty", style: { margin: "40px 0 0" } }, h("h2", {}, "Your clips land here"), h("p", {}, `Press ${prettyKey(hk.clip)} after something good happens.`))));
   homeStatus();
   const projects = await api("projects").catch(() => []);
-  if (isPage("home") && $("#home-projects")) put($("#home-projects"), h("h3", {}, "Continue editing"),
-    projects.length ? projects.slice(0, 3).map((p) => h("button", { class: "row-link", onclick: () => openEditor(p.clip.id) }, h("img", { src: `${BASE}thumb/${p.clip.id}.jpg`, alt: "" }),
-      h("span", { class: "t" }, h("b", {}, p.clip.title), h("span", { class: "ago", "data-t": new Date(p.saved * 1000).toISOString() }, `Edited ${ago(new Date(p.saved * 1000).toISOString())}`))))
-      : h("p", { class: "hint" }, "Open a clip in the editor and it shows up here."));
+  const box = $("#home-projects");
+  if (isPage("home") && box && projects.length) box.hidden = false;
+  if (isPage("home") && box && projects.length) put(box, h("h3", {}, "Continue editing"),
+    h("div", { class: "cont-list" }, projects.slice(0, 3).map((p) => h("button", { class: "row-link", onclick: () => openEditor(p.clip.id) }, h("img", { src: `${BASE}thumb/${p.clip.id}.jpg`, alt: "" }),
+      h("span", { class: "t" }, h("b", {}, p.clip.title), h("span", { class: "ago", "data-t": new Date(p.saved * 1000).toISOString() }, `Edited ${ago(new Date(p.saved * 1000).toISOString())}`))))));
 }
 function homeStatus() {
   if (!$("#home-status")) return;

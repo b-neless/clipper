@@ -347,6 +347,7 @@ try:
         print("right handle trim b:", round(b0, 2), "-> in", round(b1, 2), "-> back out", round(b2, 2))
         if not (b1 < b0 - 0.1): errors.append(f"dragging the right handle in did not trim: {b0} -> {b1}")
         if not (b2 > b1 + 0.05): errors.append(f"dragging the right handle back out did not restore footage: {b1} -> {b2}")
+        pg.evaluate("$('#tl-scroll').scrollLeft = 0"); time.sleep(0.2)   # the drag above may have auto-scrolled at the edge; the first clip starts at 0
         g = pg.query_selector('.pgrip.l').bounding_box(); gx, gy = g["x"] + g["width"] / 2, g["y"] + g["height"] / 2
         print("at the left handle:", pg.evaluate(f"(() => {{ const e = document.elementFromPoint({gx}, {gy}); return e ? e.tagName + '.' + e.className + '#' + e.id : 'none'; }})()"), "| sel:", pg.evaluate("JSON.stringify(Ed.sel)"))
         a0 = pg.evaluate("Ed.pieces[0].a")
@@ -358,7 +359,7 @@ try:
         if not (a1 > a0 + 0.1): errors.append(f"dragging the left handle in did not trim the start: {a0} -> {a1}")
         if mid_left - g["x"] < 30: errors.append(f"left edge didn't follow the cursor while trimming (moved {mid_left - g['x']}px of 50)")
         # an old clip-wide in-point is folded into the clip, and the footage it hid can be pulled back with the handle
-        pg.evaluate("(() => { const D=Ed.D; Ed.pieces=[{a:0,b:D,speed:1}]; Ed.inT=2; Ed.outT=D; Ed.sel={type:'piece',i:0}; changed(); buildTimeline(); })()"); time.sleep(0.3)
+        pg.evaluate("(() => { const D=Ed.D; Ed.pieces=[{a:0,b:D,speed:1}]; Ed.inT=2; Ed.outT=D; Ed.sel={type:'piece',i:0}; changed(); buildTimeline(); $('#tl-scroll').scrollLeft = 0; })()"); time.sleep(0.3)
         g = pg.query_selector('.pgrip.l').bounding_box(); gx, gy = g["x"] + g["width"] / 2, g["y"] + g["height"] / 2
         pg.mouse.move(gx, gy); pg.mouse.down(); pg.mouse.move(gx - 120, gy, steps=12); pg.mouse.up(); time.sleep(0.3)
         st = json.loads(pg.evaluate("JSON.stringify({a: Ed.pieces[0].a, inT: Ed.inT})"))
@@ -552,10 +553,10 @@ try:
         print("home cards:", len(hc))
         hm = json.loads(pg.evaluate("""JSON.stringify({rows: [...document.querySelectorAll('[data-page=home] .home-row h2')].map(e => e.firstChild.textContent),
             bar: !!document.querySelector('[data-page=home] .home-bar button.primary'), tiles: document.querySelectorAll('[data-page=home] .game-tile').length,
-            streak: !!document.querySelector('[data-page=home] .streak-card .sc-n'), wave: !!document.querySelector('#home-wave')})"""))
+            streak: !!document.querySelector('[data-page=home] .streak-card'), wave: !!document.querySelector('#home-wave')})"""))
         print("home (Medal-style):", hm)
-        if "Catch up" not in hm["rows"] or "Your games" not in hm["rows"] or not hm["bar"] or not hm["tiles"] or not hm["streak"] or hm["wave"]:
-            errors.append(f"home should be a slim bar plus Medal-style rows (Catch up, Your games, streak): {hm}")
+        if "Catch up" not in hm["rows"] or "Your games" not in hm["rows"] or not hm["bar"] or not hm["tiles"] or hm["streak"] or hm["wave"]:
+            errors.append(f"home should be a slim bar plus Medal-style rows (Catch up, Your games, no streak): {hm}")
         dot = pg.evaluate("(() => { const p = document.querySelector('#rec-pill'); return JSON.stringify({ready: p.classList.contains('ready'), live: p.classList.contains('live'), text: getComputedStyle(document.querySelector('#rec-pill-text')).display}); })()")
         print("sidebar capture dot:", dot)
         if '"text":"none"' not in dot or '"ready":true' not in dot: errors.append(f"the sidebar indicator should be just a dot, bright once a full clip is ready: {dot}")
