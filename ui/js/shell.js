@@ -49,9 +49,11 @@ function renderPill() {
   const buf = clipBuffered(st);
   const fill = st?.filling ? 1 - st.filling.left / Math.max(1, st.filling.seconds) : buf / len;
   $("#rec-pill-meter").style.width = `${Math.min(100, Math.max(0, fill) * 100)}%`;
+  // just a dot: faint while the clip length is still filling up, bright once a full clip is ready to save
+  pill.classList.toggle("ready", cls === "live" && !st?.filling && buf >= len - 0.5);
   pill.dataset.tip = st?.session ? `Recording ${st.session.game} (${st.session.markers} bookmarks)`
     : st?.filling ? `Saving a ${fmtLen(st.filling.seconds)} clip: ${fmtDur(st.filling.left)} left to record`
-    : st?.recording ? clipTip(st, buf) : "Capture is getting ready";
+    : st?.recording ? `${buf >= len - 0.5 ? "Ready" : `Filling up (${fmtDur(buf)} of ${fmtLen(len)})`}. ${clipTip(st, buf)}. Click for more.` : "Capture is getting ready";
   const running = st?.exports_running || 0;
   $("#exports-badge").hidden = !running; $("#exports-badge").textContent = running;
 }

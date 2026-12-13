@@ -348,6 +348,7 @@ try:
         if not (b1 < b0 - 0.1): errors.append(f"dragging the right handle in did not trim: {b0} -> {b1}")
         if not (b2 > b1 + 0.05): errors.append(f"dragging the right handle back out did not restore footage: {b1} -> {b2}")
         g = pg.query_selector('.pgrip.l').bounding_box(); gx, gy = g["x"] + g["width"] / 2, g["y"] + g["height"] / 2
+        print("at the left handle:", pg.evaluate(f"(() => {{ const e = document.elementFromPoint({gx}, {gy}); return e ? e.tagName + '.' + e.className + '#' + e.id : 'none'; }})()"), "| sel:", pg.evaluate("JSON.stringify(Ed.sel)"))
         a0 = pg.evaluate("Ed.pieces[0].a")
         pg.mouse.move(gx, gy); pg.mouse.down(); pg.mouse.move(gx + 50, gy, steps=10)
         mid_left = pg.query_selector('.pgrip.l').bounding_box()["x"]   # while dragging, the left edge follows the cursor
@@ -549,6 +550,15 @@ try:
         # multi-select must work on the HOME grid too, not just the library
         hc = pg.query_selector_all("[data-page=home] .card")
         print("home cards:", len(hc))
+        hm = json.loads(pg.evaluate("""JSON.stringify({rows: [...document.querySelectorAll('[data-page=home] .home-row h2')].map(e => e.firstChild.textContent),
+            bar: !!document.querySelector('[data-page=home] .home-bar button.primary'), tiles: document.querySelectorAll('[data-page=home] .game-tile').length,
+            streak: !!document.querySelector('[data-page=home] .streak-card .sc-n'), wave: !!document.querySelector('#home-wave')})"""))
+        print("home (Medal-style):", hm)
+        if "Catch up" not in hm["rows"] or "Your games" not in hm["rows"] or not hm["bar"] or not hm["tiles"] or not hm["streak"] or hm["wave"]:
+            errors.append(f"home should be a slim bar plus Medal-style rows (Catch up, Your games, streak): {hm}")
+        dot = pg.evaluate("(() => { const p = document.querySelector('#rec-pill'); return JSON.stringify({ready: p.classList.contains('ready'), live: p.classList.contains('live'), text: getComputedStyle(document.querySelector('#rec-pill-text')).display}); })()")
+        print("sidebar capture dot:", dot)
+        if '"text":"none"' not in dot or '"ready":true' not in dot: errors.append(f"the sidebar indicator should be just a dot, bright once a full clip is ready: {dot}")
         if len(hc) >= 2:
             pg.click("[data-page=home] .card >> nth=0 >> .ck", force=True); time.sleep(0.2)
             pg.keyboard.down("Shift"); pg.click("[data-page=home] .card >> nth=1"); pg.keyboard.up("Shift"); time.sleep(0.3)
@@ -559,6 +569,12 @@ try:
             if n < 2 or not bar: errors.append(f"home multi-select failed: sel={n} selbar={bar}")
             pg.keyboard.press("Escape"); time.sleep(0.3)
             if pg.evaluate("LV.sel.size") != 0: errors.append("Escape did not clear home selection")
+        if hm["tiles"]:
+            pg.click("[data-page=home] .game-tile >> nth=0"); time.sleep(0.6)
+            gf = pg.evaluate("JSON.stringify({page: S.page, game: LV.game})")
+            print("game tile ->", gf)
+            if '"page":"library"' not in gf or '"game":"all"' in gf: errors.append(f"a game tile should open the library filtered to that game: {gf}")
+            pg.evaluate("LV.game = 'all'")
         pg.click("[data-nav=exports]"); time.sleep(1)
         shot(pg, "exports_done")
 

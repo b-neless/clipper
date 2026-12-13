@@ -210,7 +210,7 @@ function syncSel() {
     el.classList.toggle("sel", on);
     el.querySelector(".ck")?.classList.toggle("on", on);
   });
-  $$(".grid").forEach((g) => g.classList.toggle("selecting", selecting));
+  $$(".grid, .hrow").forEach((g) => g.classList.toggle("selecting", selecting));
   renderSelbar();
 }
 
