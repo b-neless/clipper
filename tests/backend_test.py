@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT))
 from app.util import setup_logging; setup_logging()
 import logging; logging.getLogger().setLevel(logging.WARNING)
 from app.settings import Settings
-Settings().update({"clips_dir": f"{tmp}/clips", "clip_seconds": 6, "clip_long_seconds": 10, "fps": 30, "screens": [0],
+Settings().update({"clips_dir": f"{tmp}/clips", "clip_seconds": 6, "clip_long_seconds": 10, "fps": 30, "screens": [0], "clip_every_screen": False,
                    "windows": [{"exe": "RobloxPlayerBeta.exe", "title": "Roblox"}]})
 from app.core import App
 from app.server import Server
@@ -35,6 +35,39 @@ rid = app.recorder.start_recording("manual"); time.sleep(3); print("bookmark at"
 api("record", on=False); wait(lambda: "recording_saved" in events, 60)
 recs = [e for e in api("library")["items"] if e["kind"] == "recording"]
 print("recordings:", [(r["source"], r["duration"], len(r["markers"])) for r in recs])
+if len(recs) > 1:   # every screen of one recording is grouped, so the editor can switch between them
+    assert len({r["group"] for r in recs}) == 1 and recs[0]["group"], ("a recording's screens should share a group", [(r["source"], r["group"]) for r in recs])
+    print("recording group:", recs[0]["group"], "for", len(recs), "sources")
+
+# --- the Record picker: record only what was picked; an app that isn't normally captured gets its own capture just for it
+def _record(picks, secs=5):
+    recs_now = lambda: [e for e in api("library")["items"] if e["kind"] == "recording"]
+    before = {e["id"] for e in recs_now()}
+    rid = app.recorder.start_recording("manual", picks=picks); assert rid, "recording didn't start"
+    time.sleep(secs); app.recorder.stop_recording()
+    assert wait(lambda: any(e["id"] not in before for e in recs_now()), 60), "recording wasn't saved"
+    time.sleep(3)   # each source finishes on its own
+    return sorted(e["source"] for e in recs_now() if e["id"] not in before)
+only = _record([{"kind": "screen", "index": 0}])
+print("picked Screen 1 only ->", only)
+assert only == ["Screen 1"], ("recording should hold only what was picked", only)
+runners0 = [r.spec.id for r in app.recorder.runners]
+both = _record([{"kind": "screen", "index": 0}, {"kind": "window", "exe": "Discord.exe", "title": "Discord"}], secs=7)
+print("picked Screen 1 + Discord (not normally captured) ->", both, "| captures after:", [r.spec.id for r in app.recorder.runners])
+assert both == ["Discord", "Screen 1"], ("an app that isn't normally captured should be recorded when picked", both)
+assert [r.spec.id for r in app.recorder.runners] == runners0, "the extra capture for the recording should stop when it ends"
+assert not (app.recorder.buffer_dir / "window-Discord.exe").exists(), "the extra capture's scratch files should be removed"
+app.settings.update({"record_picks": [{"kind": "screen", "index": 0}]})
+assert app.recorder._pick_runners(app.settings["record_picks"])[0][0].spec.id == "screen-0"
+hot = _record(None)   # the Record hotkey: no picker, so the last picks
+print("Record hotkey (no picks given) ->", hot)
+assert hot == ["Screen 1"], ("the hotkey should record the last picks", hot)
+app.settings.update({"record_picks": None})
+# clips record every monitor by default (the setting this test turned off)
+app.settings.update({"clip_every_screen": True}); every = [s.id for s in app.recorder.video_specs()]
+app.settings.update({"clip_every_screen": False}); picked = [s.id for s in app.recorder.video_specs()]
+print("clip every monitor ->", every, "| off ->", picked)
+assert {"screen-0", "screen-1"} <= set(every) and "screen-1" not in picked, ("every-monitor clips setting", every, picked)
 # crash recovery: fake an orphaned .ts
 seg = sorted((app.recorder.buffer_dir / "screen-0").rglob("seg*.ts"))[:3]  # pieces live in per-run folders
 orphan = app.library.meta / "recording" / "deadbeef-screen-0-1.ts"

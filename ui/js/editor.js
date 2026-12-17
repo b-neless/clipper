@@ -105,9 +105,18 @@ async function openEditor(id) {
    switcher in its top bar so you can pick which screen's footage the edit uses; it's hidden for a single-screen clip. */
 function screenSiblings() {
   const items = S.lib?.items || [], me = items.find((e) => e.id === Ed.id);
-  if (!me?.group) return [];
-  return items.filter((e) => e.group === me.group && e.kind === me.kind && !e.deleted_at)
-    .sort((x, y) => (x.source || "").localeCompare(y.source || "", undefined, { numeric: true }));
+  if (!me) return [];
+  let sibs = [];
+  if (me.group) sibs = items.filter((e) => e.group === me.group && e.kind === me.kind && !e.deleted_at);
+  else if (me.kind === "recording" && me.source) {
+    // Recordings saved before they were grouped: each screen of one recording shares its title (which carries the start
+    // time), game and day, and has its own source, so they can still be matched up.
+    const t0 = new Date(me.created).getTime();
+    sibs = items.filter((e) => e.kind === "recording" && !e.group && !e.deleted_at && e.title === me.title && e.game === me.game && e.source
+      && Math.abs(new Date(e.created).getTime() - t0) < 30 * 60e3);
+    if (new Set(sibs.map((e) => e.source)).size !== sibs.length) sibs = [];   // two of the same source: not one recording, don't guess
+  }
+  return sibs.sort((x, y) => (x.source || "").localeCompare(y.source || "", undefined, { numeric: true }));
 }
 function renderScreens() {
   const host = $("#ed-screens"), sibs = screenSiblings();

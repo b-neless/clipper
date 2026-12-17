@@ -954,4 +954,36 @@ body.frameless.maxed .resize-edges { display: none; }
 .home-continue .cont-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .home-continue .row-link { width: 100%; }
 .home-continue[hidden] { display: none; }
-@media (max-width: 900px) { 
+@media (max-width: 900px) { .home-bar { flex-wrap: wrap; } .home-continue .cont-list { grid-template-columns: 1fr; } }
+/* ---- Record picker (like OBS): monitors down the side, that monitor's whole screen + apps as live tiles ---- */
+.modal.rp-modal { width: min(980px, calc(100vw - 48px)); max-width: none; }
+.rp { display: grid; grid-template-columns: 190px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 14px 18px; min-height: 340px; }
+.rp:not(:has(.rp-screens)) { grid-template-columns: minmax(0, 1fr); }
+.rp-screens { display: grid; align-content: start; gap: 8px; grid-row: 1; }
+.rp-scr { display: grid; grid-template-columns: 1fr; gap: 3px; padding: 7px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.rp-scr img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: #000; }
+.rp-scr b { font-size: 13px; } .rp-scr span { font-size: 11.5px; color: var(--dim); }
+.rp-scr.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.rp-main { min-width: 0; max-height: 52vh; overflow: auto; }
+.rp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.rp-tile { display: grid; gap: 4px; padding: 7px 7px 9px; border-radius: 12px; border: 2px solid transparent; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; min-width: 0; }
+.rp-tile:hover { background: var(--raised); }
+.rp-tile .pv { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #000; display: grid; place-items: center; }
+.rp-tile .pv img { width: 100%; height: 100%; object-fit: contain; }
+.rp-tile .letter { font-size: 30px; font-weight: 800; color: var(--dim); }
+.rp-tile b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-tile > span { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-tile.on { border-color: var(--rec); background: color-mix(in srgb, var(--rec) 10%, var(--surface)); }
+.rp-n { position: absolute; top: 7px; left: 7px; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; display: grid; place-items: center; background: var(--rec); color: #fff; font-weight: 800; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.rp-sum { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.rp-sum .lbl { font-weight: 700; font-size: 13px; margin-right: 2px; }
+.rp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--surface); font-size: 12.5px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-chip i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--rec); color: #fff; font-weight: 800; font-size: 11.5px; flex: none; }
+/* Home bar: what the clip key saves */
+.home-bar .clipsrc { display: flex; align-items: center; gap: 4px; flex: none; }
+.home-bar .clipsrc:empty { display: none; }
+.home-bar .clipsrc .lbl { font-size: 12px; color: var(--dim); margin-right: 4px; }
+.home-bar .clipsrc .cs { border: 1px solid var(--line); background: none; color: var(--dim); font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.home-bar .clipsrc .cs.on { background: var(--surface); color: var(--text); border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+.home-bar .clipsrc .cs.cs-win { cursor: default; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) { .home-bar .clipsrc .lbl { display: none; } }

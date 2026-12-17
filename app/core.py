@@ -270,14 +270,14 @@ class App:
         if target:
             threading.Thread(target=target, daemon=True).start()
 
-    def toggle_recording(self):
+    def toggle_recording(self, picks=None):
         if self.recorder.recording:
             self.recorder.stop_recording()
         else:
             if not self.recorder.running:
                 self.recorder.start()
                 time.sleep(2)
-            self.recorder.start_recording("manual")
+            self.recorder.start_recording("manual", picks=picks)
 
     def _game_changed(self, old, new):
         log.info("game: %s -> %s", old and old["name"], new and new["name"])
@@ -370,10 +370,20 @@ class App:
 
     def list_windows(self):
         if not IS_WIN:
-            return [{"hwnd": 101, "title": "Roblox", "exe": "RobloxPlayerBeta.exe", "width": 1600, "height": 900, "minimized": False},
-                    {"hwnd": 102, "title": "YouTube - Google Chrome", "exe": "chrome.exe", "width": 1920, "height": 1040, "minimized": False},
-                    {"hwnd": 103, "title": "Discord", "exe": "Discord.exe", "width": 1280, "height": 720, "minimized": False}]
-        return win32.list_windows()
+            wins = [{"hwnd": 101, "title": "Roblox", "exe": "RobloxPlayerBeta.exe", "width": 1600, "height": 900, "minimized": False, "screen": 0},
+                    {"hwnd": 102, "title": "YouTube - Google Chrome", "exe": "chrome.exe", "width": 1920, "height": 1040, "minimized": False, "screen": 1},
+                    {"hwnd": 103, "title": "Discord", "exe": "Discord.exe", "width": 1280, "height": 720, "minimized": False, "screen": 0}]
+            return wins
+        wins, screens = win32.list_windows(), self.list_screens()
+        for w in wins:   # the monitor its centre is on (nearest one if it's off every monitor); NOTE: not yet run on a real multi-monitor PC
+            def dist(sc):
+                if "x" not in sc:
+                    return 1e12
+                dx = max(sc["x"] - w["cx"], 0, w["cx"] - (sc["x"] + sc["width"]))
+                dy = max(sc["y"] - w["cy"], 0, w["cy"] - (sc["y"] + sc["height"]))
+                return dx * dx + dy * dy
+            w["screen"] = min(screens, key=dist)["index"] if screens else 0
+        return wins
 
     def performance(self):
         out = {"available": psutil is not None, "sources": [], "disk": {}}
@@ -683,13 +693,23 @@ class Api:
     def bookmark(self):
         return self.app.recorder.add_bookmark()
 
-    def record(self, on):
+    def record(self, on, picks=None):
+        """Start or stop a recording. picks: the screens/app windows to record, chosen in the Record picker; they're
+        remembered, so the Record hotkey (which can't show the picker over a game) records the same things next time."""
         if on:
-            threading.Thread(target=self.app.toggle_recording if not self.app.recorder.recording else (lambda: None),
+            if picks:
+                self.app.settings.update({"record_picks": picks})
+            threading.Thread(target=(lambda: self.app.toggle_recording(picks or None)) if not self.app.recorder.recording else (lambda: None),
                              daemon=True).start()
         else:
             self.app.recorder.stop_recording()
         return True
+
+    def record_sources(self):
+        """For the Record picker: each monitor, the app windows on each, what was picked last time, what's captured now."""
+        return {"screens": self.app.list_screens(), "windows": [w for w in self.app.list_windows() if not w.get("minimized")],
+                "picks": self.app.settings["record_picks"] or [],
+                "capturing": [r.spec.id for r in self.app.recorder.runners]}
 
     def status(self):
         return self.app.status()

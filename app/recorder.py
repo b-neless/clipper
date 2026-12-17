@@ -546,8 +546,10 @@ class SourceRunner:
 class Recording:
     """A manual or automatic session recording of every source, written piece by piece."""
 
-    def __init__(self, rec, reason, game, include_seconds):
+    def __init__(self, rec, reason, game, include_seconds, runners=None):
         self.rec = rec
+        self.runners = list(runners) if runners is not None else None   # what this recording records (None: every source)
+        self.extra = []     # captures started just for this recording (a screen or app that isn't normally captured)
         self.id = uuid.uuid4().hex[:10]
         self.reason, self.game = reason, game
         self.started = time.time()
@@ -558,7 +560,7 @@ class Recording:
         self.dir.mkdir(parents=True, exist_ok=True)
         self._stop = threading.Event()
         self.tracks = [a.name for a in rec.audio_sources]
-        for runner in list(rec.runners):
+        for runner in self.sources():
             self._open(runner, include=True)
         self._thread = threading.Thread(target=self._loop, daemon=True, name="recording")
         self._thread.start()
@@ -566,10 +568,13 @@ class Recording:
     def elapsed(self):
         return time.time() - self.started + self.preroll
 
+    def sources(self):
+        return list(self.runners) if self.runners is not None else list(self.rec.runners)
+
     def _meta(self, runner, part):
         return {"id": self.id, "game": self.game, "source": runner.spec.label, "started": self.started,
                 "preroll": self.preroll, "markers": self.markers, "tracks": self.tracks, "part": part,
-                "reason": self.reason, "multi": len(self.rec.runners) > 1}
+                "reason": self.reason, "multi": len(self.sources()) > 1}
 
     @staticmethod
     def _new_lines(runner, offset):
@@ -621,7 +626,7 @@ class Recording:
 
     def _loop(self):
         while not self._stop.wait(0.4):
-            for runner in list(self.rec.runners):
+            for runner in self.sources():
                 try:
                     if runner.state == "recording":
                         self._pump(runner)
@@ -638,7 +643,7 @@ class Recording:
     def stop(self):
         self._stop.set()
         self._thread.join(3)
-        for runner in list(self.rec.runners):
+        for runner in self.sources():
             try:
                 if runner.state == "recording":
                     self._pump(runner)
@@ -727,7 +732,11 @@ class Recorder:
 
     def video_specs(self):
         specs = []
-        for i in self.settings["screens"]:
+        screens = self.settings["screens"]
+        if self.settings["clip_every_screen"]:   # the default: every monitor, so a clip always has each screen to pick from
+            found = [s["index"] for s in (getattr(self.app, "screens", None) or [])]
+            screens = found or screens
+        for i in screens:
             specs.append(VideoSpec("screen", f"Screen {i + 1}", index=i))
         for w in self.settings["windows"]:
             from .games import GameDetector
@@ -943,14 +952,47 @@ class Recorder:
         return entries
 
     # -------------------------------------------------------------------- recordings
-    def start_recording(self, reason="manual", game=None):
+    def _pick_runners(self, picks):
+        """The captures a recording takes from: the ones already running for its picks, plus a capture started just for
+        this recording for any screen or app that isn't normally captured (it stops when the recording does)."""
+        chosen, extra = [], []
+        for p in picks or []:
+            if p.get("kind") == "screen":
+                spec = VideoSpec("screen", f"Screen {int(p['index']) + 1}", index=int(p["index"]))
+            elif p.get("kind") == "window" and p.get("exe"):
+                from .games import GameDetector
+                name = GameDetector(self.settings, None).classify({"exe": p["exe"], "title": p.get("title", "")})[0]
+                spec = VideoSpec("window", name or p["exe"], exe=p["exe"], title=p.get("title", ""))
+            else:
+                continue
+            r = next((r for r in list(self.runners) + extra if r.spec.id == spec.id), None)
+            if r is None:
+                r = SourceRunner(self, spec)
+                r.start()
+                extra.append(r)
+            if r not in chosen:
+                chosen.append(r)
+        return chosen, extra
+
+    def start_recording(self, reason="manual", game=None, picks=None):
+        """picks: the screens/app windows to record ([{"kind": "screen", "index"} | {"kind": "window", "exe", "title"}]).
+        None for a manual recording means what you picked last time (the Record hotkey can't show a picker over a game);
+        nothing picked ever, or an automatic session recording, records every source."""
         if self.recording or not self.running:
             return None
         game = game or self.app.games.label_for_clip()
+        if picks is None and reason == "manual":
+            picks = self.settings["record_picks"]
+        chosen, extra = self._pick_runners(picks) if picks else (None, [])
+        if picks and not chosen:
+            chosen, extra = None, []
         include = max(self.settings["clip_seconds"], self.settings["clip_long_seconds"]) \
             if self.settings["record_include_buffer"] else 0
-        include = min(include, max((r.buffered_seconds() for r in self.runners), default=0))
-        self.recording = Recording(self, reason, game, include)
+        if extra:   # something new is being captured just now: start everything at this moment so the videos line up
+            include = 0
+        include = min(include, max((r.buffered_seconds() for r in (chosen or self.runners)), default=0))
+        self.recording = Recording(self, reason, game, include, runners=chosen)
+        self.recording.extra = extra
         self.app.sounds.play("record_start")
         self.app.emit("status", self.status())
         log.info("recording started (%s, %s)", reason, game)
@@ -961,6 +1003,11 @@ class Recorder:
         if not rec:
             return None
         files = rec.stop()
+        for r in rec.extra:   # captures started just for this recording
+            r.stop()
+        for r in rec.extra:
+            r.join()
+            shutil.rmtree(r.root, ignore_errors=True)
         self.app.sounds.play("record_stop")
         self.app.emit("status", self.status())
         threading.Thread(target=self._finish_recording, args=(rec, files), daemon=True).start()
@@ -969,9 +1016,11 @@ class Recorder:
     def _finish_recording(self, rec, files):
         self.app.emit("recording_saving", {"game": rec.game})
         entries = []
+        # every screen/window of one recording belongs together, like a clip's: the editor's "Showing" switcher uses this
+        group = uuid.uuid4().hex[:12] if len(files) > 1 else None
         for ts in files:
             entry = self._finish_ts(ts, rec.game, datetime.fromtimestamp(rec.started), rec.markers, rec.tracks,
-                                    title=f"{rec.game} {'session' if rec.reason == 'session' else 'recording'}")
+                                    title=f"{rec.game} {'session' if rec.reason == 'session' else 'recording'}", group=group)
             if entry:
                 entries.append(entry)
         if entries:
@@ -979,7 +1028,7 @@ class Recorder:
         else:
             self.app.notify("error", "Recording couldn't be saved", "Its pieces are kept for recovery. See the log.")
 
-    def _finish_ts(self, ts, game, stamp, markers, tracks, title):
+    def _finish_ts(self, ts, game, stamp, markers, tracks, title, group=None):
         if not ts.exists() or ts.stat().st_size < 1000:
             ts.unlink(missing_ok=True)
             ts.with_suffix(".json").unlink(missing_ok=True)
@@ -996,7 +1045,7 @@ class Recorder:
         ts.unlink(missing_ok=True)
         ts.with_suffix(".json").unlink(missing_ok=True)
         return self.app.library.add(out, title=f"{title} {stamp:%H:%M}", game=game, source=meta.get("source", ""),
-                                    tracks=tracks, kind="recording", markers=markers)
+                                    tracks=tracks, kind="recording", markers=markers, group=group)
 
     def recover(self):
         """Turn recordings left behind by a crash or power cut back into videos."""
@@ -1004,7 +1053,10 @@ class Recorder:
         if not folder.exists():
             return []
         out = []
-        for ts in sorted(folder.glob("*.ts")):
+        pieces = sorted(folder.glob("*.ts"))
+        rids = [p.name.split("-")[0] for p in pieces]   # <recording id>-<source>-<n>.ts: the same id = the same recording
+        for ts in pieces:
+            rid = ts.name.split("-")[0]
             try:
                 meta = json.loads(ts.with_suffix(".json").read_text())
             except (OSError, ValueError):
@@ -1012,7 +1064,7 @@ class Recorder:
             game = meta.get("game") or "Recovered"
             stamp = datetime.fromtimestamp(meta.get("started") or ts.stat().st_mtime)
             entry = self._finish_ts(ts, game, stamp, meta.get("markers", []), meta.get("tracks", []),
-                                    title=f"Recovered {game} recording")
+                                    title=f"Recovered {game} recording", group=f"rec-{rid}" if rids.count(rid) > 1 else None)
             if entry:
                 out.append(entry)
         if out:

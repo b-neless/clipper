@@ -44,6 +44,8 @@ DEFAULTS = {
     "encoder": "auto",
     "codec": "h264",
     "screens": [0],
+    "clip_every_screen": True,  # clips record every monitor (Screen 1, Screen 2, ...); off = only the monitors in "screens"
+    "record_picks": None,       # what the last recording recorded (screens/app windows picked when pressing Record); None = everything
     "windows": [],              # [{"exe": "RobloxPlayerBeta.exe", "title": "Roblox"}]
     "audio_game": True,         # everything you hear except Discord
     "audio_discord": True,
@@ -94,7 +96,7 @@ DEFAULTS = {
 # Changing any of these restarts the recorder.
 # Settings that need capture restarted. Clip lengths aren't here: the buffer grows to fit without losing anything.
 CAPTURE_KEYS = {"fps", "quality", "bitrate", "resolution", "encoder", "codec",
-                "screens", "windows", "audio_game", "audio_discord", "audio_mic", "mic_device", "audio_apps"}
+                "screens", "clip_every_screen", "windows", "audio_game", "audio_discord", "audio_mic", "mic_device", "audio_apps"}
 
 
 def _merge(default, value):
@@ -144,6 +146,14 @@ def _clean(key, value):
         return sorted({int(x) for x in value})[:8]
     if key == "windows":
         return [{"exe": str(w["exe"]), "title": str(w.get("title", ""))} for w in value][:6]
+    if key == "record_picks":
+        out = []
+        for p in value or []:
+            if p.get("kind") == "screen":
+                out.append({"kind": "screen", "index": int(p["index"])})
+            elif p.get("kind") == "window" and p.get("exe"):
+                out.append({"kind": "window", "exe": str(p["exe"]), "title": str(p.get("title", ""))})
+        return out[:8] or None
     if key in ("audio_apps", "games"):
         return [{"exe": str(a["exe"]), "name": str(a.get("name") or a["exe"])} for a in value][:50]
     if key == "ignored_exes":

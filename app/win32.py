@@ -152,10 +152,12 @@ def list_windows():
             exe = exe_by_pid.get(pid.value, "")
             if not title or title in _SKIP_TITLES or pid.value == own_pid or exe.lower() in _SKIP_EXES:
                 return True
-            rect = RECT()
+            rect, outer = RECT(), RECT()
             user32.GetClientRect(hwnd, ctypes.byref(rect))
+            user32.GetWindowRect(hwnd, ctypes.byref(outer))   # desktop position: which monitor it's on
             out.append({"hwnd": int(hwnd), "title": title, "exe": exe, "pid": pid.value,
                         "width": rect.right, "height": rect.bottom,
+                        "cx": (outer.left + outer.right) // 2, "cy": (outer.top + outer.bottom) // 2,
                         "minimized": bool(user32.IsIconic(hwnd))})
         except Exception:
             log.exception("window enum")

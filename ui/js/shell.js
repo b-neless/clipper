@@ -108,7 +108,7 @@ function captureMenu(x, y) {
     { label: "Screenshot", icon: "shot", k: prettyKey(hk.screenshot), run: () => api("screenshot").catch(errorToast) },
     "-",
     st.session ? { label: "Stop recording", icon: "stop", k: prettyKey(hk.record), run: () => api("record", { on: false }) }
-      : { label: "Start recording", icon: "record", k: prettyKey(hk.record), run: () => api("record", { on: true }) },
+      : { label: "Start recording...", icon: "record", k: prettyKey(hk.record), run: openRecordPicker },
     { label: "Add bookmark", icon: "bookmark", k: prettyKey(hk.bookmark), run: () => api("bookmark"), disabled: !st.session },
     "-",
     { label: "Capture setup", icon: "capture", run: () => go("capture") },

@@ -64,7 +64,7 @@ async function renderHome() {
     h("span", { class: "gt-name" }, g.name), h("span", { class: "gt-n" }, `${g.n} clip${g.n === 1 ? "" : "s"}`));
   put(page,
     h("div", { class: "home medal" },
-      h("header", { class: "home-bar" }, h("div", { class: "status", id: "home-status" }), h("div", { class: "acts", id: "home-acts" })),
+      h("header", { class: "home-bar" }, h("div", { class: "status", id: "home-status" }), h("div", { class: "clipsrc", id: "home-clipsrc" }), h("div", { class: "acts", id: "home-acts" })),
       vids.length ? [
         homeRow("Catch up", recent, { badge: fresh ? `${fresh} new` : null, more: () => go("library") }),
         h("section", { class: "home-continue", id: "home-projects", hidden: true }),
@@ -99,6 +99,14 @@ function homeStatus() {
   const game = st.game?.name;
   put($("#home-status"), h("span", { class: "dot " + dot }), h("span", { class: "st-text" }, text),
     h("span", { class: "game" + (game ? "" : " none") }, ic("gamepad"), game || "Waiting for game"), action);
+  const cs = $("#home-clipsrc"), sel = clipScreens(), wins = s.settings?.windows || [];
+  const ck = JSON.stringify([s.screens, sel, wins]);
+  if (cs && cs.dataset.k !== ck) {   // what the clip key saves: click a monitor to leave it out (or put it back)
+    cs.dataset.k = ck;
+    put(cs, h("span", { class: "lbl" }, "Clips"), (s.screens || []).map((x) => h("button", { class: "cs" + (sel.includes(x.index) ? " on" : ""), "aria-pressed": String(sel.includes(x.index)),
+      "data-tip": sel.includes(x.index) ? `Clips include ${x.label}. Click to leave it out.` : `Click to clip ${x.label} too`, onclick: () => toggleClipScreen(x.index) }, x.label)),
+      wins.map((w) => h("span", { class: "cs on cs-win", "data-tip": "An app window. Change it in Capture setup." }, w.title || w.exe)));
+  }
   const acts = $("#home-acts");
   const key = `${live}${!!st.session}${st.recording}${!!st.filling}${len}${hk.clip}`;
   if (acts.dataset.k === key) return;
@@ -108,7 +116,7 @@ function homeStatus() {
     st.filling ? h("button", { class: "btn primary", onclick: () => api("save_now") }, "Save now")
       : h("button", { class: "btn primary", disabled: !s.ffmpeg?.found, onclick: () => api("clip_now"), "data-tip": `Save the last ${fmtLen(len)}` }, ic("film"), "Save clip", h("kbd", {}, prettyKey(hk.clip) || "F8")),
     st.session ? h("button", { class: "btn rec", onclick: () => api("record", { on: false }) }, ic("stop"), "Stop")
-      : h("button", { class: "btn", disabled: !on, onclick: () => api("record", { on: true }) }, ic("record"), "Record"),
+      : h("button", { class: "btn", disabled: !on, onclick: openRecordPicker, "data-tip": "Pick what to record" }, ic("record"), "Record"),
     h("button", { class: "btn", disabled: !on, onclick: () => api("screenshot") }, ic("shot"), "Screenshot"));
 }
 
@@ -183,16 +191,12 @@ function renderCapture() {
     ready,
     notes,
     h("div", { class: "section" }, h("header", {}, h("h2", {}, "Monitors"),
-      screens.length > 1 && screens.some((sc) => !s.screens.includes(sc.index)) ? h("button", { class: "btn ghost", onclick: () => saveSettings({ screens: screens.map((sc) => sc.index) }) }, "Record all") : null,
+      screens.length > 1 && !s.clip_every_screen ? h("button", { class: "btn ghost", onclick: () => saveSettings({ clip_every_screen: true }) }, "Record all") : null,
       h("button", { class: "btn ghost", onclick: async () => { await api("screens", { refresh: true }); loadState(); } }, ic("refresh"), "Refresh")),
       h("p", { class: "hint" }, screens.length > 1 ? "Pick the monitors to capture. Each one is saved as its own video, and every clip grabs the last few minutes of each." : "Each monitor is saved as its own video. Add more monitors to pick between them."),
       h("div", { class: "screens" }, screens.map((sc) => {
-        const on = s.screens.includes(sc.index);
-        return h("button", { class: "screen" + (on ? " on" : ""), "data-screen": sc.index, "aria-pressed": on, onclick: () => {
-            const next = on ? s.screens.filter((i) => i !== sc.index) : [...s.screens, sc.index];
-            if (!next.length && !s.windows.length) return toast("Keep at least one monitor or window", "Waver needs something to record.", { kind: "error" });
-            saveSettings({ screens: next });
-          } },
+        const on = clipScreens().includes(sc.index);
+        return h("button", { class: "screen" + (on ? " on" : ""), "data-screen": sc.index, "aria-pressed": on, onclick: () => toggleClipScreen(sc.index) },
           h("div", { class: "shot" }, h("img", { src: `${BASE}live/screen/${sc.index}.jpg?t=${Date.now()}`, alt: "" }), sc.primary ? h("span", { class: "tag" }, "Primary") : null),
           h("div", { class: "row" }, h("span", { class: "check" + (on ? " on" : ""), html: icon("check") }), h("b", {}, sc.label), sc.width ? h("span", { class: "res" }, `${sc.width}×${sc.height}`) : null,
             h("span", { class: "rec-state", "data-state": `screen-${sc.index}` })));
@@ -381,6 +385,7 @@ function renderSettings(arg) {
       row("clips", "clip_seconds", "Clip length", "How far back the clip key goes", segc(c.clip_lengths.filter((v) => v <= 300).map((v) => [v, fmtLen(v)]), s.clip_seconds, (v) => saveSettings({ clip_seconds: v })),
         h("input", { type: "number", min: 5, max: 1800, value: s.clip_seconds, style: { width: "80px" }, "aria-label": "Custom clip length", onchange: (e) => saveSettings({ clip_seconds: +e.target.value }) }), h("span", { class: "hint" }, "seconds")),
       row("clips", "clip_long_seconds", "Long clip length", "For the long clip key", segc([[60, "1m"], [120, "2m"], [180, "3m"], [300, "5m"], [600, "10m"]], s.clip_long_seconds, (v) => saveSettings({ clip_long_seconds: v }))),
+      row("clips", "clip_every_screen", "Clip every monitor", "Each clip saves Screen 1, Screen 2 and so on as separate videos, so you can pick the right one in the editor. Off: only the monitors you pick in Capture setup or on Home.", sw(s.clip_every_screen, (v) => saveSettings({ clip_every_screen: v }), { label: "Clip every monitor" })),
       row("clips", "clip_fill", "Always save the full length", "", sw(s.clip_fill, (v) => saveSettings({ clip_fill: v }), { label: "Always save the full length" })),
       row("clips", "post_roll", "Keep recording after the key", "Adds the next few seconds to the clip, for when you press it early", segc([[0, "Off"], [3, "3s"], [5, "5s"], [10, "10s"]], s.post_roll, (v) => saveSettings({ post_roll: v }))),
       row("clips", "record_mode", "Full recordings", "Record whole game sessions automatically, or only with the record key", segc([["manual", "When I press record"], ["sessions", "Every game session"]], s.record_mode, (v) => saveSettings({ record_mode: v }))),

@@ -1,7 +1,7 @@
 """End-to-end UI walk-through in preview mode with Playwright. Screenshots land in tests/shots/.
 Needs: pip install playwright, and a Chrome/Chromium (set WAVER_CHROME to its path).
 Run from the repo root: python tests/ui_test.py"""
-import json, os, subprocess, sys, tempfile, time
+import json, re, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -27,6 +27,8 @@ shots = ROOT / "tests" / "shots"; shots.mkdir(exist_ok=True)
 for old in shots.glob("*.png"): old.unlink()
 errors = []
 STEP = [0]
+_css = re.sub(r"/\*.*?\*/", "", (ROOT / "ui" / "style.css").read_text(), flags=re.S)   # an unclosed block silently swallows every rule after it
+if _css.count("{") != _css.count("}"): errors.append(f"style.css has unbalanced braces: {_css.count('{')} open, {_css.count('}')} close")
 
 
 def shot(pg, name, full=False):
@@ -576,6 +578,52 @@ try:
             print("game tile ->", gf)
             if '"page":"library"' not in gf or '"game":"all"' in gf: errors.append(f"a game tile should open the library filtered to that game: {gf}")
             pg.evaluate("LV.game = 'all'")
+        # a full recording of several screens: its videos are grouped, and the editor shows the screen switcher for it
+        pg.evaluate("api('record', {on: true})"); time.sleep(6); pg.evaluate("api('record', {on: false})")
+        wait_js(pg, "S.lib && S.lib.items.filter(e => e.kind === 'recording').length >= 2", 90); time.sleep(1)
+        recg = json.loads(pg.evaluate("JSON.stringify(S.lib.items.filter(e => e.kind === 'recording').map(e => [e.source, e.group]))"))
+        print("recording sources + groups:", recg)
+        if len({g for _, g in recg}) != 1 or not recg[0][1]: errors.append(f"a recording's screens should be saved as one group: {recg}")
+        rid = pg.evaluate("S.lib.items.find(e => e.kind === 'recording').id")
+        pg.evaluate(f"openEditor('{rid}')"); wait_js(pg, f"Ed.id === '{rid}' && !!Ed.a", 60); time.sleep(1)
+        n_rec_scr = pg.eval_on_selector_all("#ed-screens .ed-scr", "e => e.length")
+        pg.evaluate("S.lib.items.forEach(e => { if (e.kind === 'recording') e.group = null; }); renderScreens()")   # like a recording saved before grouping
+        n_old_scr = pg.eval_on_selector_all("#ed-screens .ed-scr", "e => e.length")
+        print("recording screen switcher:", n_rec_scr, "| for an older ungrouped recording:", n_old_scr)
+        if n_rec_scr < 2: errors.append(f"the editor should offer the other screens of a recording, got {n_rec_scr}")
+        if n_old_scr < 2: errors.append(f"older recordings (saved before grouping) should still get the switcher, got {n_old_scr}")
+        shot(pg, "editor_recording_screens")
+        pg.evaluate("loadLibrary()"); pg.click("#ed-back") if pg.query_selector("#ed-back") else None; time.sleep(0.5)
+        # Record picker (like OBS): monitors down the side; for each, the whole screen + the apps on it; numbered picks
+        pg.evaluate("go('home')"); time.sleep(0.8)
+        pg.click("[data-page=home] .home-bar .acts button:has-text('Record')"); wait_js(pg, "!!document.querySelector('#rp .rp-tile')", 20); time.sleep(0.6)
+        tabs = pg.eval_on_selector_all("#rp .rp-scr b", "e => e.map(x => x.textContent)")
+        s1 = pg.eval_on_selector_all("#rp .rp-tile b", "e => e.map(x => x.textContent)")
+        pg.click("#rp [data-pick='window-discord.exe']"); time.sleep(0.3)
+        pg.click("#rp .rp-scr >> nth=1"); time.sleep(0.4)
+        s2 = pg.eval_on_selector_all("#rp .rp-tile b", "e => e.map(x => x.textContent)")
+        pg.click("#rp [data-pick='screen-1']"); time.sleep(0.3)
+        badges = pg.evaluate("JSON.stringify([...document.querySelectorAll('#rp .rp-tile.on')].map(t => [t.dataset.pick, t.querySelector('.rp-n')?.textContent]))")
+        chips = pg.eval_on_selector_all("#rp .rp-chip", "e => e.map(x => x.textContent)")
+        go = pg.text_content("#rp-go")
+        shot(pg, "record_picker")
+        print("record picker tabs:", tabs, "| Screen 1 tiles:", s1, "| Screen 2 tiles:", s2, "| picked:", chips, badges, "| button:", go)
+        if tabs != ["Screen 1", "Screen 2"]: errors.append(f"the picker should list each monitor: {tabs}")
+        if not (s1 and s1[0] == "Whole Screen 1" and "Discord" in s1 and "Roblox" in s1 and "YouTube - Google Chrome" not in s1): errors.append(f"Screen 1 should show the whole screen and the apps on it: {s1}")
+        if not (s2 and s2[0] == "Whole Screen 2" and "YouTube - Google Chrome" in s2): errors.append(f"Screen 2 should show its own apps: {s2}")
+        if len(chips) != 3 or not chips[1].startswith("2") or "Discord" not in chips[1] or not chips[2].startswith("3"): errors.append(f"picks should be numbered in the order they were picked: {chips}")
+        if "Record 3 things" not in (go or ""): errors.append(f"the record button should say how many: {go}")
+        pg.click(".modal button:has-text('Cancel')"); time.sleep(0.3)
+        # Home: what clips save - every monitor by default; click one to leave it out, again to put it back
+        hc0 = pg.eval_on_selector_all("[data-page=home] .clipsrc .cs:not(.cs-win)", "e => e.map(x => [x.textContent, x.classList.contains('on')])")
+        pg.click("[data-page=home] .clipsrc .cs:has-text('Screen 2')"); time.sleep(1.2)
+        off = pg.evaluate("JSON.stringify({every: S.state.settings.clip_every_screen, screens: S.state.settings.screens})")
+        pg.click("[data-page=home] .clipsrc .cs:has-text('Screen 2')"); time.sleep(1.2)
+        on = pg.evaluate("S.state.settings.clip_every_screen")
+        print("home clip chips:", hc0, "| Screen 2 off ->", off, "| back on -> every:", on)
+        if not hc0 or not all(o for _, o in hc0): errors.append(f"clips should record every monitor by default: {hc0}")
+        if '"every":false' not in off or '"screens":[0]' not in off.replace(" ", ""): errors.append(f"clicking a monitor off on Home should leave it out of clips: {off}")
+        if on is not True: errors.append("clicking it back on should return to every monitor")
         pg.click("[data-nav=exports]"); time.sleep(1)
         shot(pg, "exports_done")
 
