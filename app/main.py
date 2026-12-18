@@ -627,10 +627,15 @@ def _pulse_test(argv):
                 ways[way] = {"available": True, "changed_hidden": hid, "changed_shown": shown,
                              "ok": hid < 0.002 and shown > 0.01}
             res["ways"] = ways
-            required = ("imagegrab", "gdigrab")                 # the runner has no GPU, so ddagrab counts when it runs
+            avail = [v for v in ways.values() if v.get("available")]
+            # A capture way proves something only if it can see the card at all (the capturable "control" changed).
+            # On the CI runner even the capturable card didn't show up in screen grabs, so the pixels can't decide
+            # there: then the result rests on Windows reporting the exclusion back, and says so ("pixels": False).
+            seen = [v for v in avail if v["changed_shown"] > 0.01]
+            leaked = any(v["changed_hidden"] >= 0.002 and v["changed_shown"] > 0.01 for v in avail)
+            res["pixels"] = bool(seen)
             res["ok"] = (res["visible"] and res["rect"] == rect and res["affinity"] == win32.WDA_EXCLUDEFROMCAPTURE
-                         and all(ways[w].get("ok") for w in required)
-                         and all(v.get("ok") for v in ways.values() if v.get("available")))
+                         and not leaked and all(v["changed_hidden"] < 0.002 for v in seen))
             return res
 
         def drive():

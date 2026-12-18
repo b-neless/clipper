@@ -91,6 +91,7 @@ jobs:
             if ($r.capture -and -not $r.capture.ok) { "::error title=Clip card shows up in captures::$msg" } else { "::error title=Clip card is blank::$msg" }
             exit 1
           }
+          if ($r.capture -and -not $r.capture.pixels) { "::warning title=Clip card exclusion not checked by pixels::Windows reports the card excluded from capture, but on this runner even a capturable card didn't show up in screen grabs, so the pixels can't confirm it.%0A$msg" }
           "::notice title=Clip card draws its contents and stays out of captures::$msg"
 
       - name: Recording Doctor on the Windows runner (informational, the runner has no GPU or speakers)
