@@ -158,7 +158,8 @@ class Library:
             self.on_change()
 
     # ----------------------------------------------------------------- entries
-    def add(self, path, title, game, source="", tracks=(), group=None, kind="clip", parent=None, markers=None):
+    def add(self, path, title, game, source="", tracks=(), group=None, kind="clip", parent=None, markers=None,
+            primary=False):
         path = Path(path)
         info = self.ff.probe(path) if self.ff.ok else {}
         eid = uuid.uuid4().hex[:12]
@@ -168,7 +169,8 @@ class Library:
                  "width": info.get("width"), "height": info.get("height"), "fps": info.get("fps"),
                  "codec": info.get("codec"), "tracks": list(tracks), "kind": kind, "parent": parent,
                  "favorite": False, "source": source, "group": group, "size": path.stat().st_size,
-                 "folders": [], "markers": list(markers or []), "notes": ""}
+                 "folders": [], "markers": list(markers or []), "notes": "",
+                 "primary": bool(primary)}   # of a group (one save of several screens): the one you were looking at
         with self._lock:
             self.entries[eid] = entry
             self._save()

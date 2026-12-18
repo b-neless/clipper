@@ -58,6 +58,15 @@ Transitions are rendered on the processor, frame by frame, before the rest of th
 several times faster, and only the frames inside transitions pay this. The export's progress bar includes it.
 In the preview the sound switches at the middle of a transition; the export crossfades it.
 
+## Measured on Linux only: start-at-press, sleep and restart handling
+Recording start times, the sleep simulation (pausing the app and FFmpeg) and capture restarts were measured on Linux with a test capture source. Real Desktop Duplication / window capture, GPU encoders and how Windows clocks behave across sleep weren't measured. A capture started just for a recording (an app that wasn't being captured) can only start at its first frame, about 0.2 s after the press here and likely 0.5-3 s on Windows.
+
+## After a capture restart there's a gap in the middle of a recording
+The parts are joined, but the second or two while FFmpeg comes back isn't recorded.
+
+## Gizmo test: gradient-and-glow text colour check fails in the Linux test environment
+`tests/gizmo_test.py` "a gradient and glow style exports with the preview's colours" fails on this Linux box both before and after the Dec 18 changes (same numbers), so it isn't caused by them; not yet investigated (likely the headless browser's rendering of the glow).
+
 ## Other limits
 - **The clip card can't show over exclusive full-screen games.** It's a window that never takes focus, so it appears over borderless and windowed games (most games' default) but not over exclusive full screen; there Waver doesn't try (drawing a window over exclusive full screen can minimise the game) and only the clip sound plays. ShadowPlay and similar tools draw inside the game with an injected overlay; Waver doesn't inject into games (anti-cheat). Leaving the card out of captures needs Windows 10 2004 or later; on older Windows it can show up in a full-screen recording.
 - **The clip card hasn't been run over a real game yet.** The window styles, focus and capture exclusion were checked on the Windows CI runner with test windows; the pywebview card itself, multiple monitors, DPI scaling and Alt+Tab were not tried on a real PC.

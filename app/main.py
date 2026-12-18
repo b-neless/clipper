@@ -348,6 +348,7 @@ class PulseCard:
         self.timer = None
         self.lock = threading.Lock()
         self.last_saved, self.count, self.shown_at = 0.0, 0, 0.0
+        self.card_kind, self.card_quick = None, False   # what the card on screen is showing
         self.applied = {}
 
     def cfg(self):
@@ -395,6 +396,18 @@ class PulseCard:
             win32.park_overlay(self.hwnd)  # keep it off screen and hidden until a clip actually shows it
             log.info("clip card window ready: %s", self.applied)
         return self.hwnd
+
+    def _hidden_from_captures(self):
+        """True only if the card is left out of every capture right now. Checked before EVERY show, not just when the
+        handle was found: the 'saving' card is on screen during the post-roll, i.e. inside the very clip being saved,
+        and the 'saved' card ends up in the next clip's buffer, so a card that can be captured must never be shown."""
+        if win32.is_excluded_from_capture(self.hwnd):
+            return True
+        self.applied.update(win32.exclude_window_from_capture(self.hwnd))  # lost (new handle, reset)? put it back once
+        if not self.applied.get("excluded_from_capture"):
+            log.warning("clip card not shown: it can't be left out of captures here (%s)", self.applied)
+            return False
+        return True
 
     def _spot(self, cfg, minimal):
         """Where the card goes (real pixels) and how big, on the chosen screen and at its scaling."""
@@ -450,6 +463,10 @@ class PulseCard:
             else:
                 hold = self.HOLD[event]
             payload["ms"] = int(hold * 1000)
+            # the clip's file is ready while its "Clipped" card is still up: fill that card in instead of sliding in again
+            update = event == "clip_saved" and self.card_kind == "saving" and self.card_quick
+            payload["update"] = update
+            self.card_kind, self.card_quick = event, event == "saving" and not float(data.get("wait") or 0) > 0.5
             spot = self._spot(cfg, style == "minimal") if win32.IS_WIN else None
             if spot:
                 payload["zoom"] = spot[4]
@@ -458,7 +475,9 @@ class PulseCard:
                 self.timer.cancel()
             self.shown_at = now  # set before showing so a slide started below can tell if a newer card takes over
             try:
-                if spot and self._hwnd():
+                if update:
+                    pass   # already on screen, in place
+                elif spot and self._hwnd() and self._hidden_from_captures():
                     self._present(spot, style, payload["animation"], payload["side"], now)
                 elif not win32.IS_WIN and self.pw is not None:
                     self.pw.show()  # dev preview; on Windows a card with no styled handle is skipped (the sound still plays)
@@ -501,6 +520,7 @@ class PulseCard:
         with self.lock:
             if token is not None and token != self.shown_at:
                 return  # a newer card took over while this timer was waiting
+            self.card_kind = None
             try:
                 if self.hwnd:
                     win32.park_overlay(self.hwnd)  # hide and move off screen, so a stray repaint never lands on the game
@@ -514,7 +534,12 @@ def _pulse_test(argv):
     """Release-build check that the clip card really draws its page. Opens the real card window, shows a card and reads
     its pixels: a card that's only its background colour (or white) has no text in it. The card shipped like that twice,
     and nothing caught it because no check ever opened a real WebView2 window. Shows it once the old way (SetWindowPos
-    only) for comparison, then the app's way, and saves both pictures next to the JSON report."""
+    only) for comparison, then the app's way, and saves both pictures next to the JSON report.
+
+    Then proves the opposite with the card's capture exclusion back on: the card is shown the app's way and the screen is
+    captured the ways Waver captures it (PIL/GDI, FFmpeg gdigrab, FFmpeg ddagrab where the runner can) - the card's spot
+    must look exactly like the desktop with the card hidden. Exclusion is then dropped again and the same capture must
+    show the card, so a pass can't come from a card that simply wasn't there."""
     out = Path(argv[0]) if argv else data_dir() / "pulse_test.json"
     report = {"ok": False, "stage": "start"}
     app = None
@@ -547,6 +572,67 @@ def _pulse_test(argv):
             bright = sum(1 for p in px if sum(p) > 450) / max(1, len(px))   # light text on the dark card
             return {"rect": r, "bright": round(bright, 4), "colours": len(set(px)), "visible": bool(win32.user32.IsWindowVisible(card.hwnd))}
 
+        def grabs(rect, tag):
+            """The card's spot, captured the ways Waver captures a screen. None for a way this PC can't do."""
+            from PIL import Image, ImageGrab
+            from . import ffmpeg_tools
+            box = (rect["x"], rect["y"], rect["x"] + rect["w"] // 2 * 2, rect["y"] + rect["h"] // 2 * 2)
+            shots = {"imagegrab": ImageGrab.grab(bbox=box, all_screens=True).convert("RGB")}
+            mon = win32.monitors()[0]   # look["monitor"] = "1": the card is on the main screen, ddagrab output 0
+            for way, src, hw in (("gdigrab", ffmpeg_tools.gdi_source(rect, 10), False),   # Waver's compatibility capture
+                                 ("ddagrab", ffmpeg_tools.screen_source(0, 10), True)):   # Waver's normal screen capture
+                f = out.with_name(f"pulse_hidden_{way}_{tag}.png")
+                f.unlink(missing_ok=True)
+                img = None
+                if (way != "ddagrab" or app.ff.has_ddagrab) and app.ff.grab_frame(src, f, height=0, hw=hw):
+                    img = Image.open(f).convert("RGB")
+                    if way == "ddagrab":   # the whole monitor: cut out the card's spot
+                        img = img.crop((box[0] - mon["x"], box[1] - mon["y"], box[2] - mon["x"], box[3] - mon["y"]))
+                shots[way] = img
+            shots["imagegrab"].save(out.with_name(f"pulse_hidden_imagegrab_{tag}.png"))
+            return shots
+
+        def changed(a, b):
+            """Share of pixels that differ clearly between two pictures of the same spot (the card's text is far
+            brighter than anything behind it, so a visible card changes well over 1% of them)."""
+            if a is None or b is None or a.size != b.size:
+                return None
+            from PIL import ImageChops
+            d = ImageChops.difference(a, b).getdata()
+            return round(sum(1 for p in d if sum(p) > 60) / max(1, len(d)), 4)
+
+        def hidden_check(clip, rect):
+            res = {"ok": False}
+            card.hide()
+            time.sleep(1.0)
+            before = grabs(rect, "before")                      # the desktop with no card
+            del card._hidden_from_captures                      # back to the app's own rule: shown only if excluded
+            card.event("clip_saved", clip)
+            time.sleep(1.8)
+            res["visible"] = bool(win32.user32.IsWindowVisible(card.hwnd))
+            res["rect"] = win32.window_rect(card.hwnd)
+            res["affinity"] = win32.display_affinity(card.hwnd)
+            res["applied"] = dict(card.applied)
+            during = grabs(rect, "during")                      # card on screen, left out of captures
+            win32.allow_capture(card.hwnd)
+            time.sleep(0.6)
+            control = grabs(rect, "control")                    # same card, capturable: must show up
+            card.hide()
+            ways = {}
+            for way in ("imagegrab", "gdigrab", "ddagrab"):
+                hid, shown = changed(during.get(way), before.get(way)), changed(control.get(way), before.get(way))
+                if hid is None or shown is None:
+                    ways[way] = {"available": False}
+                    continue
+                ways[way] = {"available": True, "changed_hidden": hid, "changed_shown": shown,
+                             "ok": hid < 0.002 and shown > 0.01}
+            res["ways"] = ways
+            required = ("imagegrab", "gdigrab")                 # the runner has no GPU, so ddagrab counts when it runs
+            res["ok"] = (res["visible"] and res["rect"] == rect and res["affinity"] == win32.WDA_EXCLUDEFROMCAPTURE
+                         and all(ways[w].get("ok") for w in required)
+                         and all(v.get("ok") for v in ways.values() if v.get("available")))
+            return res
+
         def drive():
             try:
                 report["stage"] = "loading"
@@ -559,6 +645,8 @@ def _pulse_test(argv):
                     time.sleep(0.3)
                 report["page_connected"] = server.has_clients()
                 win32.allow_capture(card.hwnd)
+                # these first two looks read the card's own pixels, so keep it capturable while they show it
+                card._hidden_from_captures = lambda: win32.allow_capture(card.hwnd) or True
                 clip = {"game": "Pulse Check", "entries": [{"id": "none", "duration": 42, "game": "Pulse Check"}], "failed": []}
                 report["stage"] = "old way"
                 real_show = win32.show_overlay
@@ -574,7 +662,10 @@ def _pulse_test(argv):
                 card.event("clip_saved", clip)
                 report["app_way"] = measure("app")
                 a = report["app_way"]
-                report["ok"] = a["visible"] and a["bright"] > 0.004 and a["colours"] > 12
+                draws = a["visible"] and a["bright"] > 0.004 and a["colours"] > 12
+                report["stage"] = "left out of captures"
+                report["capture"] = hidden_check(clip, a["rect"])
+                report["ok"] = bool(draws and report["capture"]["ok"])
                 report["stage"] = "done"
             except Exception as e:
                 log.exception("clip card check")

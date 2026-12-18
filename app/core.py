@@ -61,6 +61,8 @@ class App:
         self.live_dir = Path(tempfile.gettempdir()) / "waver_live"
         self.live_dir.mkdir(exist_ok=True)
         self._live_lock = threading.Lock()
+        self._screens_lock = threading.Lock()   # one monitor probe at a time (boot and the Record picker can overlap)
+        self._screens_at = 0.0                  # when the last probe finished, so a failed probe isn't redone on every call
         self.api = Api(self)
         self.pulse = None           # optional in-game notification window (main.py)
         self.tray = None            # system tray icon, when available (main.py)
@@ -275,8 +277,7 @@ class App:
             self.recorder.stop_recording()
         else:
             if not self.recorder.running:
-                self.recorder.start()
-                time.sleep(2)
+                self.recorder.start()   # no wait: the recording takes every piece from the capture's first frame
             self.recorder.start_recording("manual", picks=picks)
 
     def _game_changed(self, old, new):
@@ -307,8 +308,17 @@ class App:
 
     # ------------------------------------------------------------ capture info
     def list_screens(self, refresh=False):
-        if self.screens and not refresh:
+        if not refresh and (self.screens or time.time() - self._screens_at < 60):
             return self.screens
+        with self._screens_lock:
+            if not refresh and (self.screens or time.time() - self._screens_at < 60):
+                return self.screens   # another thread just probed
+            try:
+                return self._probe_screens()
+            finally:
+                self._screens_at = time.time()
+
+    def _probe_screens(self):
         screens = []
         if not self.ff.ok:
             return screens
@@ -368,21 +378,42 @@ class App:
                     return None
             return out if self.ff.grab_frame(src, out, hw=hw) else (out if out.exists() else None)
 
+    def screen_at(self, x, y):
+        """Index of the screen a desktop point is on (the nearest one if it's off every screen), or 0."""
+        def dist(sc):
+            if "x" not in sc:
+                return 1e12
+            dx = max(sc["x"] - x, 0, x - (sc["x"] + sc["width"]))
+            dy = max(sc["y"] - y, 0, y - (sc["y"] + sc["height"]))
+            return dx * dx + dy * dy
+        screens = self.list_screens()
+        return min(screens, key=dist)["index"] if screens else 0
+
+    def focused_screen(self):
+        """The screen the player is looking at: the focused window's. When that's Waver itself (Save clip pressed in
+        the app), the game's window if one is running, else the most recent other app window."""
+        if not IS_WIN:
+            return 0
+        fg = win32.foreground_point()
+        if fg and fg[2] != os.getpid():
+            return self.screen_at(fg[0], fg[1])
+        game = self.games.current
+        w = win32.find_window(game["exe"]) if game else None
+        if not w:
+            w = next(iter(win32.list_windows()), None)   # z-order: the app used last
+        if w:
+            return self.screen_at(w["cx"], w["cy"])
+        return self.screen_at(fg[0], fg[1]) if fg else 0
+
     def list_windows(self):
         if not IS_WIN:
             wins = [{"hwnd": 101, "title": "Roblox", "exe": "RobloxPlayerBeta.exe", "width": 1600, "height": 900, "minimized": False, "screen": 0},
                     {"hwnd": 102, "title": "YouTube - Google Chrome", "exe": "chrome.exe", "width": 1920, "height": 1040, "minimized": False, "screen": 1},
                     {"hwnd": 103, "title": "Discord", "exe": "Discord.exe", "width": 1280, "height": 720, "minimized": False, "screen": 0}]
             return wins
-        wins, screens = win32.list_windows(), self.list_screens()
-        for w in wins:   # the monitor its centre is on (nearest one if it's off every monitor); NOTE: not yet run on a real multi-monitor PC
-            def dist(sc):
-                if "x" not in sc:
-                    return 1e12
-                dx = max(sc["x"] - w["cx"], 0, w["cx"] - (sc["x"] + sc["width"]))
-                dy = max(sc["y"] - w["cy"], 0, w["cy"] - (sc["y"] + sc["height"]))
-                return dx * dx + dy * dy
-            w["screen"] = min(screens, key=dist)["index"] if screens else 0
+        wins = win32.list_windows()
+        for w in wins:   # NOTE: not yet run on a real multi-monitor PC
+            w["screen"] = self.screen_at(w.get("cx", 0), w.get("cy", 0))
         return wins
 
     def performance(self):
@@ -697,17 +728,30 @@ class Api:
         """Start or stop a recording. picks: the screens/app windows to record, chosen in the Record picker; they're
         remembered, so the Record hotkey (which can't show the picker over a game) records the same things next time."""
         if on:
+            if self.app.recorder.recording:
+                raise ValueError("Waver is already recording. Stop that recording first.")
             if picks:
                 self.app.settings.update({"record_picks": picks})
-            threading.Thread(target=(lambda: self.app.toggle_recording(picks or None)) if not self.app.recorder.recording else (lambda: None),
-                             daemon=True).start()
+
+            def start():
+                try:
+                    self.app.toggle_recording(picks or None)
+                    if not self.app.recorder.recording:
+                        self.app.notify("error", "Recording didn't start", "Capture isn't running. Capture setup shows why.")
+                except Exception as e:
+                    log.exception("start recording")
+                    self.app.notify("error", "Recording didn't start", str(e) or e.__class__.__name__)
+            threading.Thread(target=start, daemon=True).start()
         else:
             self.app.recorder.stop_recording()
         return True
 
     def record_sources(self):
         """For the Record picker: each monitor, the app windows on each, what was picked last time, what's captured now."""
-        return {"screens": self.app.list_screens(), "windows": [w for w in self.app.list_windows() if not w.get("minimized")],
+        wins = self.app.list_windows()
+        return {"screens": self.app.list_screens(), "windows": wins,
+                # the screen to open on: the one with the app you used last before switching to Waver
+                "focus_screen": next((w["screen"] for w in wins if not w.get("minimized")), None),
                 "picks": self.app.settings["record_picks"] or [],
                 "capturing": [r.spec.id for r in self.app.recorder.runners]}
 

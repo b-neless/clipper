@@ -51,7 +51,7 @@ addEventListener("resize", () => isPage("home") && $$(".hrow").forEach(rowArrows
 function openGame(game) { go("library"); Object.assign(LV, { kind: "all", game, page: 1 }); renderLibrary(); }   // set after going: opening the library resets its filters
 async function renderHome() {
   const page = pageEl("home");
-  const items = S.lib.items, vids = items.filter((e) => e.kind !== "screenshot");
+  const items = S.lib.items, vids = oneCardPerSave(items.filter((e) => e.kind !== "screenshot"));
   const recent = vids.slice(0, Math.max(12, homeCount()));
   LV.grid = recent;
   const hk = S.state?.settings.hotkeys || {};
@@ -116,7 +116,7 @@ function homeStatus() {
     st.filling ? h("button", { class: "btn primary", onclick: () => api("save_now") }, "Save now")
       : h("button", { class: "btn primary", disabled: !s.ffmpeg?.found, onclick: () => api("clip_now"), "data-tip": `Save the last ${fmtLen(len)}` }, ic("film"), "Save clip", h("kbd", {}, prettyKey(hk.clip) || "F8")),
     st.session ? h("button", { class: "btn rec", onclick: () => api("record", { on: false }) }, ic("stop"), "Stop")
-      : h("button", { class: "btn", disabled: !on, onclick: openRecordPicker, "data-tip": "Pick what to record" }, ic("record"), "Record"),
+      : h("button", { class: "btn", disabled: !s.ffmpeg?.found, onclick: () => openRecordPicker(), "data-tip": "Pick what to record" }, ic("record"), "Record"),
     h("button", { class: "btn", disabled: !on, onclick: () => api("screenshot") }, ic("shot"), "Screenshot"));
 }
 

@@ -79,16 +79,19 @@ jobs:
             "::error title=Self-test failed::" + (($r.results | Where-Object { -not $_.ok } | ForEach-Object { "$($_.name): $($_.detail)" }) -join '%0A'); exit 1 }
           "::notice title=Self-test passed::" + (($r.results | ForEach-Object { "$($_.name): $($_.detail)" }) -join '%0A')
 
-      - name: Clip card draws its contents (opens the real card window and reads its pixels)
+      - name: Clip card draws its contents and stays out of captures (opens the real card window and reads its pixels)
         shell: pwsh
         run: |
           $p = Start-Process dist/Waver/Waver.exe -ArgumentList '--pulse-test', "$PWD\pulse.json" -PassThru
           if (-not $p.WaitForExit(150000)) { $p.Kill(); "::error title=Clip card check hung::Waver.exe --pulse-test didn't finish in 150s"; exit 1 }
           if (-not (Test-Path pulse.json)) { "::error title=Clip card check didn't run::Waver.exe exited with $($p.ExitCode) and wrote no report"; exit 1 }
           $r = Get-Content pulse.json -Raw | ConvertFrom-Json
-          $msg = "page connected: $($r.page_connected)%0Aold way (SetWindowPos only): $($r.old_way | ConvertTo-Json -Compress)%0Aapp way: $($r.app_way | ConvertTo-Json -Compress)%0Aerror: $($r.error)"
-          if (-not $r.ok) { "::error title=Clip card is blank::$msg"; exit 1 }
-          "::notice title=Clip card draws its contents::$msg"
+          $msg = "page connected: $($r.page_connected)%0Aold way (SetWindowPos only): $($r.old_way | ConvertTo-Json -Compress)%0Aapp way: $($r.app_way | ConvertTo-Json -Compress)%0Aleft out of captures: $($r.capture | ConvertTo-Json -Compress -Depth 4)%0Aerror: $($r.error)"
+          if (-not $r.ok) {
+            if ($r.capture -and -not $r.capture.ok) { "::error title=Clip card shows up in captures::$msg" } else { "::error title=Clip card is blank::$msg" }
+            exit 1
+          }
+          "::notice title=Clip card draws its contents and stays out of captures::$msg"
 
       - name: Recording Doctor on the Windows runner (informational, the runner has no GPU or speakers)
         continue-on-error: true
@@ -175,6 +178,7 @@ jobs:
             pulse.json
             pulse_old.png
             pulse_app.png
+            pulse_hidden_*.png
             pyinstaller.log
             build/waver/warn-waver.txt
           retention-days: 14

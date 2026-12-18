@@ -90,6 +90,15 @@ function thumb(id) {
 const gameName = (g) => (look.streamer ? "" : g || "");
 function saving(d, ms) {
   clearInterval(ticking);
+  if (!(d.wait > 0.5)) {   // nothing to wait for: the moment is locked in, so say so at once (no spinner); the
+    // thumbnail drops in when the file is written ("clip_saved"), and a failure replaces this with an error card
+    $("t1").textContent = "Clipped"; $("tm").textContent = "";
+    $("t2").textContent = gameName(d.game);
+    $("t3").textContent = d.seconds ? `Last ${long(d.seconds)}` : ""; $("t3").className = "meta";
+    thumb(null); $("dur").textContent = "";
+    show("", ms); bar.style.transition = "none"; bar.style.transform = "scaleX(1)";
+    return;
+  }
   const until = Date.now() + (d.wait || 0) * 1000;
   $("t1").textContent = "Saving clip"; $("tm").textContent = "";
   $("t2").textContent = gameName(d.game);
@@ -105,6 +114,7 @@ function saving(d, ms) {
 }
 function saved(d, p) {
   clearInterval(ticking);
+  const quiet = p.update && card.classList.contains("show");   // the "Clipped" card is up: fill it in, don't pop it again
   const e = d.entries[0] || {}, n = p.count || 1;
   $("t1").textContent = n > 1 ? `${n} clips saved` : "Clip saved";
   $("tm").textContent = look.style === "minimal" && look.show_duration && e.duration ? fmt(e.duration) : "";
@@ -117,7 +127,10 @@ function saved(d, p) {
   if (p.low_space) { $("t3").textContent = `Only ${(p.low_space / 1024 ** 3).toFixed(1)} GB of space left`; $("t3").className = "meta warn"; } else $("t3").className = "meta";
   $("dur").textContent = look.show_duration && e.duration ? fmt(e.duration) : "";
   thumb(e.id);
-  show(d.failed?.length ? "bad" : "", p.ms); timer(p.ms, false);
+  if (quiet) { clearTimeout(hideT); clearTimeout(outT); card.classList.toggle("bad", !!d.failed?.length);
+    hideT = setTimeout(() => { card.classList.add("out"); outT = setTimeout(() => (card.className = "card"), 320); }, p.ms); }
+  else show(d.failed?.length ? "bad" : "", p.ms);
+  timer(p.ms, false);
 }
 function simple(title, line, sub, ms, id, bad) {
   clearInterval(ticking);

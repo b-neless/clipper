@@ -797,8 +797,8 @@ def build(ff, src, info, project, workdir, encoder, assets):
                     g.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={out_dur:.3f}[asil]")
                     parts = ["[asil]"]
                 allp = parts + sfx_labels
-                if len(allp) > 1:
-                    g.append("".join(allp) + f"amix=inputs={len(allp)}:normalize=0:duration=first[amix]")
+                if len(allp) > 1:   # duration=first deadlocks FFmpeg 6.1 on some clips' timing; longest + trim is the same length
+                    g.append("".join(allp) + f"amix=inputs={len(allp)}:normalize=0:duration=longest,atrim=duration={out_dur:.3f}[amix]")
                     finish_audio("[amix]", "aout")
                 else:
                     finish_audio(allp[0], "aout")
@@ -811,7 +811,7 @@ def build(ff, src, info, project, workdir, encoder, assets):
                     meta += [f"-metadata:s:a:{j}", f"title={names[k]}"]
             if sfx_labels:
                 g.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={out_dur:.3f}[sfxbase]")
-                g.append("[sfxbase]" + "".join(sfx_labels) + f"amix=inputs={len(sfx_labels) + 1}:normalize=0:duration=first[sfxmix]")
+                g.append("[sfxbase]" + "".join(sfx_labels) + f"amix=inputs={len(sfx_labels) + 1}:normalize=0:duration=longest,atrim=duration={out_dur:.3f}[sfxmix]")
                 maps += ["-map", "[sfxmix]"]
                 meta += [f"-metadata:s:a:{len(active)}", "title=Sound effects"]
 

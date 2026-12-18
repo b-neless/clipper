@@ -278,6 +278,12 @@ class TrackSink:
                 frames = len(data) // bpf
                 missing = int((captured_at - self.p0) * rate) - frames - written
                 if missing > rate // 20:                 # > 50 ms behind
+                    # Pad in 1-second pieces: after a PC sleep the gap can be an hour (~700 MB per track in one go)
+                    second = bytes(rate * bpf)
+                    while missing > rate and not self._stop.is_set():
+                        conn.sendall(second)
+                        written += rate
+                        missing -= rate
                     data = bytes(missing * bpf) + data
                 elif missing < -rate // 10 and data:     # > 100 ms ahead (clock drift)
                     continue

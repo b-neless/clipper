@@ -68,19 +68,31 @@ if IS_WIN:
     kernel32.GetCurrentThreadId.restype = wintypes.DWORD
     dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
     dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(RECT)]
+    user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.FindWindowExW.restype = wintypes.HWND
+
+    class WINDOWPLACEMENT(ctypes.Structure):
+        _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                    ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT), ("rcNormalPosition", RECT)]
+    user32.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWPLACEMENT)]
     shell32.SHFileOperationW.argtypes = [ctypes.POINTER(SHFILEOPSTRUCTW)]
 
 GW_OWNER = 4
+GWL_STYLE = -16
 GWL_EXSTYLE = -20
+WS_CHILD = 0x40000000
 WS_EX_TOOLWINDOW = 0x80
 DWMWA_CLOAKED = 14
 WM_HOTKEY = 0x0312
 WM_APP = 0x8000
 
 # Windows you'd never want to record.
-_SKIP_EXES = {"textinputhost.exe", "shellexperiencehost.exe", "searchhost.exe",
-              "startmenuexperiencehost.exe", "systemsettings.exe", "lockapp.exe"}
-_SKIP_TITLES = {"Program Manager", "Windows Input Experience", "Clipper"}
+_SKIP_EXES = {"textinputhost.exe", "shellexperiencehost.exe", "searchhost.exe", "searchapp.exe", "searchui.exe",
+              "startmenuexperiencehost.exe", "systemsettings.exe", "lockapp.exe", "peopleexperiencehost.exe", "applicationframehost.exe",
+              "gamebar.exe", "tabtip.exe"}
+_SKIP_TITLES = {"Program Manager", "Windows Input Experience"}
 
 
 # ------------------------------------------------------------------ processes
@@ -127,8 +139,33 @@ def _title(hwnd):
     return buf.value
 
 
+def _class(hwnd):
+    buf = ctypes.create_unicode_buffer(256)
+    return buf.value if user32.GetClassNameW(hwnd, buf, 256) else ""
+
+
+def _pid(hwnd):
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def _uwp_app_pid(frame):
+    """A Store/UWP app's window is an ApplicationFrameWindow of ApplicationFrameHost.exe; the app itself is the child
+    window that belongs to another process (OBS's ms_get_uwp_actual_window). Its pid, or None (frame of a closed app)."""
+    frame_pid, child = _pid(frame), None
+    while True:
+        child = user32.FindWindowExW(frame, child, None, None)
+        if not child:
+            return None
+        if _pid(child) != frame_pid:
+            return _pid(child)
+
+
 def list_windows():
-    """Visible top-level app windows: [{hwnd, title, exe, pid, width, height, minimized}]."""
+    """Top-level app windows, in z-order (the one you used last first), like OBS's Window Capture list:
+    [{hwnd, title, exe, pid, width, height, cx, cy, minimized}]. cx/cy is the centre of the window - of its restored
+    position when it's minimized - in desktop pixels, so it can be put on the monitor it's on."""
     if not IS_WIN:
         return []
     exe_by_pid = {p["pid"]: p["exe"] for p in processes()}
@@ -138,33 +175,68 @@ def list_windows():
     @EnumWindowsProc
     def callback(hwnd, _):
         try:
-            if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, GW_OWNER):
+            if not user32.IsWindowVisible(hwnd):
                 return True
-            if user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW:
+            style = user32.GetWindowLongW(hwnd, GWL_STYLE) & 0xFFFFFFFF
+            ex = user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF
+            if style & WS_CHILD:
+                return True
+            app_window = bool(ex & WS_EX_APPWINDOW)
+            if ex & WS_EX_TOOLWINDOW and not app_window:   # floating toolbars, overlays (Discord/Steam/NVIDIA)
+                return True
+            owner = user32.GetWindow(hwnd, GW_OWNER)
+            # A window owned by a VISIBLE window is a dialog of an app that's already listed. Owned by a hidden window
+            # (Delphi/WinForms apps, launchers, some games) it's the app's real main window: keep it, as Alt+Tab does.
+            if owner and not app_window and user32.IsWindowVisible(owner):
                 return True
             cloaked = ctypes.c_int(0)
             dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, ctypes.byref(cloaked), 4)
-            if cloaked.value:
+            if cloaked.value:   # another virtual desktop, or a suspended Store app: nothing on screen to capture
                 return True
+            pid = _pid(hwnd)
+            if _class(hwnd) == "ApplicationFrameWindow":   # Store app: name it by the app, not ApplicationFrameHost.exe
+                pid = _uwp_app_pid(hwnd)
+                if not pid:
+                    return True
+            exe = exe_by_pid.get(pid, "")
+            if not exe:   # started after the process snapshot above
+                exe = next((p["exe"] for p in processes() if p["pid"] == pid), "")
             title = _title(hwnd)
-            pid = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            exe = exe_by_pid.get(pid.value, "")
-            if not title or title in _SKIP_TITLES or pid.value == own_pid or exe.lower() in _SKIP_EXES:
+            if pid == own_pid or title in _SKIP_TITLES or exe.lower() in _SKIP_EXES:
                 return True
+            minimized = bool(user32.IsIconic(hwnd))
             rect, outer = RECT(), RECT()
             user32.GetClientRect(hwnd, ctypes.byref(rect))
-            user32.GetWindowRect(hwnd, ctypes.byref(outer))   # desktop position: which monitor it's on
-            out.append({"hwnd": int(hwnd), "title": title, "exe": exe, "pid": pid.value,
-                        "width": rect.right, "height": rect.bottom,
+            if minimized:   # a minimized window sits at -32000,-32000: use where it comes back to
+                wp = WINDOWPLACEMENT()
+                wp.length = ctypes.sizeof(WINDOWPLACEMENT)
+                user32.GetWindowPlacement(hwnd, ctypes.byref(wp))
+                outer = wp.rcNormalPosition
+            else:
+                user32.GetWindowRect(hwnd, ctypes.byref(outer))
+                if rect.right < 32 or rect.bottom < 32:   # zero-size helper windows that are technically visible
+                    return True
+            out.append({"hwnd": int(hwnd), "title": title or Path(exe).stem or "Untitled window", "exe": exe,
+                        "pid": pid, "width": rect.right, "height": rect.bottom,
                         "cx": (outer.left + outer.right) // 2, "cy": (outer.top + outer.bottom) // 2,
-                        "minimized": bool(user32.IsIconic(hwnd))})
+                        "minimized": minimized})
         except Exception:
             log.exception("window enum")
         return True
 
     user32.EnumWindows(callback, 0)
     return out
+
+
+def foreground_point():
+    """(centre x, centre y, pid) of the focused window in desktop pixels, or None."""
+    if not IS_WIN:
+        return None
+    hwnd = user32.GetForegroundWindow()
+    r = RECT()
+    if not hwnd or not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return None
+    return (r.left + r.right) // 2, (r.top + r.bottom) // 2, _pid(hwnd)
 
 
 def find_window(exe, title=""):
@@ -696,11 +768,33 @@ def make_overlay(hwnd, exclude_from_capture=True):
         user32.SetWindowLongW(hwnd, GWL_EXSTYLE, ctypes.c_long(want - (1 << 32) if want & 0x80000000 else want))
         if visible:
             user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
-    excluded = False
+    out = {"exstyle": user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF, "excluded_from_capture": False}
     if exclude_from_capture:
-        user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
-        excluded = bool(user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
-    return {"exstyle": user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF, "excluded_from_capture": excluded}
+        out.update(exclude_window_from_capture(hwnd))
+    return out
+
+
+def capture_exclusion_supported():
+    """WDA_EXCLUDEFROMCAPTURE exists from Windows 10 2004 (build 19041). Before that Windows quietly treats it as
+    WDA_MONITOR: the call succeeds, and the window shows up in every capture as a black box."""
+    return IS_WIN and sys.getwindowsversion().build >= 19041
+
+
+def exclude_window_from_capture(hwnd):
+    """Leave one top-level window out of Desktop Duplication, GDI and Windows.Graphics.Capture, and READ IT BACK.
+    Only reports excluded when Windows supports real exclusion and the window's affinity really is WDA_EXCLUDEFROMCAPTURE."""
+    if not IS_WIN or not hwnd:
+        return {"excluded_from_capture": False}
+    user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+    ok = bool(user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+    err = ctypes.get_last_error() if not ok else 0
+    aff = display_affinity(hwnd)
+    return {"excluded_from_capture": ok and aff == WDA_EXCLUDEFROMCAPTURE and capture_exclusion_supported(),
+            "affinity": aff, "affinity_error": err, "build": sys.getwindowsversion().build}
+
+
+def is_excluded_from_capture(hwnd):
+    return capture_exclusion_supported() and display_affinity(hwnd) == WDA_EXCLUDEFROMCAPTURE
 
 
 def display_affinity(hwnd):

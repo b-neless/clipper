@@ -40,19 +40,19 @@ if len(recs) > 1:   # every screen of one recording is grouped, so the editor ca
     print("recording group:", recs[0]["group"], "for", len(recs), "sources")
 
 # --- the Record picker: record only what was picked; an app that isn't normally captured gets its own capture just for it
-def _record(picks, secs=5):
+def _record(picks, secs=5, n=1):
     recs_now = lambda: [e for e in api("library")["items"] if e["kind"] == "recording"]
     before = {e["id"] for e in recs_now()}
     rid = app.recorder.start_recording("manual", picks=picks); assert rid, "recording didn't start"
     time.sleep(secs); app.recorder.stop_recording()
     assert wait(lambda: any(e["id"] not in before for e in recs_now()), 60), "recording wasn't saved"
-    time.sleep(3)   # each source finishes on its own
+    wait(lambda: sum(e["id"] not in before for e in recs_now()) >= n, 30)   # each source finishes on its own
     return sorted(e["source"] for e in recs_now() if e["id"] not in before)
 only = _record([{"kind": "screen", "index": 0}])
 print("picked Screen 1 only ->", only)
 assert only == ["Screen 1"], ("recording should hold only what was picked", only)
 runners0 = [r.spec.id for r in app.recorder.runners]
-both = _record([{"kind": "screen", "index": 0}, {"kind": "window", "exe": "Discord.exe", "title": "Discord"}], secs=7)
+both = _record([{"kind": "screen", "index": 0}, {"kind": "window", "exe": "Discord.exe", "title": "Discord"}], secs=7, n=2)
 print("picked Screen 1 + Discord (not normally captured) ->", both, "| captures after:", [r.spec.id for r in app.recorder.runners])
 assert both == ["Discord", "Screen 1"], ("an app that isn't normally captured should be recorded when picked", both)
 assert [r.spec.id for r in app.recorder.runners] == runners0, "the extra capture for the recording should stop when it ends"
@@ -252,6 +252,12 @@ app.settings.update({"pulse": {"style": "sound"}}); card.event("clip_saved", sav
 app.settings.update({"pulse": {"style": "card", "enabled": False}}); card.event("clip_saved", saved_evt)
 assert len(pulses) == 2, "sound-only and turned-off must not show the card"
 app.settings.update({"pulse": {"enabled": True, "style": "card", "duration": 2.5, "show_saving": True}})
+# nothing to wait for: "Clipped" shows at the key press, and the saved clip fills in that same card (no second pop-in)
+shows0 = FakeWin.shows; card.event("saving", {"wait": 0, "seconds": 30}); card.event("clip_saved", saved_evt)
+print("instant card:", [(p["kind"], p.get("update")) for p in pulses[-2:]], "popped in", FakeWin.shows - shows0)
+assert [(p["kind"], p.get("update")) for p in pulses[-2:]] == [("saving", False), ("clip_saved", True)] and FakeWin.shows - shows0 == 1
+card.event("saving", {"wait": 5}); card.event("clip_saved", saved_evt)
+assert pulses[-1]["update"] is False, "after a real wait (filling / after-key seconds) the saved card is shown fresh"
 app.emit = orig_emit
 # --- captions: .srt/.vtt written next to the video with times mapped through cuts and speed
 cap_dir = Path(tmp) / "Captions"; cap_dir.mkdir()

@@ -16,6 +16,18 @@ function scopeItems() {
   if (LV.scope === "folder") return items.filter((e) => (e.folders || []).includes(LV.folder));
   return items.filter((e) => e.kind !== "screenshot");
 }
+/* One save of several screens (a "group") is ONE card: the screen you were looking at when you saved (entry.primary).
+   The editor's "Showing" switcher has the others. Older groups have no primary: the window capture, else Screen 1. */
+const groupRank = (e) => (e.primary ? 0 : e.source && !/^Screen \d+$/.test(e.source) ? 1 : 2);
+function oneCardPerSave(list) {   // keeps list order; a group's card is its lead, or whichever of it survived the filters
+  const lead = new Map();
+  for (const e of list) if (e.group) { const k = `${e.kind}:${e.group}`, cur = lead.get(k); if (!cur || groupRank(e) < groupRank(cur) || (groupRank(e) === groupRank(cur) && (e.source || "").localeCompare(cur.source || "", undefined, { numeric: true }) < 0)) lead.set(k, e); }
+  return list.filter((e) => !e.group || lead.get(`${e.kind}:${e.group}`) === e);
+}
+const groupIds = (ids) => {   // a card stands for its whole save: deleting it deletes every screen of it
+  const groups = new Set(S.lib.items.filter((e) => ids.includes(e.id) && e.group).map((e) => e.group));
+  return [...new Set([...ids, ...S.lib.items.filter((e) => e.group && groups.has(e.group)).map((e) => e.id)])];
+};
 function visibleItems() {
   let list = scopeItems();
   if (LV.scope === "all" && LV.kind !== "all") list = list.filter((e) => e.kind === LV.kind);
@@ -25,7 +37,7 @@ function visibleItems() {
     const words = rest.split(/\s+/).filter(Boolean);
     list = list.filter((e) => pred({ entry: e }) && words.every((w) => `${e.title} ${e.game} ${e.source} ${e.notes || ""} ${e.kind}`.toLowerCase().includes(w)));
   }
-  return list.slice().sort((SORTS[ui().sort] || SORTS.newest)[1]);
+  return oneCardPerSave(list.slice().sort((SORTS[ui().sort] || SORTS.newest)[1]));
 }
 
 PAGES.library = {
@@ -174,7 +186,8 @@ function card(e) {
       onmouseleave: () => { if (!vid) return; clearTimeout(timer); vid.pause(); vid.classList.remove("playing"); vid.removeAttribute("src"); vid.load(); } },
     h("div", { class: "thumb" }, img, vid,
       h("button", { class: "check ck" + (sel ? " on" : ""), "aria-label": sel ? "Deselect" : "Select", html: icon("check"), onclick: (ev) => { ev.stopPropagation(); toggleSel(e, ev); } }),
-      e.kind === "edit" ? h("span", { class: "tag edit" }, "Edit") : (e.group || isShot) && e.source ? h("span", { class: "tag" }, e.source) : null,
+      e.kind === "edit" ? h("span", { class: "tag edit" }, "Edit") : (e.group || isShot) && e.source ? h("span", { class: "tag", "data-tip": e.group ? "The screen you were looking at. Open it to switch to the others." : null },
+        e.source, e.group ? ` +${S.lib.items.filter((x) => x.group === e.group && x.kind === e.kind && x.id !== e.id).length}` : "") : null,
       isShot ? h("span", { class: "badge" }, ic("image"), e.width ? `${e.width}×${e.height}` : "PNG")
         : h("span", { class: "badge" }, ic(KIND_ICON[e.kind] || "film"), fmtDur(e.duration))),
     h("div", { class: "info" },
@@ -275,6 +288,7 @@ function folderTile(f) {
     h("button", { class: "icon-btn", "aria-label": "Folder options", onclick: (e) => menuAt(e.currentTarget, [{ label: "Rename", icon: "edit", run: () => renameFolder(f) }, { label: "Delete folder", icon: "trash", danger: true, run: () => deleteFolder(f) }]) }, ic("more")));
 }
 async function deleteItems(ids) {
+  ids = groupIds(ids);
   const n = await api("delete", { ids }).catch(errorToast);
   if (!n) return;
   ids.forEach((i) => LV.sel.delete(i));
