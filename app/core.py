@@ -695,6 +695,34 @@ class Api:
     def microphones(self):
         return audio.list_microphones() if IS_WIN else ["Default mic (preview)", "USB Headset Mic (preview)"]
 
+    def mic_test_start(self, device=""):
+        """Start a "Let's check" test of one mic (the one picked in the list, "" = Windows default)."""
+        old = getattr(self, "_mictest", None)
+        if old:
+            try:
+                old.stop()
+            except Exception:
+                log.exception("mic test stop")
+        self._mic_n = getattr(self, "_mic_n", 0) + 1
+        from .util import data_dir
+        out = data_dir() / "sounds" / "mictest" / f"test{self._mic_n}.wav"
+        for f in out.parent.glob("test*.wav"):
+            f.unlink(missing_ok=True)
+        self._mictest = audio.MicTest(device, out)
+        return {"ok": True}
+
+    def mic_test_level(self):
+        t = getattr(self, "_mictest", None)
+        return t.level() if t else {"level": 0, "seconds": 0, "state": "off", "detail": "", "full": False}
+
+    def mic_test_stop(self):
+        t, self._mictest = getattr(self, "_mictest", None), None
+        if not t:
+            return {"ok": False, "detail": "No test running"}
+        r = t.stop()
+        r["url"] = f"sound/mictest/{t.out.name}" if r["ok"] else None
+        return r
+
     def running_apps(self):
         seen, out = set(), []
         for w in self.app.list_windows():

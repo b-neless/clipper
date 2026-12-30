@@ -31,6 +31,7 @@ How each feature was checked:
 | Encoder speed measured over the last few seconds; lighter CPU preset when it can't keep up | recorder.py | Speed: Windows runner (1.00× at 2.1.5). Step-down: Auto (forced overload) |
 | "Starting" until real frames arrive, stall watchdog, plain-language errors | recorder.py | Auto + Windows runner (error message) |
 | Separate tracks: Game & PC (excludes Discord), Discord, Mic, extra apps | audio.py, wasapi.py | Track layout and sync: Auto (tones). Game & PC process loopback opens: Windows runner. Discord and Mic with real devices: unrun |
+| Mic picker + "Let's check" test (level bar, play back, save as the recorded mic); renumbered mics matched, missing mic flagged | mictest.js, audio.py MicTest | Auto (preview tone): ui_test, backend_test. Real mics: unrun |
 | Silence padding so every track exists and stays in sync | audio.py | Auto |
 | Encoder test at boot (NVENC/AMF/QSV/x264 × H.264/HEVC/AV1), fallback when one fails | ffmpeg_tools.py, recorder.py | x264: Auto + Windows runner. GPU encoders: unrun (no GPU) |
 | Full recording (manual) with bookmarks | recorder.py | Auto |

@@ -259,6 +259,22 @@ assert [(p["kind"], p.get("update")) for p in pulses[-2:]] == [("saving", False)
 card.event("saving", {"wait": 5}); card.event("clip_saved", saved_evt)
 assert pulses[-1]["update"] is False, "after a real wait (filling / after-key seconds) the saved card is shown fresh"
 app.emit = orig_emit
+# mic test ("Let's check"): records from the chosen mic, gives a live level, saves a WAV the page can play back
+from app import audio as _audio
+r0 = api("mic_test_start", device="")
+time.sleep(2.0)
+lv = api("mic_test_level")
+res = api("mic_test_stop")
+import wave as _wave
+from app.util import data_dir as _dd
+wav = _dd() / "sounds" / "mictest" / res["url"].split("/")[-1] if res.get("url") else None
+print("mic test:", lv, {k: res[k] for k in ("ok", "seconds", "peak", "device")}, "wav:", wav and wav.exists())
+assert res["ok"] and res["seconds"] >= 1.5 and res["peak"] > 0.05 and wav.exists()
+with _wave.open(str(wav)) as w:
+    assert abs(w.getnframes() / w.getframerate() - res["seconds"]) < 0.2
+assert api("mic_test_stop")["ok"] is False   # nothing running
+assert _audio.mic_key("Microphone (2- USB Mic)") == _audio.mic_key("Microphone (3- USB Mic)") != _audio.mic_key("Microphone (Realtek)")
+
 # --- captions: .srt/.vtt written next to the video with times mapped through cuts and speed
 cap_dir = Path(tmp) / "Captions"; cap_dir.mkdir()
 cap_proj = {"clip_id": clip["id"], "segments": [{"a": 0.0, "b": 2.0, "speed": 1}, {"a": 4.0, "b": 6.0, "speed": 0.5}],

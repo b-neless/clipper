@@ -110,6 +110,31 @@ try:
             pg.click(f"[data-nav={nav}]"); time.sleep(2.2 if nav == "performance" else 1.2)
             shot(pg, nav, full=nav in ("settings", "capture"))
 
+        # Mic: pick the mic Waver records and test it Discord-style (preview: the mic is a test tone)
+        pg.click("[data-nav=capture]"); time.sleep(1)
+        pg.click("[data-mic-test]"); time.sleep(0.6)
+        opts = pg.evaluate("[...document.querySelectorAll('[data-mt=select] option')].map(o => o.value)")
+        pg.select_option("[data-mt=select]", "USB Headset Mic (preview)"); time.sleep(0.2)
+        pg.click("[data-mt=go]"); time.sleep(1)
+        lvl = pg.evaluate("""new Promise(r => { let m = 0; const t = setInterval(() => m = Math.max(m, parseFloat(document.querySelector('[data-mt=level]').style.width) || 0), 30);
+            setTimeout(() => { clearInterval(t); r(m); }, 1500); })""")   # the preview tone beeps, so watch the bar for a moment
+        shot(pg, "mic_test_listening")
+        pg.click("[data-mt=go]")
+        wait_js(pg, "!!document.querySelector('[data-mt=player] audio')", 15)
+        played = pg.evaluate("""new Promise(r => { const a = document.querySelector('[data-mt=player] audio');
+            const ok = () => r({dur: a.duration, err: !!a.error}); if (a.readyState >= 1) ok(); else { a.onloadedmetadata = ok; a.onerror = ok; } })""")
+        msg = pg.evaluate("document.querySelector('[data-mt=status]').textContent")
+        shot(pg, "mic_test_result")
+        pg.click("[data-mt=use]"); time.sleep(0.8)
+        saved_mic = pg.evaluate("S.state.settings.mic_device")
+        use_txt = pg.evaluate("document.querySelector('[data-mt=use]').textContent")
+        print("mic test: options", opts, "| level while talking", lvl, "| playback", played, "|", msg, "| saved", saved_mic, "|", use_txt)
+        assert "USB Headset Mic (preview)" in opts and lvl > 5 and not played["err"] and played["dur"] > 1.5 and "Heard you" in msg
+        assert saved_mic == "USB Headset Mic (preview)" and use_txt == "Waver records this mic"
+        pg.click(".modal .btn.ghost"); time.sleep(0.4)
+        desc = pg.evaluate("[...document.querySelectorAll('.ritem .desc')].map(d => d.textContent).find(t => t.includes('USB Headset'))")
+        assert desc == "Records USB Headset Mic (preview)", desc
+
         pg.keyboard.press("Control+k"); time.sleep(0.5)
         pg.keyboard.type("theme"); time.sleep(0.4)
         shot(pg, "palette")

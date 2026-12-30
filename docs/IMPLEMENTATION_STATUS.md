@@ -50,7 +50,7 @@ Every item has one status:
 | Window capture (`gfxcapture`) | Functional | Filter present in the bundled FFmpeg; not run against a real game window |
 | Game & PC audio (WASAPI process loopback) | Tested (runner) | Starts and reports "ok" in the runner's doctor |
 | Discord audio split | Functional | Correctly reports "Discord isn't running" on the runner; not run with Discord open |
-| Microphone | Functional | Correctly reports "No device found" on the runner (no mic) |
+| Microphone | Functional | Correctly reports "No device found" on the runner (no mic). Pick + test it in Capture setup (Test mic); a chosen mic that isn't connected is flagged on the Mic row instead of silently swapped |
 | Encoder detection and automatic fallback when an encoder fails | Tested (runner) for x264 | NVENC, AMF and Quick Sync need real hardware |
 | Global hotkeys, tray, clipboard, Recycle Bin | Functional | Windows-only code, not run on a real desktop |
 | Clip notification card (non-activating tool window, excluded from capture, settings) | Functional | Styles, focus and capture affinity checked on the Windows CI runner with test windows; not run over a real game |

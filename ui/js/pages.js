@@ -7,6 +7,12 @@ const sw = (checked, onchange, opts = {}) => h("label", { class: "switch", style
   h("input", { type: "checkbox", checked, disabled: opts.disabled, "aria-label": opts.label || "Toggle", onchange: (e) => onchange(e.target.checked) }), h("span"));
 const segc = (options, current, onpick) => h("div", { class: "seg", role: "group" }, options.map(([v, l, small]) =>
   h("button", { class: String(current) === String(v) ? "on" : "", "aria-pressed": String(current) === String(v), onclick: () => onpick(v) }, l, small ? h("small", {}, small) : null)));
+function micDesc(s) {
+  // the chosen mic isn't plugged in: say so (Waver records the Windows default meanwhile)
+  const t = (S.status?.tracks || []).find((x) => x.id === "mic");
+  if (t?.detail) return h("span", { class: "bad" }, t.detail);
+  return s.mic_device ? `Records ${s.mic_device}` : "Records the Windows default mic";
+}
 function liveSources() {
   return (S.status?.sources || []).map((s) => {
     const cls = s.state === "recording" ? "recording" : s.state === "waiting" ? "waiting" : s.state === "error" ? "error" : "";
@@ -214,7 +220,7 @@ function renderCapture() {
       h("div", { class: "rows" },
         track("game", "Game & PC", st.per_app_audio ? "Everything you hear except Discord" : "Everything you hear", "audio_game"),
         st.per_app_audio ? track("discord", "Discord", "Voice chat and sounds from Discord", "audio_discord") : null,
-        track("mic", "Mic", "Your microphone", "audio_mic", micSel),
+        track("mic", "Mic", micDesc(s), "audio_mic", h("div", { class: "mic-ctl" }, micSel, h("button", { class: "btn", "data-mic-test": "", onclick: openMicTest }, "Test mic"))),
         s.audio_apps.map((a, i) => track("app:" + a.exe, a.name, `Only sound from ${a.exe}`, null, h("button", { class: "icon-btn", "data-tip": "Remove track", onclick: () => saveSettings({ audio_apps: s.audio_apps.filter((x) => x.exe !== a.exe) }) }, ic("x")), i)))),
     h("div", { class: "section" }, h("header", {}, h("h2", {}, "Recording")),
       h("p", { class: "hint" }, "Capture runs the whole time Waver is open, so the clip key always grabs the last few minutes. Full recordings are the longer videos you start and stop yourself."),

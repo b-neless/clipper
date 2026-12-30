@@ -11,6 +11,7 @@ import queue
 import socket
 import threading
 import time
+from pathlib import Path
 
 from . import win32
 from .util import IS_WIN
@@ -169,12 +170,19 @@ class DeviceSource(AudioSource):
                 if speakers["name"] in lb["name"]:
                     return lb
             return None
+        self.fallback = False
         if self.device_name:
-            for i in range(pa.get_device_count()):
-                d = pa.get_device_info_by_index(i)
-                if (d["hostApi"] == wasapi["index"] and d["maxInputChannels"] > 0
-                        and not d.get("isLoopbackDevice") and d["name"] == self.device_name):
+            mics = [d for d in (pa.get_device_info_by_index(i) for i in range(pa.get_device_count()))
+                    if d["hostApi"] == wasapi["index"] and d["maxInputChannels"] > 0 and not d.get("isLoopbackDevice")]
+            for d in mics:
+                if d["name"] == self.device_name:
                     return d
+            # Windows renumbers a mic that's plugged into another port ("Microphone (2- USB Mic)" -> "(3- USB Mic)")
+            for d in mics:
+                if mic_key(d["name"]) == mic_key(self.device_name):
+                    return d
+            self.fallback = True   # the chosen mic isn't here: record the default, and say so (never silently)
+            self.detail = f"{self.device_name} isn't connected, so Waver is recording the Windows default mic"
         if wasapi["defaultInputDevice"] < 0:
             return None
         return pa.get_device_info_by_index(wasapi["defaultInputDevice"])
@@ -192,7 +200,9 @@ class DeviceSource(AudioSource):
         stream = self._pa.open(format=pyaudio.paInt16, channels=self.channels, rate=self.rate, input=True,
                                input_device_index=self.device["index"], frames_per_buffer=1024,
                                stream_callback=on_audio)
-        self.state, self.detail = "ok", ""
+        self.state = "ok"
+        if not getattr(self, "fallback", False):
+            self.detail = ""
         try:
             while not self._stop.wait(0.5):
                 if not stream.is_active():
@@ -200,6 +210,77 @@ class DeviceSource(AudioSource):
         finally:
             stream.stop_stream()
             stream.close()
+
+
+def mic_key(name):
+    """A mic's name without the port number Windows puts in it: "Microphone (2- USB Mic)" -> "microphone (usb mic)"."""
+    import re
+    return re.sub(r"\(\d+-\s*", "(", name or "").strip().lower()
+
+
+class MicTest:
+    """Discord-style "Let's check": record a few seconds from one mic (live level while you talk), then play it back.
+    Uses the same capture as recording (DeviceSource on Windows, the preview tone elsewhere), so what you hear is what
+    Waver records."""
+    LONGEST = 10.0
+
+    def __init__(self, device_name, out_path):
+        if IS_WIN:
+            self.src = DeviceSource("mictest", "Mic test", device_name)
+        else:
+            from .demo import ToneSource
+            self.src = ToneSource("mictest", "Mic test (preview tone)", 880)
+        self.out, self.device_name = Path(out_path), device_name
+        self.q = self.src.subscribe()
+        self.data, self.peak, self.started = bytearray(), 0.0, time.time()
+        self.t0 = time.perf_counter()
+        self.src.start()
+
+    def _put(self, at, chunk):
+        """Place audio where it was heard: a source that sends nothing during silence (or skips) leaves a gap that is
+        filled with silence, as the recording's tracks do, so the playback runs at the real speed."""
+        frame = self.src.channels * 2
+        limit = int(self.LONGEST * self.src.rate) * frame
+        start = max(0, int((at - self.t0) * self.src.rate) * frame - len(chunk))
+        start -= start % frame
+        if start > len(self.data) + self.src.rate // 20 * frame:   # more than 50 ms of gap
+            self.data += bytes(min(start, limit) - len(self.data))
+        if len(self.data) < limit:
+            self.data += chunk[: limit - len(self.data)]
+
+    def _drain(self):
+        while True:
+            try:
+                item = self.q.get_nowait()
+            except queue.Empty:
+                return
+            at, chunk = item if isinstance(item, tuple) else (time.perf_counter(), item)
+            self._put(at, chunk)
+
+    def level(self):
+        self._drain()
+        v = self.src.meter()
+        self.peak = max(self.peak, v)
+        return {"level": round(v, 4), "seconds": round(len(self.data) / (self.src.rate * self.src.channels * 2), 1),
+                "state": self.src.state, "detail": self.src.detail, "full": time.time() - self.started >= self.LONGEST}
+
+    def stop(self):
+        time.sleep(0.15)
+        self._drain()
+        self._put(time.perf_counter(), b"")   # silence up to the moment Stop was pressed
+        self.src.stop()
+        self.src.unsubscribe(self.q)
+        import wave
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        seconds = len(self.data) / (self.src.rate * self.src.channels * 2)
+        if self.data:
+            with wave.open(str(self.out), "wb") as w:
+                w.setnchannels(self.src.channels); w.setsampwidth(2); w.setframerate(self.src.rate)
+                w.writeframes(bytes(self.data))
+        dev = getattr(self.src, "device", None)
+        return {"ok": bool(self.data), "seconds": round(seconds, 1), "peak": round(self.peak, 4),
+                "device": dev["name"] if isinstance(dev, dict) else self.src.name,
+                "fallback": bool(getattr(self.src, "fallback", False)), "state": self.src.state, "detail": self.src.detail}
 
 
 def list_microphones():

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: pick your mic and test it
+
+**Added**
+- **Mic picker with a "Let's check" test, like Discord.** Capture setup → Audio tracks → Mic → **Test mic**. Pick a mic from the list, press **Let's check** and talk: a live level bar shows what's coming in, and after up to 10 seconds (or Stop) Waver plays your test back - recorded the same way clips record the mic, so what you hear is what goes in your clips. If nothing came in, it says so and suggests the other mic. **Always record with this mic** saves it for every clip and recording; the Mic row says which mic is recorded. (`ui/js/mictest.js`, `app/audio.py` MicTest, `app/core.py` mic_test_*.)
+
+**Fixed**
+- **A chosen mic was silently swapped for the Windows default** when its name didn't match exactly - Windows renumbers a mic plugged into another USB port ("Microphone (2- USB Mic)" becomes "(3- USB Mic)"). Waver now finds the same mic under its new number, and if the chosen mic really isn't connected it still records the default but says so on the Mic row ("... isn't connected, so Waver is recording the Windows default mic").
+
+Tested in preview mode on Linux (the mic is a test tone there): the picker, the level bar, playback of the saved test and saving the mic (`tests/ui_test.py`, `tests/backend_test.py`). Real Windows mics haven't been tried with the test yet.
+
 ## Unreleased: recording and clipping reliability (start at the press, no stale footage, hidden clip card)
 
 **Fixed**
