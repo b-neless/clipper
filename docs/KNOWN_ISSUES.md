@@ -67,6 +67,9 @@ The parts are joined, but the second or two while FFmpeg comes back isn't record
 ## Gizmo test: gradient-and-glow text colour check fails in the Linux test environment
 `tests/gizmo_test.py` "a gradient and glow style exports with the preview's colours" fails on this Linux box both before and after the Dec 18 changes (same numbers), so it isn't caused by them; not yet investigated (likely the headless browser's rendering of the glow).
 
+## Memory: capture is most of it
+Waver captures every monitor all the time so a clip is instant; each screen is an FFmpeg process (with NVENC it also holds a GPU context). Turning off "Clip every monitor" (Settings) captures one screen and roughly halves that part. The window's WebView2 is set to low memory in the tray but keeps running so the app opens instantly.
+
 ## Other limits
 - **The clip card can't show over exclusive full-screen games.** It's a window that never takes focus, so it appears over borderless and windowed games (most games' default) but not over exclusive full screen; there Waver doesn't try (drawing a window over exclusive full screen can minimise the game) and only the clip sound plays. ShadowPlay and similar tools draw inside the game with an injected overlay; Waver doesn't inject into games (anti-cheat). Leaving the card out of captures needs Windows 10 2004 or later; on older Windows it can show up in a full-screen recording.
 - **The clip card hasn't been run over a real game yet.** The window styles, focus and capture exclusion were checked on the Windows CI runner with test windows; the pywebview card itself, multiple monitors, DPI scaling and Alt+Tab were not tried on a real PC.

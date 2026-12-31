@@ -24,3 +24,5 @@ Effects are rendered with numpy from a lossless export of the joined picture (ba
 
 The numpy renderer is also slow for the heaviest effects. Measured on 2026-12-04 on the 2-core Linux test machine at 1920x1080 (one core busy with another test): the particle effects (Snow and glitter, Confetti, Hearts and bubbles, Bokeh lights) take about 2 to 2.4 s a frame, Glitch 0.9 s, Disco lights and Grid of copies 0.5 s, Tracking boxes 0.3 s. A gaming PC with more cores will be faster (the frame is split across threads), but a long particle stretch still adds minutes to an export. Not yet measured on Windows.
 
+## DirectShow mic path is only used when WASAPI doesn't list the mic
+Mics only DirectShow lists are recorded through an FFmpeg `dshow` process into the same track pipe (48 kHz stereo). It's a second capture path to maintain; a direct WASAPI enumeration via IMMDeviceEnumerator would cover the same mics in-process.

@@ -230,7 +230,7 @@ function renderCapture() {
         h("div", { class: "ctl" }, sw(s.record_include_buffer, (v) => saveSettings({ record_include_buffer: v }), { label: "Include the lead-up" })))));
   captureLive();
   clearInterval(captureTimer);
-  captureTimer = setInterval(() => { if (!isPage("capture")) return clearInterval(captureTimer); $$(".screen .shot img").forEach((img) => { img.src = `${BASE}live/screen/${img.closest("[data-screen]").dataset.screen}.jpg?t=${Date.now()}`; }); }, 4000);
+  captureTimer = setInterval(() => { if (!isPage("capture")) return clearInterval(captureTimer); if (document.hidden) return; $$(".screen .shot img").forEach((img) => { img.src = `${BASE}live/screen/${img.closest("[data-screen]").dataset.screen}.jpg?t=${Date.now()}`; }); }, 4000);
 }
 function captureLive() {
   startMeters();
@@ -335,6 +335,7 @@ async function renderPerf() {
   clearInterval(perfTimer);
   const tick = async () => {
     if (!isPage("performance")) return clearInterval(perfTimer);
+    if (document.hidden) return;   // in the tray: nothing to draw
     const p = await api("performance").catch(() => null);
     if (!p) return;
     const metric = (lab, val, unit, extra) => h("div", { class: "metric" }, h("div", { class: "lab" }, lab), h("div", { class: "val" }, val, unit ? h("small", {}, unit) : null), extra);

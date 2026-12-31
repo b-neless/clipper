@@ -273,6 +273,15 @@ assert res["ok"] and res["seconds"] >= 1.5 and res["peak"] > 0.05 and wav.exists
 with _wave.open(str(wav)) as w:
     assert abs(w.getnframes() / w.getframerate() - res["seconds"]) < 0.2
 assert api("mic_test_stop")["ok"] is False   # nothing running
+_dl = """[in#0 @ 000001] "OBS Virtual Camera" (video)
+[in#0 @ 000001]   Alternative name "@device_sw_{860BB310}\\{A3FCE0F5}"
+[in#0 @ 000001] "Microphone (Yeti Stereo Microphone)" (audio)
+[in#0 @ 000001]   Alternative name "@device_cm_{33D9A762}\\wave_{1A2B}"
+[in#0 @ 000001] "Headset Microphone (Arctis 7 Chat)" (audio)
+[in#0 @ 000001]   Alternative name "@device_cm_{33D9A762}\\wave_{3C4D}"
+"""
+assert _audio.parse_dshow_list(_dl) == {"Microphone (Yeti Stereo Microphone)": "@device_cm_{33D9A762}\\wave_{1A2B}",
+                                        "Headset Microphone (Arctis 7 Chat)": "@device_cm_{33D9A762}\\wave_{3C4D}"}, _audio.parse_dshow_list(_dl)
 assert _audio.mic_key("Microphone (2- USB Mic)") == _audio.mic_key("Microphone (3- USB Mic)") != _audio.mic_key("Microphone (Realtek)")
 
 # --- captions: .srt/.vtt written next to the video with times mapped through cuts and speed
@@ -481,4 +490,25 @@ print("clip saved from the fresh session:", len([e for e in api("library")["item
       "| stale bytes in snapshot: no | prior reachable:", screen_runner.prior, "s")
 
 print("events seen:", sorted(set(events)))
+# A downloaded update installs by itself only when nothing can be lost: in the tray, not recording/saving, PC idle 10 min
+import app.core as _core
+_saved = (_core.FROZEN, _core.IS_WIN, _core.win32.idle_seconds, _core.updater.pending, _core.updater.launch_installer, app.request_exit)
+launched = []
+_core.FROZEN = _core.IS_WIN = True
+_core.updater.pending = lambda: {"version": "9.9.9", "attempts": 0}
+_core.updater.launch_installer = lambda info, **k: launched.append(k)
+app.request_exit = lambda code=0: launched.append("exit")
+class _W: resting = True
+_win0, app.window = app.window, _W()
+idle = [700]; _core.win32.idle_seconds = lambda: idle[0]
+app.recorder.last_save_at = 0
+cases = {}
+idle[0] = 60; cases["in use"] = app._install_while_idle()
+idle[0] = 700; app.window.resting = False; cases["window open"] = app._install_while_idle(); app.window.resting = True
+app.recorder.last_save_at = time.time(); cases["just clipped"] = app._install_while_idle(); app.recorder.last_save_at = 0
+cases["idle in tray"] = app._install_while_idle()
+print("idle install:", cases, launched)
+assert cases == {"in use": False, "window open": False, "just clipped": False, "idle in tray": True} and launched == [{"to_tray": True}, "exit"]
+(_core.FROZEN, _core.IS_WIN, _core.win32.idle_seconds, _core.updater.pending, _core.updater.launch_installer, app.request_exit) = _saved
+app.window = _win0; app._updating = False
 app.shutdown(); print("TMP", tmp)

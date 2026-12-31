@@ -8,13 +8,15 @@ silence-gaps so the sound stays lined up with the video's wall clock.
 import array
 import logging
 import queue
+import re
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
 
 from . import win32
-from .util import IS_WIN
+from .util import IS_WIN, no_window
 
 log = logging.getLogger("audio")
 
@@ -24,6 +26,7 @@ except ImportError:
     pyaudio = None
 
 DISCORD_EXES = ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe"]
+FFMPEG = None   # set by the app once FFmpeg is found: mics only Windows' DirectShow list has are recorded through it
 
 
 def process_loopback_supported():
@@ -226,7 +229,7 @@ class MicTest:
 
     def __init__(self, device_name, out_path):
         if IS_WIN:
-            self.src = DeviceSource("mictest", "Mic test", device_name)
+            self.src = mic_source("mictest", "Mic test", device_name)
         else:
             from .demo import ToneSource
             self.src = ToneSource("mictest", "Mic test (preview tone)", 880)
@@ -283,7 +286,7 @@ class MicTest:
                 "fallback": bool(getattr(self.src, "fallback", False)), "state": self.src.state, "detail": self.src.detail}
 
 
-def list_microphones():
+def wasapi_microphones():
     if pyaudio is None:
         return []
     pa = pyaudio.PyAudio()
@@ -299,6 +302,86 @@ def list_microphones():
         pa.terminate()
 
 
+def parse_dshow_list(text):
+    """FFmpeg's `-list_devices true -f dshow` output -> {mic name: alternative (unique) name}."""
+    mics, last = {}, None
+    for line in text.splitlines():
+        m = re.search(r'"([^"]+)" \(audio\)', line)
+        if m:
+            last = m.group(1)
+            mics.setdefault(last, last)
+            continue
+        m = re.search(r'Alternative name "([^"]+)"', line)
+        if m and last:
+            mics[last] = m.group(1)
+            last = None
+        elif '"' in line:
+            last = None
+    return mics
+
+
+def dshow_microphones():
+    """Every mic Windows' DirectShow list has (what many apps list), via FFmpeg. {} if it can't be read."""
+    if not (IS_WIN and FFMPEG):
+        return {}
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+                           capture_output=True, timeout=10, **no_window())
+        return parse_dshow_list(r.stderr.decode("utf-8", errors="replace"))
+    except Exception as e:
+        log.info("couldn't list DirectShow mics: %s", e)
+        return {}
+
+
+def list_microphones():
+    """Every mic: Windows audio (WASAPI) first, then any only DirectShow lists (some USB, Bluetooth and virtual mics)."""
+    names = wasapi_microphones()
+    keys = {mic_key(n) for n in names}
+    extra = [n for n in dshow_microphones() if mic_key(n) not in keys and not any(k.startswith(mic_key(n)) for k in keys)]
+    log.info("microphones: wasapi %s, directshow only %s", names, extra)
+    return names + extra
+
+
+class DshowSource(AudioSource):
+    """A mic recorded through FFmpeg's DirectShow input (for a mic Windows audio (WASAPI) didn't list)."""
+
+    def __init__(self, track_id, name, device_name, alt):
+        super().__init__(track_id, name)
+        self.device_name, self.alt = device_name, alt
+        self.device = {"name": device_name}
+
+    def run(self):
+        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "dshow", "-audio_buffer_size", "20",
+               "-i", f"audio={self.alt}", "-f", "s16le", "-ac", "2", "-ar", "48000", "pipe:1"]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **no_window())
+        try:
+            self.state, self.detail = "ok", ""
+            while not self._stop.is_set():
+                data = p.stdout.read(3840)   # 20 ms
+                if not data:
+                    err = p.stderr.read().decode(errors="replace").strip().splitlines()
+                    raise OSError(err[-1] if err else "The mic stopped (unplugged?)")
+                self.publish(data)
+        finally:
+            p.kill()
+
+
+def mic_source(track_id, name, device_name):
+    """The chosen mic: through Windows audio when it's there, else through DirectShow if that lists it."""
+    src = DeviceSource(track_id, name, device_name)
+    if device_name and getattr(src, "fallback", False):
+        mics = dshow_microphones()
+        hit = next((n for n in mics if n == device_name or mic_key(n) == mic_key(device_name)), None)
+        if hit:
+            try:
+                src._pa.terminate()
+            except Exception:
+                pass
+            log.info("recording mic %s through DirectShow", hit)
+            return DshowSource(track_id, name, hit, mics[hit])
+    return src
+
+
 def build_sources(settings):
     """The audio tracks to record, from the user's settings."""
     tracks = []
@@ -311,7 +394,7 @@ def build_sources(settings):
     if settings["audio_discord"] and per_app:
         tracks.append(ProcessLoopbackSource("discord", "Discord", DISCORD_EXES, include=True))
     if settings["audio_mic"]:
-        tracks.append(DeviceSource("mic", "Mic", settings["mic_device"]))
+        tracks.append(mic_source("mic", "Mic", settings["mic_device"]))
     if per_app:
         for app in settings["audio_apps"]:
             tracks.append(ProcessLoopbackSource(f"app:{app['exe']}", app["name"], [app["exe"]], include=True))

@@ -115,10 +115,31 @@ class WebviewWindow:
         """The window's close button: same rules as the system close (tray or quit)."""
         self.win.destroy() if not self._to_tray() else None
 
+    def rest(self, resting):
+        """In the tray, ask WebView2 to give back the memory it can rebuild (caches, decoded images); back to normal
+        when the window opens. Capture and the clip card don't use this window, so recording is unaffected.
+        (WebView2's MemoryUsageTargetLevel; the page keeps running, nothing is unloaded.)"""
+        if not IS_WIN or getattr(self, "resting", None) == resting:
+            return
+        self.resting = resting
+        try:
+            from System import Func, Type
+            from Microsoft.Web.WebView2.Core import CoreWebView2MemoryUsageTargetLevel as Level
+            form = self.win.native
+            core = form.browser.webview.CoreWebView2
+
+            def apply():
+                core.MemoryUsageTargetLevel = Level.Low if resting else Level.Normal
+            form.Invoke(Func[Type](apply))
+            log.info("window memory: %s", "low (in the tray)" if resting else "normal")
+        except Exception as e:   # an old WebView2 runtime without the setting: nothing changes
+            log.info("couldn't change the window's memory level: %s", e)
+
     def _to_tray(self):
         if self.app.tray and self.app.settings["close_to_tray"] and not self.app.quit_event.is_set():
             self.save_geometry()
             self.win.hide()
+            self.rest(True)
             self.app.notify("info", "Waver is still recording", "It's in the system tray. Right-click it to quit.")
             return True
         return False
@@ -128,6 +149,7 @@ class WebviewWindow:
 
     def focus(self):
         try:
+            self.rest(False)
             self.win.show()
             self.win.restore()
         except Exception:
@@ -135,6 +157,7 @@ class WebviewWindow:
 
     def hide(self):
         self.win.hide()
+        self.rest(True)
 
     def pick_folder(self):
         kind = getattr(getattr(self.webview, "FileDialog", None), "FOLDER", None) or self.webview.FOLDER_DIALOG
@@ -223,6 +246,9 @@ def start_tray(app):
             pystray.MenuItem(lambda _: "Pause replay buffer" if app.recorder.running else "Resume replay buffer",
                              toggle_buffer),
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem(lambda _: f"Restart to update ({(app.update or {}).get('latest') or 'new version'})",
+                             lambda *_: threading.Thread(target=app.apply_update, daemon=True).start(),
+                             visible=lambda _: bool((app.update or {}).get("ready"))),
             pystray.MenuItem("Quit Waver", lambda *_: app.request_exit(0)),
         )
         icon = pystray.Icon("Waver", draw_logo(64), "Waver", menu)
@@ -280,6 +306,8 @@ def open_window(app, server, tray, minimized=False):
         try:
             win.events.closing += on_closing
             win.events.shown += lambda *_: threading.Thread(target=app.window.on_shown, daemon=True).start()
+            if minimized and tray:   # started with Windows, straight into the tray
+                win.events.loaded += lambda *_: threading.Thread(target=app.window.rest, args=(True,), daemon=True).start()
         except Exception:
             pass
         _make_pulse(webview, app, url)  # the clip card; the setting is checked each time it would show

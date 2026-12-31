@@ -282,7 +282,7 @@ function connect() {
     else if (event === "recording_saved") { loadLibrary(data.entries.map((x) => x.id)); toast("Recording saved", `${data.entries.length} video${data.entries.length > 1 ? "s" : ""} in Recordings`, { thumb: `${BASE}thumb/${data.entries[0].id}.jpg?t=${Date.now()}`, actions: [{ label: "Open", primary: true, run: () => openEditor(data.entries[0].id) }] }); }
     else if (event === "export") bus.emit("export", data);
     else if (event === "window") bus.emit("window", data);
-    else if (event === "update") { S.state.update = data; if (data.ready || !S.state.app.installed) toast(`Waver ${data.latest || ""} is ready`, "", { kind: "info", ms: 12000, actions: [{ label: "Restart to update", primary: true, run: () => startUpdate().catch(errorToast) }] }); }
+    else if (event === "update") { S.state.update = data; if (data.ready || !S.state.app.installed) toast(`Waver ${data.latest || ""} is ready`, "", { kind: "info", ms: 12000, actions: [{ label: "Restart to update", primary: true, run: () => startUpdate() }] }); }
     else if (event === "update_progress") updateProgress(data);
     else if (event === "notify") { S.notes.push({ ...data, seen: false }); renderBell(); toast(data.title, data.text, { kind: data.kind === "error" ? "error" : "info" }); }
     else if (event === "health") { const now = Date.now(); if (!S.lastHealth || now - S.lastHealth > 15000) { S.lastHealth = now; toast("Recording problem", data.text, { kind: "error", ms: 8000 }); } }

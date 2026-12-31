@@ -496,6 +496,21 @@ def copy_files_to_clipboard(paths):
     return r.returncode == 0
 
 
+def idle_seconds():
+    """Seconds since the last keyboard or mouse input anywhere (0 if unknown)."""
+    if not IS_WIN:
+        return 0.0
+    import ctypes
+    from ctypes import wintypes
+
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+    li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li)):
+        return 0.0
+    return ((ctypes.windll.kernel32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
+
+
 def windows_build():
     if not IS_WIN:
         return 0

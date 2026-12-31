@@ -1119,6 +1119,7 @@ class Recorder:
             self.app.notify("error", "Couldn't save the clip" if not entries else "Part of the clip failed",
                             "The recording just started - try again in a second." if not snaps
                             else f"Problem with: {', '.join(failed) or 'every source'}. Details are in the log.")
+        self.last_save_at = time.time()
         log.info("saved %d clip(s) for %s (%d failed)", len(entries), game, len(failed))
         return entries
 

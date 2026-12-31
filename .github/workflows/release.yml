@@ -112,6 +112,32 @@ jobs:
           $log = "$env:APPDATA\Waver\waver.log"
           if (Test-Path $log) { "::notice title=waver.log (last lines)::" + ((Get-Content $log -Tail 45 | ForEach-Object { $_.Replace('%', '%25') }) -join '%0A') }
 
+      - name: Memory use, window open vs in the tray (informational)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          function Tree($root) {
+            $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name
+            $ids = @($root); $grew = $true
+            while ($grew) { $grew = $false; foreach ($q in $all) { if ($ids -contains $q.ParentProcessId -and -not ($ids -contains $q.ProcessId)) { $ids += $q.ProcessId; $grew = $true } } }
+            $perf = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $ids -contains $_.IDProcess }
+            $groups = $perf | Group-Object { ($_.Name -replace '#\d+$', '') } | ForEach-Object { "{0} x{1}: {2:N0} MB" -f $_.Name, $_.Count, (($_.Group | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB) }
+            $total = ($perf | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+            return ("total {0:N0} MB (private working set, as Task Manager shows) - " -f $total) + ($groups -join ', ')
+          }
+          $out = @()
+          foreach ($mode in @('open', 'tray')) {
+            Get-Process Waver -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+            $args = if ($mode -eq 'tray') { @('--minimized') } else { @() }
+            $p = if ($args) { Start-Process dist/Waver/Waver.exe -ArgumentList $args -PassThru } else { Start-Process dist/Waver/Waver.exe -PassThru }
+            Start-Sleep 60
+            $out += "${mode}: " + (Tree $p.Id)
+            Stop-Process -Id $p.Id -Force; Get-Process ffmpeg, msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+          $log = "$env:APPDATA\Waver\waver.log"
+          if (Test-Path $log) { $out += (Select-String -Path $log -Pattern 'window memory|memory level' | Select-Object -Last 3 | ForEach-Object { $_.Line }) }
+          "::notice title=Memory use on the runner (no GPU: software capture)::" + ($out -join '%0A')
+
       - name: Take FFmpeg back out of the build folder (the installer adds it)
         shell: pwsh
         run: Remove-Item -Recurse dist/Waver/ffmpeg

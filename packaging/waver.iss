@@ -70,6 +70,7 @@ Name: "{autodesktop}\Waver"; Filename: "{app}\Waver.exe"; Tasks: desktopicon; Ap
 [Run]
 Filename: "{app}\Waver.exe"; Description: "Open Waver"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Waver.exe"; Flags: nowait; Check: RelaunchAfterUpdate
+Filename: "{app}\Waver.exe"; Parameters: "--minimized"; Flags: nowait; Check: RelaunchToTray
 
 [UninstallRun]
 ; Waver itself keeps its sign-in entry (Settings > Open Waver when Windows starts), so uninstalling removes it.
@@ -85,6 +86,12 @@ Type: filesandordirs; Name: "{app}\ffmpeg"
 function RelaunchAfterUpdate(): Boolean;
 begin
   Result := WizardSilent() and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+// An update Waver installed by itself while it sat in the tray (/RELAUNCH=2): reopen it in the tray.
+function RelaunchToTray(): Boolean;
+begin
+  Result := WizardSilent() and (ExpandConstant('{param:RELAUNCH|0}') = '2');
 end;
 
 // Make sure no Waver (or its FFmpeg) still holds files we're about to replace.

@@ -45,6 +45,7 @@ class App:
         self.ff = ffmpeg_tools.FFmpeg()
         self.sounds = Sounds(self.settings)
         self.sounds.ffmpeg = self.ff.path if self.ff.ok else None
+        audio.FFMPEG = self.ff.path if self.ff.ok else None
         self.assets = Assets()
         threading.Thread(target=self.assets.ensure_stickers, name="stickers", daemon=True).start()  # draw the sticker pack early
         self.library = Library(self.settings["clips_dir"], self.ff, on_change=lambda: self.emit("library", None))
@@ -152,11 +153,40 @@ class App:
         if FROZEN:
             updater.clear_installed()
         time.sleep(20)
+        n = 0
         while True:
             if self.settings["auto_update"]:
-                self.check_update(download=True)
-            if self.quit_event.wait(30 * 60):
+                if n % 30 == 0:
+                    self.check_update(download=True)
+                self._install_while_idle()
+            n += 1
+            if self.quit_event.wait(60):
                 return
+
+    def _install_while_idle(self):
+        """Waver lives in the tray, so a downloaded update could wait forever for the next start. Install it when
+        nothing can be lost: window in the tray, not recording or saving, and nobody has touched the PC for 10 minutes.
+        Waver reopens in the tray by itself (the installer's /RELAUNCH=2)."""
+        if not (FROZEN and IS_WIN) or getattr(self, "_updating", False):
+            return False
+        if not getattr(self.window, "resting", False) or self.recorder.recording or self.recorder.filling:
+            return False
+        if win32.idle_seconds() < 600 or time.time() - getattr(self.recorder, "last_save_at", 0) < 300:
+            return False
+        info = updater.pending()
+        if not info or info.get("attempts", 0) >= 2:
+            return False
+        try:
+            self._updating = True
+            log.info("installing %s while idle in the tray", info.get("version"))
+            updater.launch_installer(info, to_tray=True)
+            time.sleep(0.4)
+            self.request_exit(0)
+            return True
+        except Exception as e:
+            self._updating = False
+            log.warning("couldn't install the update while idle: %s", e)
+            return False
 
     def check_update(self, download=False):
         self.update = updater.check()

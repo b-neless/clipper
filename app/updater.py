@@ -251,14 +251,14 @@ def _download_release(progress, force):
     return info
 
 
-def launch_installer(info, relaunch=True):
+def launch_installer(info, relaunch=True, to_tray=False):
     """Start the verified installer silently. The caller must exit right after so files can be replaced."""
     path = UPDATES / info["file"]
     if _sha256(path) != info["sha256"]:
         raise ValueError("The update file changed on disk; download it again")
     info["attempts"] = info.get("attempts", 0) + 1
     (UPDATES / "pending.json").write_text(json.dumps(info), encoding="utf-8")
-    args = [str(path), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", f"/RELAUNCH={1 if relaunch else 0}"]
+    args = [str(path), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", f"/RELAUNCH={(2 if to_tray else 1) if relaunch else 0}"]
     flags = 0x00000008 | 0x00000200 if IS_WIN else 0  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(args, close_fds=True, creationflags=flags)
     log.info("installer started for %s", info["version"])

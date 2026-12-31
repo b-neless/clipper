@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: every mic listed, updates install from the tray, less memory in the tray
+
+**Fixed**
+- **Mics missing from the list.** Waver only listed the mics PortAudio sees through Windows audio (WASAPI); some USB, Bluetooth and virtual mics that Discord shows weren't there. The list now also has every mic Windows' DirectShow list has (read through FFmpeg), and a mic that only DirectShow has is recorded through FFmpeg (`app/audio.py` dshow_microphones, DshowSource, mic_source). The mic lists are written to waver.log ("microphones: ..."). Measured: the list parsing (`tests/backend_test.py`); recording a mic through DirectShow hasn't run on Windows yet (the build runner has no mic).
+- **Updates waited forever while Waver sat in the tray.** A downloaded update was only installed when Waver started or when you pressed Restart to update. Now it also installs by itself when nothing can be lost - window in the tray, not recording or saving a clip, no clip in the last 5 minutes and no keyboard or mouse input for 10 minutes - and Waver reopens in the tray (`app/core.py` _install_while_idle, installer `/RELAUNCH=2`). The tray menu has **Restart to update** when one is ready. The "Restart to update" button on the update toast threw an error after starting the update (harmless, fixed).
+
+**Changed**
+- **Less memory in the tray.** When the window is in the tray, WebView2 is asked to give back the memory it can rebuild (its memory target set to Low; back to Normal when the window opens), and the Capture and Performance pages stop refreshing while hidden. Capture and the clip card don't use that window. The release build now reports Waver's memory with the window open and in the tray (informational). Measured on Linux: Waver's own Python process is about 63 MB once its sounds are cached; each screen's capture FFmpeg is the largest single part.
+
 ## Unreleased: pick your mic and test it
 
 **Added**
